@@ -1,5 +1,5 @@
 import { follow, request } from '../shared/requests.ts';
-import { render } from '../view.js';
+import { render } from '../shared/render.tsx';
 import {
   canChoose,
   linearFrom,
@@ -44,8 +44,8 @@ function change(send: () => Promise<unknown>) {
     linear = confirmed && { ...confirmed };
     linearError = failure;
     drawLinear();
-    if (next) loadTeams();
-    else loadLinear(failure);
+    if (next) void loadTeams();
+    else void loadLinear(failure);
   });
 }
 

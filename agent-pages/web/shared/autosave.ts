@@ -133,7 +133,7 @@ export function autosave<T extends object>({
       timer = setTimeout(save, delay);
       longest ??= setTimeout(() => {
         longest = undefined;
-        send();
+        void send();
       }, LONGEST_UNSAVED_MS);
     },
     /**

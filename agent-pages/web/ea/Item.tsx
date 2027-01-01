@@ -44,7 +44,8 @@ export function Item({ answer }: { answer: Answer }) {
   const failing = answer.draft.failing();
   const state = hasConflict
     ? 'conflict'
-    : (failing ?? (isLocked || kept || showsSent(answer) ? 'sent' : answered(answer) ? 'ready' : 'open'));
+    : (failing ??
+      (isLocked || kept || showsSent(answer) ? 'sent' : answered(answer) ? 'ready' : 'open'));
   const { picked, notes, unclear } = kept && answer.sent ? answer.sent : answer;
   const sent =
     (kept && answer.sent ? 'Blank, so your sent answer stays: ' : '✓ Sent: ') +
@@ -64,7 +65,8 @@ export function Item({ answer }: { answer: Answer }) {
   const pick = (e: React.MouseEvent<HTMLInputElement>, choice: Choice) =>
     pickChoice(answer, parts, e, choice);
   const clear = () => clearChoice(answer, focusFirst);
-  const toggleLater = (event: React.MouseEvent<HTMLButtonElement>) => moveLater(answer, later, event);
+  const toggleLater = (event: React.MouseEvent<HTMLButtonElement>) =>
+    moveLater(answer, later, event);
   function change() {
     changed(
       answer,

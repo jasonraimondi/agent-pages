@@ -18,7 +18,16 @@ type Props = {
   keyDown: React.KeyboardEventHandler;
   type: React.FormEventHandler<HTMLTextAreaElement>;
 };
-export function NewTicketView({ field, fields, title, editing, canChange, leave, keyDown, type }: Props) {
+export function NewTicketView({
+  field,
+  fields,
+  title,
+  editing,
+  canChange,
+  leave,
+  keyDown,
+  type,
+}: Props) {
   return (
     <>
       <div className="fields">

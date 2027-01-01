@@ -14,7 +14,8 @@ type Options = {
 };
 
 export function createOutbox({ store: { save, saved }, linkOf, draw, load, sent }: Options) {
-  let outbox: PendingMessage[] = saved('outbox', isPending).map(([, message]) => ({ ...message, failed: undefined, old: true }))
+  let outbox: PendingMessage[] = saved('outbox', isPending)
+    .map(([, message]) => ({ ...message, failed: undefined, old: true }))
     .sort((a, b) => a.at - b.at);
   // Requests that arrived while the user was somewhere else on the page.
   let landed: string[] = [];
@@ -34,8 +35,18 @@ export function createOutbox({ store: { save, saved }, linkOf, draw, load, sent 
         const { key, workstream, mode, text, attachments, ticket, size, place } = message;
         let id: string;
         try {
-          const reply = await follow(link, { key, workstream, mode, text, attachments, ticket, size, place });
-          if (!isObject(reply) || typeof reply.workstream !== 'string') throw new Error('the answer of the server cannot be read');
+          const reply = await follow(link, {
+            key,
+            workstream,
+            mode,
+            text,
+            attachments,
+            ticket,
+            size,
+            place,
+          });
+          if (!isObject(reply) || typeof reply.workstream !== 'string')
+            throw new Error('the answer of the server cannot be read');
           id = reply.workstream;
         } catch (error) {
           const err = failure(error);
@@ -56,10 +67,14 @@ export function createOutbox({ store: { save, saved }, linkOf, draw, load, sent 
         message.taken = true;
         save('outbox', key, null);
         await load();
-        if ((workstream === null || key.startsWith('start-')) && !sent(id, first && workstream === null && !ticket)) {
+        if (
+          (workstream === null || key.startsWith('start-')) &&
+          !sent(id, first && workstream === null && !ticket)
+        ) {
           landed = [...new Set([...landed, id])];
           draw();
-          if (document.activeElement === document.body) document.querySelector<HTMLAnchorElement>('.landed a')?.focus({ preventScroll: true });
+          if (document.activeElement === document.body)
+            document.querySelector<HTMLAnchorElement>('.landed a')?.focus({ preventScroll: true });
         }
       }
     } finally {
@@ -70,10 +85,29 @@ export function createOutbox({ store: { save, saved }, linkOf, draw, load, sent 
     outbox = outbox.filter((m) => m.key !== key);
     save('outbox', key, null);
   }
-  function post({ workstream, mode, text, attachments, ticket, size, place, key = newKey() }: Post) {
+  function post({
+    workstream,
+    mode,
+    text,
+    attachments,
+    ticket,
+    size,
+    place,
+    key = newKey(),
+  }: Post) {
     outbox = outbox.filter((m) => m.key !== key || !m.refused);
     if (outbox.some((m) => m.key === key)) return;
-    const message = { key, workstream, mode, text, attachments, ticket, size, place, at: Date.now() };
+    const message = {
+      key,
+      workstream,
+      mode,
+      text,
+      attachments,
+      ticket,
+      size,
+      place,
+      at: Date.now(),
+    };
     outbox.push(message);
     save('outbox', key, message);
     draw();
@@ -82,25 +116,43 @@ export function createOutbox({ store: { save, saved }, linkOf, draw, load, sent 
 
   function followView(view: BriefView) {
     for (const message of outbox) {
-      if (message.workstream !== null) message.workstream = view.folded?.[message.workstream] ?? message.workstream;
+      if (message.workstream !== null)
+        message.workstream = view.folded?.[message.workstream] ?? message.workstream;
     }
-    const arrived = new Set([
-      ...[...view.workstreams, ...(view.offBrief ?? [])].flatMap((ws) => ws.conversation?.lines ?? []), ...(view.saved ?? []),
-    ].map((line) => line.key).filter(Boolean));
+    const arrived = new Set(
+      [
+        ...[...view.workstreams, ...(view.offBrief ?? [])].flatMap(
+          (ws) => ws.conversation?.lines ?? [],
+        ),
+        ...(view.saved ?? []),
+      ]
+        .map((line) => line.key)
+        .filter(Boolean),
+    );
     const ideas = new Set((view.saved ?? []).map((idea) => idea.workstream));
     // A refused request for a ticket shows on its idea alone.
     for (const { key, taken, size, refused, workstream } of outbox) {
-      if (taken || arrived.has(key) || (size && refused && (workstream === null || !ideas.has(workstream)))) drop(key);
+      if (
+        taken ||
+        arrived.has(key) ||
+        (size && refused && (workstream === null || !ideas.has(workstream)))
+      )
+        drop(key);
     }
   }
 
   return {
     messages: () => outbox,
-    landed(current?: string | null) {
+    landed(this: void, current?: string | null) {
       landed = landed.filter((id) => id !== current);
       return landed;
     },
-    clear: () => { outbox = []; },
-    flush, drop, post, followView,
+    clear: () => {
+      outbox = [];
+    },
+    flush,
+    drop,
+    post,
+    followView,
   };
 }

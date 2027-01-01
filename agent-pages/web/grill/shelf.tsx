@@ -1,4 +1,4 @@
-import { render } from '../view.js';
+import { render } from '../shared/render.tsx';
 import { follow } from '../shared/requests.ts';
 import { unansweredIn } from './cards.ts';
 import { SessionRow } from './SessionRow.tsx';

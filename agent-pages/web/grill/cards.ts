@@ -120,11 +120,11 @@ function makeCard<K extends CardKind, I extends Input>({
     confirmed(sent, reply) {
       confirmInput(card, sent, ++state.clock);
       if (card.unsure || (reply && typeof reply === 'object' && 'late' in reply && reply.late))
-        loadSession();
+        void loadSession();
     },
     blocked: () => conflicts(card).length > 0,
     failed(err) {
-      if (err.status === 412) loadSession();
+      if (err.status === 412) void loadSession();
     },
     show(text) {
       card.saved = savedText(text);
@@ -203,7 +203,7 @@ function followServer(
     card.saved = '';
     state.isOutdated = true;
   }
-  if (hadConflict && conflicts(card).length === 0 && card.draft.pending()) card.draft.save();
+  if (hadConflict && conflicts(card).length === 0 && card.draft.pending()) void card.draft.save();
   if (card.kind !== 'question') return;
   if (card.isNew && answers(card)) card.isNew = false;
   if (!saved.attachments) return;
@@ -216,7 +216,7 @@ function followServer(
 
 /** Saves what the user typed in the field he leaves, or shows what another page saved in the meantime. */
 export function leave(card: Card) {
-  card.draft.save();
+  void card.draft.save();
   if (Object.keys(card.held).length === 0) return;
   releaseInput(card);
   card.saved = '';
@@ -282,7 +282,7 @@ export function updateCards(data: SessionData, asked: number) {
     }
   }
   // Such a view can miss a change that came after our save, and no news of it will come again.
-  if ([...cards.values()].some((card) => card.unsure && !card.draft.unsaved())) loadSession();
+  if ([...cards.values()].some((card) => card.unsure && !card.draft.unsaved())) void loadSession();
   return firstNew;
 }
 

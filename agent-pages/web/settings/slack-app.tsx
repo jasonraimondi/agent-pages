@@ -1,7 +1,7 @@
 // Whether the key of the user's own Slack app works. Only a press of the button reads it.
 import type { Link } from '../../server.ts';
 import { follow, request } from '../shared/requests.ts';
-import { render } from '../view.js';
+import { render } from '../shared/render.tsx';
 import { appFrom, type AppState } from './responses.ts';
 import { errorMessage } from './server-switch.ts';
 import { SlackApp } from './SlackApp.tsx';
@@ -25,7 +25,7 @@ export function showSlackApp(link?: Link) {
   }
   slackLink = link;
   drawSlackApp();
-  if (!isPressed) loadSlackApp(() => request(link.href));
+  if (!isPressed) void loadSlackApp(() => request(link.href));
 }
 
 async function loadSlackApp(send: () => Promise<unknown>, before = '') {
@@ -45,7 +45,7 @@ async function loadSlackApp(send: () => Promise<unknown>, before = '') {
   if (again)
     slackAppTimer = setTimeout(() => {
       const link = slackLink;
-      if (link) loadSlackApp(() => request(link.href));
+      if (link) void loadSlackApp(() => request(link.href));
     }, again);
 }
 
@@ -59,7 +59,7 @@ async function checkSlackApp() {
   drawSlackApp();
   // The server can have taken the press although its reply was lost, and then the check goes on.
   const link = slackLink;
-  if (slackAppError && link) loadSlackApp(() => request(link.href), slackAppError);
+  if (slackAppError && link) void loadSlackApp(() => request(link.href), slackAppError);
 }
 
 function drawSlackApp() {

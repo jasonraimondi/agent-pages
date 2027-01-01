@@ -54,7 +54,7 @@ A push from newer code stops the running server before it starts its own, so a p
 
 `@effect/vitest` is installed ahead of the code that will use it, so that pieces written side by side do not collide in the lockfile. Do not remove it as unused while the rewrite goes on.
 
-`pnpm check` covers only that folder and `vite.config.ts`. Do not format or lint the rest: move a file into `src/` when you rewrite it, and the limit shrinks with each piece. `ignorePatterns` in `vite.config.ts` is the limit. Once nothing old is left, delete it, and `pnpm typecheck` with it, because `pnpm check` then checks all types.
+`pnpm check` covers that folder, the TypeScript and TSX in `web/`, and `vite.config.ts`. Do not format or lint the rest: move a file into `src/` when you rewrite it, and the limit shrinks with each piece. `ignorePatterns` in `vite.config.ts` is the limit. Once nothing old is left, delete it, and `pnpm typecheck` with it, because `pnpm check` then checks all types.
 
 ### Commands (`src/commands/`)
 
@@ -96,9 +96,9 @@ An HTML file is checked and copied like a picture (`html` in `pictures.ts`), but
 
 ### Scripts
 
-Edit the browser files in `web/`. A page draws from the root with React through `web/view.js`. Briefs start in `web/ea/main.tsx`. The pages draw TSX and share components in `web/shared/` and `web/shell/`. Keyed lists keep the field the user is typing in across a push.
+Edit the browser files in `web/`. A page draws from the root with React through `web/shared/render.tsx`. Briefs start in `web/ea/main.tsx`. The pages draw TSX and share components in `web/shared/` and `web/shell/`. Keyed lists keep the field the user is typing in across a push.
 
-`build.ts` builds the HTML inputs in `entries` of `installed.ts`. Keep each at the depth of its served URL, with relative links so the token and tenant survive. Use `shell/root.js` for requests from shared code. Load all scripts up front. The server only serves hashed JS and CSS from the current and preceding builds. Keep the shared style before the page style and preserve native `light-dark()` for manual themes. When adding a shared module outside `web/` or a package for the browser, include it in `buildId` and the staged install.
+`build.ts` builds the HTML inputs in `entries` of `installed.ts`. Keep each at the depth of its served URL, with relative links so the token and tenant survive. Use `shell/root.ts` for requests from shared code. Load all scripts up front. The server only serves hashed JS and CSS from the current and preceding builds. Keep the shared style before the page style and preserve native `light-dark()` for manual themes. When adding a shared module outside `web/` or a package for the browser, include it in `buildId` and the staged install.
 
 On a Mac in a development checkout, `node --watch-path=agent-pages agent-pages/build.ts` rebuilds after edits. Give the development server its own home and port.
 

@@ -1,6 +1,8 @@
 import { asWritten } from './asWritten.tsx';
 import { blocks } from '../../message.mjs';
-import { AddressButton, AttachmentChips, elements, rich } from '../shared/ui.js';
+import { AddressButton } from '../shared/AddressButton.tsx';
+import { AttachmentChips } from '../shared/AttachmentChips.tsx';
+import { elements, rich } from '../shared/messages.tsx';
 import { Fragment } from 'react';
 import type { Card } from './types.ts';
 import type { PastAnswer } from '../../ea/log.ts';
@@ -217,9 +219,7 @@ export function PastAnswersView({
                 <header>
                   <label>{`${a.comment.ticket ? `Comment on ${a.comment.ticket}` : 'New ticket'}, ${a.comment.isApproved ? 'approved' : 'edited by you and not approved'}`}</label>
                 </header>
-                <div className="formatted">
-                  {asWritten(a.comment.text)}
-                </div>
+                <div className="formatted">{asWritten(a.comment.text)}</div>
               </div>
             ) : null}
           </li>

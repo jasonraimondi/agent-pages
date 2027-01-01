@@ -479,7 +479,7 @@ test('a failed page build keeps the packages, the last page and its server until
   const { checkout, install, cli, push, serverPid, pageStatus, serverUrl } = await setUp(t);
   const root = checkout('pages', { [PARSER]: '1.0.0' });
   const build = () => realpathSync(join(root, 'dist/current'));
-  const source = join(root, 'agent-pages/web/shared/ui.js');
+  const source = join(root, 'agent-pages/web/shared/render.tsx');
   const good = readFileSync(source, 'utf8');
   assert.equal((await install(root)).code, 0);
   assert.equal((await push(root, 'desk')).code, 0);
@@ -494,7 +494,7 @@ test('a failed page build keeps the packages, the last page and its server until
   writeFileSync(source, 'export const broken = ;');
   const failed = await install(root);
   assert.notEqual(failed.code, 0);
-  assert.match(failed.output, /ui\.js/);
+  assert.match(failed.output, /render\.tsx/);
   assert.equal(build(), old);
   assert.ok(existsSync(marker));
   assert.equal((await cli(root, '--help')).code, 78);

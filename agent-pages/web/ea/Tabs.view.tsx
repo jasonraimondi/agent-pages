@@ -1,4 +1,4 @@
-import { failedLine } from '../shared/ui.js';
+import { failedLine } from '../shared/failures.tsx';
 import { linear } from './messages.ts';
 import { STATUS } from './labels.ts';
 import type { Card } from './types.ts';

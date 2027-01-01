@@ -1,6 +1,6 @@
 import { conflicts, nextWaiting, shownWorkstream } from '../../answer.mjs';
-import { NEW } from './conversation.ts';
-import { holdStill, scrollBehavior } from '../shared/ui.js';
+import { NEW } from './conversation-types.ts';
+import { holdStill, scrollBehavior } from '../shared/place.ts';
 import { $, draw, returnToPlace } from './desk.ts';
 import { unfold } from './folds.ts';
 import { talk } from './messages.ts';
@@ -113,7 +113,8 @@ export function goToNext() {
   const own = all[at];
   const edge = topEdge($('.workstream')!) + ITEM_GAP_PX + 1;
   const passed = own.findLastIndex(
-    ({ key }) => document.getElementById(`${key}/summary`)?.getBoundingClientRect().top! <= edge,
+    ({ key }) =>
+      (document.getElementById(`${key}/summary`)?.getBoundingClientRect().top ?? NaN) <= edge,
   );
   const shown =
     lastShown && scrollY >= lastShown.scrollY - 1

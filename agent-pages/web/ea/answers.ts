@@ -15,7 +15,7 @@ import {
   unsaved,
   waiting,
 } from '../../answer.mjs';
-import { autosave } from '../shared/ui.js';
+import { autosave } from '../shared/autosave.ts';
 import type { SaveReply } from '../../src/answers/changes.ts';
 import { clock, PAGE, tick, draw } from './desk.ts';
 import { dismissKept } from './kept.ts';
@@ -120,21 +120,21 @@ function makeAnswer(key: string, kind: Answer['kind']) {
         answer.dropped.keptAt = clock;
         answer.draft.cancel();
       }
-      if (answer.unsure || late) load({ resend: false });
+      if (answer.unsure || late) void load({ resend: false });
     },
     blocked: () => conflicts(answer).length > 0,
     failed(err) {
       if (err.status !== 409) return;
       const beforeSent = sentAtStart;
       const beforeDraft = draftAtStart;
-      load({ resend: false }).then(() => {
+      void load({ resend: false }).then(() => {
         if (
           !locked(answer) &&
           answer.draft.pending() &&
           conflicts(answer).length === 0 &&
           (answer.sent?.at !== beforeSent || answer.hasServerDraft !== beforeDraft)
         ) {
-          answer.draft.save();
+          void answer.draft.save();
         }
       });
     },
@@ -210,7 +210,7 @@ export function updateAnswer(
   else if (conflicts(answer).length) answer.draft.pause();
   // The server refuses a save made on the brief before this one.
   else if (newBrief && unsaved(answer)) answer.draft.changed(0);
-  else if (hadConflict && answer.draft.pending()) answer.draft.save();
+  else if (hadConflict && answer.draft.pending()) void answer.draft.save();
   return newBrief && (!old || Boolean(reworded)) && waiting(answer);
 }
 
@@ -240,11 +240,11 @@ export const overallDraft = autosave({
   confirmed(sent, reply) {
     const { late } = reply as SaveReply;
     confirmInput(overall, sent, tick());
-    if (overall.unsure || late) load({ resend: false });
+    if (overall.unsure || late) void load({ resend: false });
   },
   blocked: () => conflicts(overall).length > 0,
   failed(err) {
-    if (err.status === 409) load({ resend: false });
+    if (err.status === 409) void load({ resend: false });
   },
   show(text) {
     overall.saved = text;

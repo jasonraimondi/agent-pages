@@ -2,11 +2,12 @@ import { createElement } from 'react';
 import type { Alert } from '../../attention.ts';
 import type { Link } from '../../server.ts';
 import { Banner, headline, nameOf } from './Banner.tsx';
-import { rootUrl } from './root.js';
+import { rootUrl } from './root.ts';
 // The banner that says which agents of the tenant cannot go on without the user, and a notification for each one of any tenant.
-import { render } from '../view.js';
+import { render } from '../shared/render.tsx';
 import { announce } from './clipboard.ts';
-import { hasAnchoring, notifyOnce, seenNow } from '../shared/ui.js';
+import { hasAnchoring, seenNow } from '../shared/place.ts';
+import { notifyOnce } from '../shared/notifications.ts';
 
 const TICK_MS = 30_000;
 

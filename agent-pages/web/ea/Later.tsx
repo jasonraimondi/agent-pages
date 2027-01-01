@@ -10,7 +10,7 @@ export function PutOffLine({ answer }: { answer: Answer }) {
   const { key, kind, item } = answer;
   const { isSaving, problem } = pressOf(`later/${key}`, answer.later);
   function undo() {
-    if (!isSaving) putOff(answer, false);
+    if (!isSaving) void putOff(answer, false);
   }
   return (
     <PutOffLineView
@@ -34,6 +34,12 @@ export function Later({ ws, mine }: { ws: Card; mine: Answer[] }) {
     if (e.target === e.currentTarget) toggleFold(foldKey)(e);
   }
   return (
-    <LaterView mine={mine} toSubmit={toSubmit} held={held} open={openFolds.has(foldKey)} toggle={toggle} />
+    <LaterView
+      mine={mine}
+      toSubmit={toSubmit}
+      held={held}
+      open={openFolds.has(foldKey)}
+      toggle={toggle}
+    />
   );
 }

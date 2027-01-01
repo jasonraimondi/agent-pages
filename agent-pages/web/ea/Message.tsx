@@ -47,7 +47,8 @@ export function Message({ answer }: { answer: Answer }) {
   }
   const toggleField = () => toggleEdit(answer, editing, isEdited, isNew, field);
   function toggleNewer(e: React.ToggleEvent<HTMLDetailsElement>) {
-    if (e.target === e.currentTarget && e.currentTarget.open !== isNewerOpen) toggleNewerFold(newerFold);
+    if (e.target === e.currentTarget && e.currentTarget.open !== isNewerOpen)
+      toggleNewerFold(newerFold);
   }
   function undo() {
     change(null, 0);

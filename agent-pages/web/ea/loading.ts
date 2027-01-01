@@ -1,5 +1,5 @@
 import { conflicts, lostConnection } from '../../answer.mjs';
-import { askLater, follow, request } from '../shared/ui.js';
+import { askLater, follow, request } from '../shared/requests.ts';
 import { $, tick, draw } from './desk.ts';
 import { talk, linear } from './messages.ts';
 import { answers, overall, overallDraft } from './answers.ts';
@@ -69,7 +69,7 @@ const askUnreadLater = askLater(async () => {
   draw();
   // A `wait` that takes a message tells the server nothing, so the page asks for the new state of the message.
   if (unread?.message !== before?.message) {
-    load({ resend: false });
+    void load({ resend: false });
     askEaLater(0);
   }
   askUnreadLater(unread?.askAgainIn);
@@ -98,9 +98,9 @@ function showEa(next: Agent) {
 }
 
 function retryPending() {
-  if (overallDraft.pending() && conflicts(overall).length === 0) overallDraft.save();
+  if (overallDraft.pending() && conflicts(overall).length === 0) void overallDraft.save();
   for (const answer of [...answers.values(), ...dropped.values()]) {
-    if (answer.draft.pending() && conflicts(answer).length === 0) answer.draft.save();
+    if (answer.draft.pending() && conflicts(answer).length === 0) void answer.draft.save();
   }
 }
 

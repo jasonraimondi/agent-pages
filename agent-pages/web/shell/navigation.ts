@@ -1,6 +1,6 @@
 import { createElement } from 'react';
-import { render } from '../view.js';
-import { rootUrl } from './root.js';
+import { render } from '../shared/render.tsx';
+import { rootUrl } from './root.ts';
 import { announce } from './clipboard.ts';
 import { drag, wireTenants } from './drag.ts';
 import { tenantKeyOf, type Tenant, type PageTab } from './tenant.ts';
@@ -68,12 +68,19 @@ function drawTenants() {
   nav.toggleAttribute('data-reorder', canReorder);
   nav.toggleAttribute('data-dragging', Boolean(drag?.active));
   render(
-    createElement(Circles, { tenants: shownList, canReorder, draggedKey: drag?.active ? drag.key : null }),
+    createElement(Circles, {
+      tenants: shownList,
+      canReorder,
+      draggedKey: drag?.active ? drag.key : null,
+    }),
     nav,
   );
   const current = nav.querySelector<HTMLElement>('[aria-current]');
   if (first && current)
-    nav.scrollTo(current.offsetLeft - nav.clientWidth / 2, current.offsetTop - nav.clientHeight / 2);
+    nav.scrollTo(
+      current.offsetLeft - nav.clientWidth / 2,
+      current.offsetTop - nav.clientHeight / 2,
+    );
 }
 
 function restore(active: boolean) {
@@ -149,7 +156,7 @@ function commitReorder(from: number, to: number, { refocusKey }: { refocusKey?: 
   announce(`Moved ${moved.name} to position ${to + 1} of ${reordered.length}`);
 
   queuedOrder = order;
-  if (!inFlight) flushOrder();
+  if (!inFlight) void flushOrder();
 }
 
 addEventListener('pagehide', () => {

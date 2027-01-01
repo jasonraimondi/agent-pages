@@ -1,4 +1,5 @@
-import { conversations, NEW } from './conversation.ts';
+import { conversations } from './conversation.ts';
+import { NEW } from './conversation-types.ts';
 import { tickets } from './tickets.ts';
 import { ticketsOf } from '../../ea/ticket-state.mjs';
 import { openFolds, $, deskChannel, draw, menu } from './desk.ts';

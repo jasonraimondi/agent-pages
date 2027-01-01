@@ -211,7 +211,8 @@ export function wireTenants(
     if (drag) return;
     if (!e.isPrimary || (e.pointerType !== 'touch' && e.button !== 0)) return;
     if (!canReorder()) return;
-    const anchor = e.target instanceof Element && e.target.closest<HTMLAnchorElement>('a[data-tenant]');
+    const anchor =
+      e.target instanceof Element && e.target.closest<HTMLAnchorElement>('a[data-tenant]');
     if (!anchor || !nav.contains(anchor)) return;
     const key = anchor.dataset.tenant;
     if (!key) return;
@@ -259,7 +260,8 @@ export function wireTenants(
           ? 1
           : 0;
     if (!delta) return;
-    const anchor = e.target instanceof Element && e.target.closest<HTMLAnchorElement>('a[data-tenant]');
+    const anchor =
+      e.target instanceof Element && e.target.closest<HTMLAnchorElement>('a[data-tenant]');
     if (!anchor || !nav.contains(anchor)) return;
     if (!canReorder()) return;
     e.preventDefault();

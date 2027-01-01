@@ -12,19 +12,16 @@ import {
   unsaved,
 } from '../../answer.mjs';
 import { readTicket } from '../../new-ticket.mjs';
+import { follow, newKey } from '../shared/requests.ts';
+import { holdStill } from '../shared/place.ts';
+import { mayHaveArrived, noReply, SUBMIT_AGAIN } from '../shared/failures.tsx';
 import {
-  follow,
-  holdStill,
-  mayHaveArrived,
-  newKey,
-  noReply,
   OUTDATED,
   requireUploaded,
   SLOW_MS,
-  SUBMIT_AGAIN,
   WAITS_FOR_SAVE,
   WAITS_FOR_SUBMIT,
-} from '../shared/ui.js';
+} from '../shared/uploads.ts';
 import { plural, tick, draw } from './desk.ts';
 import { talk } from './messages.ts';
 import { answers, overall, entriesOf, overallDraft } from './answers.ts';
@@ -272,6 +269,7 @@ export function clearRefusal() {
   refused = null;
 }
 export function checkSubmission(asked: number) {
-  if (view!.submitKeys?.includes(submitted?.key!)) tellSent();
+  const keys: readonly (string | undefined)[] | undefined = view!.submitKeys;
+  if (keys?.includes(submitted?.key)) tellSent();
   else if (refused && refused!.failedAt < asked && isSettled()) refused = null;
 }

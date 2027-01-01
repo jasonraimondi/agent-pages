@@ -13,7 +13,9 @@ export const nameOf = ({ terminal, agent }: Blocked) =>
 function waited(since: number) {
   const minutes = Math.floor((Date.now() - since) / 60_000);
   if (minutes < 1) return 'waiting <1m';
-  return minutes < 60 ? `waiting ${minutes}m` : `waiting ${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+  return minutes < 60
+    ? `waiting ${minutes}m`
+    : `waiting ${Math.floor(minutes / 60)}h ${minutes % 60}m`;
 }
 
 export function Banner({ alerts }: { alerts: Blocked[] }) {

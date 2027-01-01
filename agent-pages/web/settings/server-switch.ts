@@ -54,7 +54,7 @@ export function serverSwitch(
       });
     isSaving = false;
     show(problem);
-    if (problem) load(problem);
+    if (problem) void load(problem);
   });
   return () => load();
 }

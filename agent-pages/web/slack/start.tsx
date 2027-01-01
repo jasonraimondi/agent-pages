@@ -98,7 +98,7 @@ export function starts({
     change(id, {
       sent: { key: newKey(), thread: ref, repository, card: card || undefined, mode, text: words },
     });
-    flush(id, true);
+    void flush(id, true);
   }
 
   /** The card that works on a thread, the way to start or link it, and the form. `children` stand beside the button. */
@@ -155,7 +155,7 @@ export function starts({
     Left,
     /** Goes on with what an earlier visit sent without an answer. */
     resume() {
-      for (const [id, { sent, late }] of drafts) if (sent && !late) flush(id);
+      for (const [id, { sent, late }] of drafts) if (sent && !late) void flush(id);
     },
     has: (id: string) => drafts.has(id),
     isBusy: () => [...drafts.values()].some(({ sent }) => sent),

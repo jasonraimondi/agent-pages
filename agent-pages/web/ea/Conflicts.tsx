@@ -4,7 +4,15 @@ import { overall } from './answers.ts';
 import { chooseAnswer, chooseNote } from './conflicts.ts';
 import type { Answer } from './types.ts';
 
-export function ItemConflict({ answer, name, field }: { answer: Answer; name: string; field: string }) {
+export function ItemConflict({
+  answer,
+  name,
+  field,
+}: {
+  answer: Answer;
+  name: string;
+  field: string;
+}) {
   if (!conflicts(answer).length) return null;
   return (
     <ConflictBanner

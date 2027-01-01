@@ -1,7 +1,7 @@
 import type { STATUS } from './labels.ts';
 import { useEffect } from 'react';
 import { statusBesideCount, statusShown, waiting } from '../../answer.mjs';
-import { clockTime } from './conversation.ts';
+import { clockTime } from './conversation-types.ts';
 import { GROUPS, answersOf } from './answers.ts';
 import { leaveWorkstream, putOffHere, unlinkThread, pressOf } from './presses.ts';
 import { view } from './brief.ts';
@@ -70,7 +70,7 @@ export function Threads({ ws }: { ws: Card }) {
       isSaving,
       problem,
       unlink: () => {
-        if (!isSaving) unlinkThread(ws, id);
+        if (!isSaving) void unlinkThread(ws, id);
       },
     };
   });
