@@ -236,6 +236,19 @@ test('the file route serves only session attachments', async () => {
   assert.equal(res.status, 404);
 });
 
+test('a video that the user attached to a question comes in parts, and a tab downloads it', async () => {
+  const dir = join(scratch, 'attached-video');
+  await run('round', dir, roundFile('v.json', [question('a')]), '--topic', 'attached-video');
+  const session = await sessionFor('attached-video');
+  const attached = await fetch(`${base}api/attach?session=${session}&round=1&id=a&name=camera.MOV`, {
+    method: 'POST', headers: { 'content-type': 'video/quicktime', origin }, body: new Uint8Array(MP4),
+  });
+  const { path } = await attached.json();
+  const res = await fetch(`${base}api/file?${new URLSearchParams({ session, path })}`, { headers: { range: 'bytes=4-7' } });
+  assert.deepEqual([res.status, res.headers.get('content-type'), res.headers.get('content-disposition')], [206, 'video/quicktime', 'attachment']);
+  assert.equal(await res.text(), 'ftyp');
+});
+
 /** Starts an upload and holds it open until `finish` sends the rest. */
 async function slowUpload(session: string, id: string, name: string, bytes: string) {
   const response = Promise.withResolvers<{ status: number; body: string }>();

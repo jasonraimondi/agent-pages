@@ -712,7 +712,7 @@
     background: var(--panel);
     border-block-end: 1px solid var(--line);
   }
-  .viewer .bar p { flex: 1 1 16rem; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin: 0; }
+  .viewer .bar p { flex: 1 1 16rem; max-height: 30vh; overflow: auto; margin: 0; }
   .viewer .bar a { display: inline-flex; align-items: center; min-height: var(--tap, 1.75rem); }
   .viewer .bar button { margin-inline-start: auto; }
   .viewer .stage {

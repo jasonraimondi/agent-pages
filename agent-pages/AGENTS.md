@@ -52,6 +52,7 @@ A plain click on a picture, or on an attachment that is a picture, sound or vide
 
 - The dialog stands in `body`, outside of what a page draws, so no update takes it away or starts its player over. Its player is not a `Player`, and it goes when the dialog closes.
 - The page behind must not scroll, and Chrome keeps no place on such a page. So whatever changes a page while it may be open goes through `holdStill`, and asks `seenNow` and `hasAnchoring` in place of `elementFromPoint` and `overflow-anchor`.
+- The open viewer has an entry of its own in the history, with the address of the page and `isViewer` in its state. So Back closes the viewer and leaves the page alone. Close it only through `closeViewer`, which goes back too, and keep `history.state` when you replace an entry. An entry whose viewer is gone (Forward, or a reload) sends the user back to the page before it.
 - A tab with an open viewer does not reload by itself.
 - `sendAttachmentIn` answers ranges for a sound or video that the user attached, or Safari would not play it, and still sends it as a download to a tab.
 

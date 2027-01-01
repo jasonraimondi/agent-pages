@@ -12,6 +12,7 @@ import {
 } from './page-harness.mts';
 import { png } from './picture-files.mts';
 import { learnsAndSendsNothing, opensAndRuns } from './shown-files.mts';
+import { closesOnlyBeside, files, isOpen, leavesHistoryAlone } from './viewer-files.mts';
 import { button, fault, openPage, skip, startWebKit, texts } from './webkit-harness.mts';
 
 let browser: Browser;
@@ -346,6 +347,35 @@ describe('the pages in WebKit', { concurrency: 3, skip }, () => {
     await video.evaluate((e) => (e as HTMLVideoElement).play());
     await page.getByRole('button', { name: 'Close' }).tap();
     await until(state, [30, true]);
+  });
+
+  test('only a press that begins and ends beside a picture or player closes the viewer', (t) => closesOnlyBeside(t, browser));
+  test('Back closes the viewer alone, and no way to close it leaves a step behind', (t) => leavesHistoryAlone(t, browser));
+
+  test('a tall picture scrolls by the keyboard, and a banner that goes moves nothing behind the viewer', async (t) => {
+    const pages = await startPages(t);
+    pages.herdr.snapshot();
+    const { picture } = files(t);
+    const shown = { ...question('b'), context: [picture('Long page', 600, 6000)] };
+    const page = await openPage(t, browser, await pages.brief('viewer', workstream('a', { questions: [shown, ...questions(...'cdefgh').questions] })), 'desktop');
+    const link = page.locator('.picture a');
+    const banner = (count: number) => until(() => page.locator('#attention li').count(), count);
+    pages.herdr.place('t1', '/projects/shop');
+    pages.herdr.status('t1', { app: 'agy', state: 'blocked', kind: 'permission', msg: 'one' });
+    await banner(1);
+    await link.evaluate((a) => scrollBy({ top: a.getBoundingClientRect().top - 200, behavior: 'instant' }));
+    const top = () => link.evaluate((a) => Math.round(a.getBoundingClientRect().top));
+    const before = await top();
+    await link.click();
+    await until(() => isOpen(page), true);
+    const stage = page.locator('.viewer .stage');
+    await stage.focus();
+    await page.keyboard.press('PageDown');
+    await until(() => stage.evaluate((e) => e.scrollTop > 100), true);
+    pages.herdr.status('t1', null);
+    await banner(0);
+    await sleep(200);
+    assert.ok(Math.abs(await top() - before) <= 1, `the picture was at ${before} and is at ${await top()}`);
   });
 
   test('a tap on a phone opens an HTML file of an agent in a tab of its own, and its script runs', (t) => opensAndRuns(t, browser));
