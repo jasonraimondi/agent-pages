@@ -142,7 +142,7 @@ The same list says which terminals are live. The server adds an `address` to a s
 
 ## Conversations
 
-A message can carry a value that an open page of an older version does not know, and `conversation.js` cannot draw a mode without a label. So `conversationsOf` sends a new mode as a field of its own, as it does with `isPlan`.
+A message can carry a value that an open page of an older version does not know, and `web/ea/conversation-types.ts` cannot draw a mode without a label. So `conversationsOf` sends a new mode as a field of its own, as it does with `isPlan`.
 
 ## Starting and ending an EA (`src/launching/`)
 
@@ -253,7 +253,7 @@ In a test, `AGENT_PAGES_SLACK_URL` names a fake Slack and `AGENT_PAGES_SLACK_SEC
 
 ## Linear tickets (`src/linear/`)
 
-`src/linear/` reads the open Linear tickets of the user for each tenant that has it on in `~/.cache/grill-page/linear.json`, and `ea/tickets.js` lists them on a brief. It only reads. The same read brings the state of the tickets that the briefs name (`tickets` of a workstream), whoever they belong to. `ea/ticket-state.mjs` says when work and ticket disagree, and the page asks it, so a new brief needs no new read. When Linear refuses the query with the named tickets, the server asks once more without them, so that the list goes on.
+`src/linear/` reads the open Linear tickets of the user for each tenant that has it on in `~/.cache/grill-page/linear.json`, and `web/ea/Tickets.tsx` lists them on a brief. It only reads. The same read brings the state of the tickets that the briefs name (`tickets` of a workstream), whoever they belong to. `ea/ticket-state.mjs` says when work and ticket disagree, and the page asks it, so a new brief needs no new read. When Linear refuses the query with the named tickets, the server asks once more without them, so that the list goes on.
 
 `linear.ts` in it keeps what was read and decides when to ask again, `problem.ts` has the table of what ends a problem, `api.ts` is the only file that holds the key and calls Linear, `tickets.ts` has the queries and reads the answers, and `choices.ts` is the file `linear.json`. The rest of the pages calls it through `agent-pages/linear.ts`.
 
