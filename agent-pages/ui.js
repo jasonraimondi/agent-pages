@@ -488,6 +488,11 @@ function Viewer({ kind, href, label, thumbnail }) {
   const [isBroken, setBroken] = useState(false);
   const fail = () => setBroken(true);
   const pressed = useRef(null);
+  const notePress = (e) => {
+    pressed.current = e.target;
+    // A press on selected content would drag the selection, and never become a click.
+    getSelection().removeAllRanges();
+  };
   // The click of a press that ends on another element goes to the parent of both. The second click of a double click belongs to the link that opened this.
   const closeBeside = ({ currentTarget: stage, clientX, clientY, detail }) => {
     if (pressed.current === stage && document.elementFromPoint(clientX, clientY) === stage && detail < 2) closeViewer();
@@ -498,7 +503,7 @@ function Viewer({ kind, href, label, thumbnail }) {
       <a href=${href} target="_blank" rel="noreferrer">Open the raw file</a>
       <button type="button" autofocus onClick=${closeViewer}>Close</button>
     </div>
-    <div class="stage" tabindex=${kind === 'image' ? 0 : null} onPointerDownCapture=${(e) => { pressed.current = e.target; }} onClick=${closeBeside}>
+    <div class="stage" tabindex=${kind === 'image' ? 0 : null} onPointerDownCapture=${notePress} onClick=${closeBeside}>
       ${isBroken ? html`<p role="alert">This file did not load.</p>`
         : kind === 'image' ? html`
           <img src=${href} alt=${label} style=${size?.naturalWidth ? { '--w': size.naturalWidth, '--h': size.naturalHeight } : {}}
