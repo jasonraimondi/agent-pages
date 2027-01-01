@@ -29,6 +29,10 @@ To add a page, export a `Page` from a new subfolder, list it in `agent-pages/pag
 
 The server sends every link: a page follows the `links` of a response, and an action that is not allowed now has no link.
 
+### Plan usage
+
+The header and Settings ask `api/usage` only while visible. One server shares the result across tenants for a minute, even an empty result. `src/usage/usage.ts` runs OpenUsage without arguments, so it reads only cached numbers. Keep provider and resource names on the allowlists there. Account keys and display names can identify the user. Tests set `AGENT_PAGES_OPENUSAGE` in `tests/page-harness.ts` so the real helper never runs.
+
 ### Saved files
 
 - A file that is read, changed and written back goes through `readSaved`. It gives null only when there is no file and throws `DamagedFile` for one that cannot be read, so nothing writes over what can still be repaired. `readJson` turns any failure into null, which is only for a file that nobody misses and for a look that must go on.

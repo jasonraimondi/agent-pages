@@ -11,6 +11,8 @@ import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { getRequestListener, type HttpBindings } from '@hono/node-server';
 import { RESPONSE_ALREADY_SENT } from '@hono/node-server/utils/response';
+import * as Effect from 'effect/Effect';
+import { readUsage, sharedUsage } from './src/usage/usage.ts';
 import { Hono } from 'hono';
 import { Attention } from './attention.ts';
 import { repositoryLinks } from './github.ts';
@@ -280,6 +282,9 @@ export async function serve(pages: Page[]): Promise<void> {
   const linear = new Linear((channel) => tabs.send(channel, { kind: 'tickets' }));
   const prefix = `/${token}/`;
 
+  const usage = Effect.runSync(sharedUsage(readUsage(
+    process.env.AGENT_PAGES_OPENUSAGE ?? '/Applications/OpenUsage.app/Contents/Helpers/openusage',
+  )));
   const allTenants = () => [...new Set(pages.flatMap((p) => p.tenants?.() ?? []))];
   // A tenant opens on the first page that has something to show: its brief, else its grills.
   const landing = (key: string) => pages.find((p) => !p.opensNoTenant && p.waiting(key) !== null)?.mount ?? '';
@@ -345,6 +350,9 @@ export async function serve(pages: Page[]): Promise<void> {
 
     if (rest === 'api/ping') return sendJson(res, { version: ownVersion, pid: process.pid });
     if (rest === 'api/tabs') return sendJson(res, { open: await tabs.anyOpen() });
+    if (rest === 'api/usage' && tenant !== null && req.method === 'GET') {
+      return sendJson(res, await Effect.runPromise(usage));
+    }
     if (rest === 'api/pages' && tenant !== null) {
       const owner = allTenants().find((t) => tenantKey(t) === tenant);
       return sendJson(

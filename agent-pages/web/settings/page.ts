@@ -1,3 +1,6 @@
+import { createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import { Usage } from '../shell/Usage.tsx';
 import {
   chooseScheme,
   followScheme,
@@ -75,6 +78,8 @@ appAnchor?.addEventListener('click', (e) => {
   // A new entry in the history would make Back stay on this page.
   location.replace(appAnchor.href);
 });
+
+createRoot(document.querySelector('#settings-usage')!).render(createElement(Usage));
 
 // Going back in the history keeps the open session or workstream, which the address of the referrer lacks.
 const back = document.querySelector<HTMLAnchorElement>('#back');

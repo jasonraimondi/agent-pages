@@ -1,3 +1,4 @@
+import { Usage } from './Usage.tsx';
 import { Icon } from './Icon.tsx';
 import type { PageTab } from './tenant.ts';
 const GEAR =
@@ -32,6 +33,7 @@ export function HeaderView({ name, links, settings, tabs }: Props) {
           <Icon d={GEAR} />
         </a>
       </div>
+      <Usage />
       <div id="pages">
         {tabs.map(({ name, href, waiting, aside, current }) => (
           <a key={href} href={href} aria-current={current || undefined}>
