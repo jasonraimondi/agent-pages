@@ -122,7 +122,7 @@ export function buildId(files = buildInputs()): string {
       include(dependency, locked);
     }
   }
-  for (const name of ['htm', 'preact', 'vite-plus']) {
+  for (const name of ['htm', 'react', 'react-dom', 'vite-plus']) {
     const locked = importers['.'].devDependencies?.[name];
     if (locked) include(name, locked.version);
   }

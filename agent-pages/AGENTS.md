@@ -17,7 +17,6 @@ pnpm typecheck                   # Type check the pages and their tests
 pnpm check                       # Format, lint and type check the new code with Vite+; `pnpm check --fix` corrects it
 pnpm test                        # The Vitest tests, which are those of the new code
 node agent-pages/build.ts        # Rebuild in a development checkout after pnpm install
-pnpm vendor                      # Copy the installed Preact and htm into agent-pages/vendor/
 ```
 
 Each suite is named for what it covers, so run the one for your area alone while you work.
@@ -51,7 +50,7 @@ A push from newer code stops the running server before it starts its own, so a p
 
 ### New code
 
-`docs/adr/0003-agent-pages-effect-with-a-build-step.md` says where the pages go: Effect, Vite+ and later React. New and rewritten code goes in `agent-pages/src/`, with its Vitest tests beside it. Node runs it as it stands, so use only TypeScript that it can strip. Import each module of Effect by its own path (`import * as Effect from 'effect/Effect'`): all of `effect` costs each command about 0.07 seconds more. The suites in `tests/` stay on `node:test`. `version()` leaves out `*.test.ts`, so an edit to a test replaces no server.
+`docs/adr/0003-agent-pages-effect-with-a-build-step.md` says where the pages go: Effect, Vite+ and React. New and rewritten code goes in `agent-pages/src/`, with its Vitest tests beside it. Node runs it as it stands, so use only TypeScript that it can strip. Import each module of Effect by its own path (`import * as Effect from 'effect/Effect'`): all of `effect` costs each command about 0.07 seconds more. The suites in `tests/` stay on `node:test`. `version()` leaves out `*.test.ts`, so an edit to a test replaces no server.
 
 `@effect/vitest` is installed ahead of the code that will use it, so that pieces written side by side do not collide in the lockfile. Do not remove it as unused while the rewrite goes on.
 
@@ -97,7 +96,7 @@ An HTML file is checked and copied like a picture (`html` in `pictures.ts`), but
 
 ### Scripts
 
-Edit the browser files in `web/`. The old browser files and `vendor/` must stay unchanged until a push replaces the server from before the build step. A page draws from the root with Preact and htm. Keyed lists keep the field the user is typing in across a push.
+Edit the browser files in `web/`. A page draws from the root with React and htm through `web/view.js`. Keyed lists keep the field the user is typing in across a push.
 
 `build.ts` builds the HTML inputs in `entries` of `installed.ts`. Keep each at the depth of its served URL, with relative links so the token and tenant survive. Use `shell/root.js` for requests from shared code. Load all scripts up front. The server only serves hashed JS and CSS from the current and preceding builds. Keep the shared style before the page style and preserve native `light-dark()` for manual themes. When adding a shared module outside `web/` or a package for the browser, include it in `buildId` and the staged install.
 

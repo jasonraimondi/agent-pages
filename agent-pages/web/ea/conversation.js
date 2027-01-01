@@ -1,5 +1,5 @@
 // The conversations of a brief: what the user types, the messages on their way to the server, and how both show.
-import { useRef, useState } from 'preact/hooks';
+import { useRef, useState } from 'react';
 import { blocks } from '../../message.mjs';
 import { AttachmentChips, elements, failedLine, follow, html, insertMarker, newKey, removeMarker, rich, uploadAttachment } from '../shared/ui.js';
 

@@ -27,7 +27,7 @@ export function version(): string {
   const files = readdirSync(import.meta.dirname, { recursive: true, encoding: 'utf8' });
   const isSource = (f: string) =>
     (f.endsWith('.ts') || f.endsWith('.mjs')) && !f.endsWith('.test.ts') && !f.endsWith('.d.ts') &&
-    !f.startsWith('web/') && f !== 'build.ts' && !f.startsWith('vendor/') && !f.startsWith('vendor\\');
+    !f.startsWith('web/') && f !== 'build.ts';
   for (const file of files.filter(isSource).sort()) {
     hash.update(file).update(readFileSync(join(import.meta.dirname, file)));
   }

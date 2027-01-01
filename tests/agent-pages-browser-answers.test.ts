@@ -39,6 +39,37 @@ describe('answers in a browser', { concurrency: 4, skip: !chrome && !process.env
     await until(() => page.texts('main .empty'), ['This session is gone.']);
   });
 
+  test('Find can reveal a folded round and opens the whole round on a match', async (t) => {
+    const pages = await startPages(t);
+    const page = await browser.page(t, await pages.round('find', questions('a', 'b')));
+    await page.click('.actions .primary');
+    await page.until(focused, 'fold');
+    assert.equal(await page.eval(() => document.querySelector('.part:has(.question)')?.getAttribute('hidden')), 'until-found');
+    await page.eval(() => document.querySelector('.part:has(.question)')!.dispatchEvent(new Event('beforematch', { bubbles: true })));
+    assert.equal((await page.texts('.question')).length, 2);
+  });
+
+  test('a page that cannot be drawn says so, and shows the typed text again once it can', async (t) => {
+    const pages = await startPages(t);
+    const page = await browser.page(t, await pages.round('fault', questions('a')));
+    await page.eval(() => {
+      const real = window.fetch;
+      window.fetch = async (...args) => {
+        const res = await real(...args);
+        return !(window as any).isBroken ? res
+          : new Response((await res.text()).replaceAll('"related":', '"other":'), { status: res.status, headers: res.headers });
+      };
+    });
+    await page.click('textarea');
+    await page.type('typed before the fault');
+    await page.eval(() => { (window as any).isBroken = true; });
+    await pages.round('fault', questions('b'));
+    await until(() => page.texts('#main [role=alert]'), ['This part of the page could not be shown. Reload']);
+    await page.eval(() => { (window as any).isBroken = false; });
+    await pages.round('fault', questions('c'));
+    await page.until(() => document.querySelector('textarea')?.value, 'typed before the fault');
+  });
+
   test('the round the user submits folds to its line, which gets the focus', async (t) => {
     const pages = await startPages(t);
     const url = await pages.round('fold', questions('a', 'b', 'c', 'd', 'e', 'f'));
