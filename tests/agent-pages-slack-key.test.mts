@@ -1,12 +1,17 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { SlackApp } from '../agent-pages/slack/api.mts';
+import { dirId } from '../agent-pages/store.mts';
+import { tenantKey, tenantPath } from '../agent-pages/tenant.mts';
+import { SHOP } from './fake-linear.mts';
 import { answer, fakeSlack, hang, KEY, SCOPES } from './fake-slack.mts';
-import { cleanUp, until } from './page-harness.mts';
+import { cleanUp, until, workstream } from './page-harness.mts';
 
 const isAlive = (pid: number) => {
   try {
@@ -104,17 +109,17 @@ test('a key that comes after a stop is not kept', async (t) => {
   assert.equal(await checked(), 'works');
 });
 
-test('a stop ends the program of the key with SIGTERM', async (t) => {
+test('a stop ends the program of the key, also when that ignores SIGTERM', async (t) => {
   const { folder, app } = await setUp(t);
-  const [program, started, ended] = ['own-secret', 'started', 'ended'].map((name) => join(folder, name));
-  writeFileSync(program, `#!/bin/sh\ntrap 'echo > "${ended}"; exit' TERM\necho $$ > '${started}'\nwhile :; do /bin/sleep 0.05; done\n`, { mode: 0o755 });
+  const [program, started] = ['own-secret', 'started'].map((name) => join(folder, name));
+  writeFileSync(program, `#!/bin/sh\ntrap '' TERM\necho $$ > '${started}'\nwhile :; do /bin/sleep 0.05; done\n`, { mode: 0o755 });
   process.env.AGENT_PAGES_SLACK_SECRET = program;
   app.check();
   await until(() => existsSync(started) && readFileSync(started, 'utf8') !== '', true);
   const pid = Number(readFileSync(started, 'utf8'));
   app.stop();
+  cleanUp(t, async () => { try { process.kill(pid, 'SIGKILL'); } catch {} });
   await until(() => isAlive(pid), false);
-  assert.ok(existsSync(ended));
 });
 
 test('a pause counts although the body of the answer never ends', async (t) => {
@@ -130,3 +135,43 @@ test('a pause counts although the body of the answer never ends', async (t) => {
   assert.deepEqual([app.view().kind, printed], ['paused', ['slack app: paused, status 429']]);
   assert.equal(app.view().canCheck, false);
 });
+
+for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) {
+  test(`a server that ${signal} ends leaves no program of a key`, async (t) => {
+    const { folder, slack } = await setUp(t);
+    const [program, started, home] = ['own-secret', 'started', 'home'].map((name) => join(folder, name));
+    writeFileSync(program, `#!/bin/sh\ntrap '' TERM INT HUP\necho $$ >> '${started}'\nwhile :; do /bin/sleep 0.05; done\n`, { mode: 0o755 });
+    mkdirSync(home);
+    writeFileSync(join(home, 'slack.json'), JSON.stringify({ [tenantKey('/projects/shop')]: { on: true } }));
+    writeFileSync(join(home, 'linear.json'), JSON.stringify({ [tenantKey('/projects/shop')]: { on: true, teams: [SHOP] } }));
+    // Not with `startPages`, which ends whatever the server leaves.
+    const server = spawn(process.execPath, [join(import.meta.dirname, '..', 'agent-pages', 'serve.mts')], {
+      env: {
+        ...process.env, HOME: folder, AI_NOTEBOOK_PATH: folder, AGENT_PAGES_HOME: home, AGENT_PAGES_PORT: '0', AGENT_PAGES_HOST: '127.0.0.1', PATH: '/usr/bin:/bin',
+        AGENT_PAGES_SLACK_SECRET: program, AGENT_PAGES_LINEAR_URL: 'http://127.0.0.1:9/', AGENT_PAGES_LINEAR_SECRET: program,
+      },
+      stdio: 'ignore',
+    });
+    const ended = once(server, 'exit');
+    const pids = () => (existsSync(started) ? readFileSync(started, 'utf8').split('\n').slice(0, -1).map(Number) : []);
+    cleanUp(t, async () => {
+      for (const pid of [server.pid!, ...pids()]) try { process.kill(pid, 'SIGKILL'); } catch {}
+    });
+    await until(() => existsSync(join(home, 'server.json')), true);
+    const { port, token } = JSON.parse(readFileSync(join(home, 'server.json'), 'utf8'));
+    const origin = `http://127.0.0.1:${port}`;
+    const at = `${origin}/${token}/`;
+    const post = async (path: string, body: object = {}) =>
+      assert.equal((await fetch(at + path, { method: 'POST', headers: { origin }, body: JSON.stringify(body) })).status, 200, path);
+    const brief = { title: 'Shop', asOf: '2026-01-02T03:04:05Z', summary: 'Fine.', workstreams: [workstream('api')] };
+    await post('ea/api/push', { dir: join(folder, 'desk'), tenant: '/projects/shop', brief });
+    const shop = tenantPath('/projects/shop');
+    await post(`${shop}slack/api/app/check`);
+    await post(`${shop}ea/${dirId(join(folder, 'desk'))}/api/tickets/refresh`);
+    await until(() => pids().length, 2);
+    server.kill(signal);
+    await ended;
+    await until(() => pids().filter(isAlive), []);
+    assert.deepEqual(slack.asked, []);
+  });
+}

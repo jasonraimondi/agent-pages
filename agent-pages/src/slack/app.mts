@@ -95,9 +95,7 @@ export class App {
 
   #readKey = Effect.fnUntraced({ self: this }, function* () {
     const { secret } = this.#place;
-    // With its cache on, `op` leaves a process behind.
-    const setting = { killSignal: 'SIGKILL', env: { OP_CACHE: 'false' } } as const;
-    const key = yield* readSecret(this.#endpoint(), secret, setting);
+    const key = yield* readSecret(this.#endpoint(), secret);
     const problem = problemOfKey(key, secret);
     return problem ? yield* new KeyFault({ problem }) : key;
   });

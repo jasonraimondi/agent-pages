@@ -31,7 +31,8 @@ export const onDisk = <A,>(run: () => A): Effect.Effect<A, DiskRefused> =>
 /** The permissions of a new file, before the umask. */
 type Access = { mode?: number };
 
-const DRAFT = /^(.+)\.(\d+)\.\d+\.tmp$/;
+/** An older version gives a draft only the number of its process. */
+const DRAFT = /^(.+?)\.(\d+)(?:\.\d+)?\.tmp$/;
 
 /** Each draft gets a name of its own, so that two writes of one process cannot meet in one file. */
 let drafts = 0;

@@ -2,6 +2,8 @@ import { OVER, SHELLS, type Terminal } from '../herdr/herdr.mts';
 
 /** How long a handover waits for its next step before it is called off. */
 export const STEP_MS = 10 * 60_000;
+/** How long a desk can stay without an EA before its offer ends, whatever else is known. */
+export const OFFER_MS = 60 * 60_000;
 /** How long after a handover the next one can begin. */
 export const REST_MS = 60 * 60_000;
 
@@ -16,9 +18,14 @@ export type Offer = {
   fresh: 'lives' | 'gone' | 'unclear';
   /** How far the start of the fresh EA has come. */
   start: 'none' | 'asked' | 'known';
-  /** Whether the time for the step has run out. */
-  isLate: boolean;
+  /** Since the last step: `late` after `STEP_MS`, and `over` after `OFFER_MS`. */
+  age: 'in time' | 'late' | 'over';
 };
+
+export function ageOf(ms: number): Offer['age'] {
+  if (ms > OFFER_MS) return 'over';
+  return ms > STEP_MS ? 'late' : 'in time';
+}
 
 export type Move =
   | { kind: 'keep' }
@@ -33,10 +40,18 @@ const callOff = (why: string, lost?: true): Move => ({
 });
 
 /**
- * The next step of an offer. Nothing unclear starts an EA. Time alone ends an offer only while the old EA watches, or
- * once the fresh one is surely gone: in each other case the offer stays, however long it takes.
+ * The next step of an offer. Nothing unclear starts an EA. Before the hour is over, time alone ends an offer only while
+ * the old EA watches, or once the fresh one is surely gone. After it, an offer that has no other step ends.
  */
-export function moveOffer({ old, watch, fresh, start, isLate }: Offer): Move {
+export function moveOffer(offer: Offer): Move {
+  const move = stepOf(offer);
+  return move.kind === 'keep' && offer.age === 'over'
+    ? callOff('no fresh EA took the desk within an hour', offer.old === 'gone' || undefined)
+    : move;
+}
+
+function stepOf({ old, watch, fresh, start, age }: Offer): Move {
+  const isLate = age !== 'in time';
   if (old === 'gone' && fresh === 'gone') {
     return callOff('both EAs closed before it was done', true);
   }

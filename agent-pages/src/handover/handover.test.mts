@@ -149,7 +149,7 @@ describe('a handover', () => {
     ]);
   });
 
-  it('that is offered has no way out in four cases, however long it takes', async () => {
+  it('that is offered is over after three hours, whoever lives and also while Herdr is silent', async () => {
     const olds: Record<string, (desk: Desk) => unknown> = {
       'the old EA waits': ({ waitIn }) => waitIn('t1'),
       'the old EA does not wait': () => {},
@@ -176,12 +176,12 @@ describe('a handover', () => {
       'the old EA waits, the fresh one lives: called off 1',
       'the old EA waits, the fresh one is gone: called off 1',
       'the old EA waits, Herdr is silent: called off 1',
-      'the old EA does not wait, the fresh one lives: offered 1',
+      'the old EA does not wait, the fresh one lives: called off 1',
       'the old EA does not wait, the fresh one is gone: called off 1',
-      'the old EA does not wait, Herdr is silent: offered 1',
-      'the old EA is gone, the fresh one lives: offered 1',
+      'the old EA does not wait, Herdr is silent: called off 1',
+      'the old EA is gone, the fresh one lives: called off 1',
       'the old EA is gone, the fresh one is gone: called off 1',
-      'the old EA is gone, Herdr is silent: offered 1',
+      'the old EA is gone, Herdr is silent: called off 1',
     ]);
   });
 

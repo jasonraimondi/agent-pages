@@ -8,7 +8,8 @@ import type { SentMessage } from '../../ea/conversation.mts';
 import { takeBack } from '../../ea/later.mts';
 import { HttpError, isRecord } from '../../http.mts';
 import { DamagedFile, readSaved } from '../../store.mts';
-import { createFile, onDisk, replaceFile } from '../files.mts';
+import { createFile, onDisk, replaceFile, sweepDrafts } from '../files.mts';
+import { ofThisMachine } from '../waiting/processes.mts';
 import {
   type Body,
   requireAllShown,
@@ -219,6 +220,15 @@ export const writeDesk = (dir: string, desk: Desk) => {
   const path = join(dir, 'desk.json');
   return Effect.andThen(makeFolderOf(path), replaceFile(path, textOf(desk)));
 };
+
+/** Removes the drafts that killed processes left of the answers of a desk, which hold what the user typed. */
+export const sweepAnswers = (dir: string) =>
+  Effect.andThen(
+    sweepDrafts(dir, /^desk\.json$/, (pid) => ofThisMachine.isAlive(pid)),
+    sweepDrafts(join(dir, 'submissions'), /^\d+\.(json|delivered|handled|.+\.taken)$/, (pid) =>
+      ofThisMachine.isAlive(pid),
+    ),
+  );
 
 /** Gives false when another server stored a submission of that number first. */
 export const storeSubmission = (dir: string, n: number, stored: Stored) => {

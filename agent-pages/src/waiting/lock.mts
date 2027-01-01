@@ -4,7 +4,7 @@ import * as Clock from 'effect/Clock';
 import * as Effect from 'effect/Effect';
 import { createFile, onDisk } from '../files.mts';
 import { LockBusy } from './errors.mts';
-import { Processes } from './processes.mts';
+import { Processes, ranAt } from './processes.mts';
 
 const LOOK_AGAIN_MS = 25;
 /** An older command makes the lock first and then writes its pid, so an empty lock can have a holder. */
@@ -44,11 +44,19 @@ const unlinkIfStill = (path: string, seen: Seen) =>
     }
   });
 
-const isStale = Effect.fnUntraced(function* ({ text, mtimeMs }: Seen) {
+/**
+ * Whether nobody holds a lock any more. A process that is younger than the lock only got the number of a dead holder.
+ * `held` keeps the locks for which that was asked, because each answer costs a `ps` and a look comes every 25 ms.
+ */
+const isStale = Effect.fnUntraced(function* ({ ino, text, mtimeMs }: Seen, held: Set<string>) {
   if (text === null) return false;
   const pid = Number.parseInt(text, 10);
   if (Number.isInteger(pid) && pid > 0) {
-    return !(yield* (yield* Processes).isAlive(pid));
+    const lock = `${ino} ${mtimeMs} ${pid}`;
+    if (held.has(lock)) return !(yield* (yield* Processes).isAlive(pid));
+    if ((yield* ranAt(pid, mtimeMs)) === false) return true;
+    held.add(lock);
+    return false;
   }
   return (yield* Clock.currentTimeMillis) - mtimeMs > EMPTY_MS;
 });
@@ -63,11 +71,11 @@ const make = (path: string) =>
  * Takes a stale lock away, or a stale reaper, and says whether it did.
  * Only one process at a time may, or the second would take the lock that came after it.
  */
-const reap = Effect.fnUntraced(function* (path: string, stale: Seen) {
+const reap = Effect.fnUntraced(function* (path: string, stale: Seen, held: Set<string>) {
   const reaper = `${path}.reap`;
   const other = look(reaper);
   if (other) {
-    if (!(yield* isStale(other))) return false;
+    if (!(yield* isStale(other, held))) return false;
     yield* unlinkIfStill(reaper, other);
     return true;
   }
@@ -87,15 +95,16 @@ export const withLock = <A, E, R>({ path, name, timeoutMs }: Lock, use: Effect.E
     Effect.gen(function* () {
       yield* onDisk(() => mkdirSync(dirname(path), { recursive: true }));
       const deadline = (yield* Clock.currentTimeMillis) + timeoutMs;
+      const held = new Set<string>();
       for (;;) {
         if ((yield* Clock.currentTimeMillis) >= deadline) {
           return yield* new LockBusy({ name, path });
         }
-        const held = look(path);
-        if (!held) {
+        const seen = look(path);
+        if (!seen) {
           const own = yield* make(path);
           if (own) return yield* restore(use).pipe(Effect.ensuring(unlinkIfStill(path, own)));
-        } else if ((yield* isStale(held)) && (yield* reap(path, held))) {
+        } else if ((yield* isStale(seen, held)) && (yield* reap(path, seen, held))) {
           continue;
         }
         yield* restore(Effect.sleep(LOOK_AGAIN_MS));

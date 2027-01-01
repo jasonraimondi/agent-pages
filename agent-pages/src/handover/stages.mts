@@ -9,7 +9,7 @@ export type Event = 'ask' | 'offer' | 'take' | 'call off';
 
 /**
  * Each pair of a stage that is no end and an event is decided here. Of `take` and `call off` the first one holds.
- * No event stands for time, so an offer that nobody takes or calls off stays for ever.
+ * No event stands for time: the server calls off an offer that nobody takes, as `moves.mts` says.
  */
 const TABLE: Record<Open, Record<Event, Stage>> = {
   none: { ask: 'asked', offer: 'none', take: 'none', 'call off': 'none' },

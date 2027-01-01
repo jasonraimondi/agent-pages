@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { after, test, type TestContext } from 'node:test';
-import { Caller, claimHandover, claimInPlace, type Handover, isMarked, placeOf, readHandover, setMark, settle, updateHandover, writeHandover } from '../agent-pages/ea/handover.mts';
+import { Caller, claimHandover, claimInPlace, type Handover, isMarked, placeOf, readHandover, setMark, settle, takeDesk, updateHandover, writeHandover } from '../agent-pages/ea/handover.mts';
 import { type Launcher, recordFirstWrite, recordPane } from '../agent-pages/ea/launch.mts';
 import { eaOf, recordEa } from '../agent-pages/ea/memory.mts';
 import { setParallel } from '../agent-pages/ea/parallel.mts';
@@ -711,6 +711,73 @@ test('an old EA that stopped watching gets the desk back when the fresh one is g
   terminals.delete(fresh.terminal);
   await tend();
   assert.equal(outcome().outcome, 'called off');
+});
+
+/** Goes on until the fresh EA runs, the old one does not wait, and nothing has moved for `minutes`. */
+async function stalled(t: TestContext, minutes: number) {
+  const set = fullEa(t);
+  const { watch, fresh } = await set.launched();
+  watch.child.kill();
+  await watch.ended;
+  const moveBack = (by: number) => updateHandover(set.dir, 1, { offeredAt: ago((by + 1) * MINUTE), launchedAt: ago(by * MINUTE) });
+  moveBack(minutes);
+  return { ...set, fresh, moveBack };
+}
+
+test('a desk that no fresh EA takes within an hour goes back to the old EA, and each of the two and the page hear of it', async (t) => {
+  const { dir, id, old, fresh, moveBack, tend, outcome, terminals, make, launcher, wait, page, send } = await stalled(t, 59);
+  send(1);
+  await tend();
+  assert.equal(outcome(), undefined, 'after 59 minutes');
+  assert.match((await page(old, 'next', dir).ended).out, /^wait for the outcome/);
+  moveBack(61);
+  // Another server, which knows only the files.
+  await tend(make());
+  const why = 'no fresh EA took the desk within an hour';
+  assert.deepEqual([outcome().outcome, outcome().why, outcome().lost], ['called off', why, undefined]);
+  assert.deepEqual([...terminals.keys()], ['t1'], 'the fresh terminal ended');
+  const late = await wait(fresh).ended;
+  assert.match(JSON.parse(late.out).howToAnswer, new RegExp(`^The handover to you is over: ${why}\\. .* the desk is not yours`));
+  assert.match(JSON.parse((await wait(old).ended).out).howToAnswer, new RegExp(`^The handover was called off: ${why}\\. The desk is still yours, .* You are not asked again`));
+  const news = launcher.news(id, null);
+  assert.deepEqual(news?.state === 'failed' && [news.why, news.lost], [why, false]);
+  assert.equal(JSON.parse((await wait(old).ended).out).notes, 'Note 1', 'the old EA can work');
+});
+
+test('a desk that no fresh EA takes within an hour gets another EA when the old one is gone, also once Herdr answers again', async (t) => {
+  for (const isSilent of [false, true]) {
+    const { dir, id, old, fresh, note, tend, outcome, terminals, herdr, page, launcher } = await stalled(t, 61);
+    terminals.delete('t1');
+    await old.end();
+    if (isSilent) herdr.instead = () => silent;
+    const runs = herdr.runs().length;
+    await tend();
+    assert.deepEqual([outcome().outcome, outcome().lost], ['called off', true]);
+    const news = launcher.news(id, null);
+    assert.equal(news?.state === 'failed' && news.lost, true);
+    if (isSilent) {
+      assert.deepEqual([herdr.runs().length, [...terminals.keys()]], [runs, [fresh.terminal]], 'nothing starts or ends while Herdr is silent');
+      herdr.instead = () => undefined;
+      await tend();
+    }
+    await tend();
+    await tend();
+    assert.deepEqual(herdr.runs().slice(runs).map((args) => args[5]), [`ea-${id}`], 'one more EA');
+    assert.equal(terminals.has(fresh.terminal), false);
+    const [last] = [...terminals.keys()].slice(-1);
+    assert.match((await page(agentIn(t, last), 'next', dir).ended).out, new RegExp(`^do reply on the desk .*: ${note}\n`));
+  }
+});
+
+test('a fresh EA that takes the desk in the moment in which the hour ends has it, and its terminal stays', async (t) => {
+  const { dir, old, fresh, tend, outcome, terminals, herdr } = await stalled(t, 61);
+  herdr.instead = ([command]) => {
+    if (command === 'get' && !outcome()) takeDesk(dir, new Caller(fresh.pid, fresh.start), fresh.terminal);
+    return undefined;
+  };
+  await tend();
+  assert.deepEqual([outcome().outcome, terminals.has(fresh.terminal)], ['taken', true]);
+  assert.deepEqual([placeOf(dir, new Caller(old.pid)), placeOf(dir, new Caller(fresh.pid, fresh.start))], ['out', 'free']);
 });
 
 test('a server that is cut off around the start makes one fresh terminal', async (t) => {

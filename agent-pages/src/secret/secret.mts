@@ -1,7 +1,8 @@
-import { execFile, type ExecFileOptions } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { join } from 'node:path';
 import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
+import { tied } from '../child.mts';
 
 const READ_MS = 10_000;
 
@@ -19,26 +20,27 @@ export function endpointOf(service: 'LINEAR' | 'SLACK', address: string): Endpoi
     : { url: address, program: join(import.meta.dirname, '..', '..', '..', 'bin', 'secret') };
 }
 
-/** What a caller sets for the program: more variables, and the signal that ends it when its time is over. */
-type Setting = Pick<ExecFileOptions, 'env' | 'killSignal'>;
-
 /** Runs a program with the name of a secret. It gives what the program printed, or nothing for whatever goes wrong. */
 export class Programs extends Context.Service<
   Programs,
-  { print(program: string, name: string, setting: Setting): Effect.Effect<string> }
+  { print(program: string, name: string): Effect.Effect<string> }
 >()('agent-pages/secret/Programs') {}
 
-/** An interruption ends the program with SIGTERM, whatever `killSignal` says: Node does so on an abort. */
 export const ofThisMachine = Programs.of({
-  print: (program, name, { env, killSignal }) =>
-    Effect.callback((resume, signal) => {
+  print: (program, name) =>
+    Effect.callback((resume) => {
       // The agent whose command started the server can lack the folder of Homebrew, where `op` is.
       const PATH = `${process.env.PATH}:/opt/homebrew/bin:/usr/local/bin`;
-      const options = { env: { ...process.env, PATH, ...env }, killSignal, signal };
-      execFile(program, [name], { ...options, timeout: READ_MS }, (err, stdout) =>
+      // With its cache on, `op` leaves a process behind.
+      const env = { ...process.env, PATH, OP_CACHE: 'false' };
+      const options = { env, timeout: READ_MS, killSignal: 'SIGKILL' } as const;
+      const child = execFile(program, [name], options, (err, stdout) => {
+        end();
         // The error holds what the program printed, so it goes no further.
-        resume(Effect.succeed(err ? '' : stdout)),
-      );
+        resume(Effect.succeed(err ? '' : stdout));
+      });
+      const end = tied(child);
+      return Effect.sync(end);
     }),
 });
 
@@ -46,10 +48,6 @@ export const ofThisMachine = Programs.of({
  * Runs the program once and gives the key, or nothing when there is none. It keeps no key and never tries again, so a
  * caller that forgets its key pays for another run.
  */
-export const readSecret = Effect.fnUntraced(function* (
-  { program }: Endpoint,
-  name: string,
-  setting: Setting = {},
-) {
-  return program ? (yield* (yield* Programs).print(program, name, setting)).trim() : '';
+export const readSecret = Effect.fnUntraced(function* ({ program }: Endpoint, name: string) {
+  return program ? (yield* (yield* Programs).print(program, name)).trim() : '';
 });

@@ -56,6 +56,7 @@ test('the key is read once, and again only for a server that takes over, a refus
   linear.tickets('shop', 'page');
   assert.deepEqual(asks(), [0, 0], 'Linear is off');
   await turnOn();
+  assert.match(fake.keyCalls()[0], /^OP_CACHE=false$/m, 'with its cache on, op leaves a process behind');
   await read();
   later(60_000);
   await read();
@@ -99,12 +100,12 @@ test('requests at the same moment read the key at most once each, and then never
   assert.deepEqual(asks(), [0, 2]);
 });
 
-test('a program that hangs is ended after 10 seconds, and is not started again by itself', async (t) => {
+test('a program that hangs is ended after 10 seconds, also when it ignores SIGTERM, and is not started again by itself', async (t) => {
   const { fake, linear, asks, turnOn, read, later } = await setUp(t);
   await turnOn();
   asks();
   const next = new Linear(() => {});
-  writeFileSync(fake.env.AGENT_PAGES_LINEAR_SECRET, '#!/bin/sh\nexec sleep 60\n');
+  writeFileSync(fake.env.AGENT_PAGES_LINEAR_SECRET, '#!/bin/sh\ntrap "" TERM\ni=0\nwhile [ $i -lt 400 ]; do sleep 0.05; i=$((i+1)); done\n');
   const start = performance.now();
   next.tickets('shop', 'page');
   while (next.tickets('shop', 'page').isReading) await new Promise((resolve) => setTimeout(resolve, 20));

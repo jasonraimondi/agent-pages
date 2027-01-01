@@ -671,6 +671,12 @@ const launcher = new Launcher({
   ...(quietSeconds > 0 && { quietMs: quietSeconds * 1000 }),
   ...(fullTokens > 0 && { fullTokens }),
 });
+
+/** Removes the drafts of killed servers. Only a start does it, so that no save waits for it. */
+function sweepDesks(): void {
+  for (const { dir } of Object.values(knownDesks())) unlessDamaged(dir, () => Effect.runSync(answers.sweepAnswers(dir)));
+}
+
 const TEND_MS = 30_000;
 async function tend(): Promise<void> {
   await launcher.tendHandovers().catch((err) => console.error(`ea: ${(err as Error).message}`));
@@ -1445,6 +1451,7 @@ export const eaPage: Page = {
   localOnly: ['api/push', 'api/entry', 'api/ticket', 'api/close', 'api/handover'],
   run(tabs) {
     openTabs = tabs;
+    sweepDesks();
     setInterval(() => void launcher.askQuietOnes(), quietSeconds > 0 ? Math.min(QUIET_CHECK_MS, quietSeconds * 250) : QUIET_CHECK_MS).unref();
     void tend();
   },

@@ -60,14 +60,17 @@ export const print = (text: string): Effect.Effect<void, Error> =>
     return Effect.callback((resume) => afterOutput(() => resume(Effect.void), line));
   });
 
+const notPrinted = ({ message }: Error) =>
+  new Error(`this command did its work and could not print the result: ${message}`);
+
 /**
- * Prints what `take` gives, and ends with 0. `take` can note that the agent heard it, so no signal comes in between.
- * It does not fail for a line that could not be written, because what the command did is done.
+ * Prints what `take` gives, and ends with 0, or with 1 when a file refuses the line, because the agent would take silence
+ * for an answer. `take` can note that the agent heard it, so no signal comes in between.
  */
 export const printTaken = (take: () => string) =>
   Effect.uninterruptible(
     Effect.try({ try: take, catch: (err) => err as Error }).pipe(
-      Effect.flatMap((text) => Effect.ignore(print(text))),
+      Effect.flatMap((text) => Effect.mapError(print(text), notPrinted)),
       Effect.as(0),
     ),
   );

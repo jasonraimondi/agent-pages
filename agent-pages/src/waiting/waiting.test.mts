@@ -14,10 +14,10 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, assert, describe, it } from '@effect/vitest';
+import { afterEach, assert, describe, it, vi } from '@effect/vitest';
 import { Effect, Exit, Fiber } from 'effect';
 import { TestClock } from 'effect/testing';
-import { Processes } from './processes.mts';
+import { Processes, processStart } from './processes.mts';
 import type { Signal } from './stopping.mts';
 import { afterEvent, type StopEvent, type Stopping } from './stopping.mts';
 import * as waiting from './waiting.mts';
@@ -250,6 +250,46 @@ describe('the lock', () => {
     }),
   );
 
+  it.effect('of a dead process whose pid another one has since is taken away', () =>
+    Effect.gen(function* () {
+      const { dir, folder, lock } = desk();
+      for (const path of [lock, `${lock}.reap`]) {
+        writeFileSync(path, '7\n');
+        utimesSync(path, startedMs / 1000 - 3, startedMs / 1000 - 3);
+      }
+      yield* Fiber.join(yield* acquire(dir, { 7: {} }));
+      assert.deepStrictEqual(readdirSync(folder), []);
+    }),
+  );
+
+  it.effect(
+    'is held while nobody can tell when its process started, or whether that came first',
+    () =>
+      Effect.gen(function* () {
+        for (const [start, age] of [
+          [null, 60],
+          [startedMs, 1],
+        ]) {
+          const { dir, lock } = desk();
+          writeFileSync(lock, '7\n');
+          utimesSync(lock, startedMs / 1000 - age!, startedMs / 1000 - age!);
+          const fiber = yield* acquire(dir, { 7: { starts: [start] } });
+          yield* TestClock.adjust(5_000);
+          assert.strictEqual((yield* Effect.flip(Fiber.join(fiber)))._tag, 'LockBusy');
+        }
+      }),
+  );
+
+  it.effect('has the start of its holder looked up once, because each look runs `ps`', () =>
+    Effect.gen(function* () {
+      const { dir, lock } = desk();
+      writeFileSync(lock, '7\n');
+      const fiber = yield* acquire(dir, { 7: { looks: 2 } });
+      yield* TestClock.adjust(5_000);
+      assert.strictEqual((yield* Effect.flip(Fiber.join(fiber)))._tag, 'LockBusy');
+    }),
+  );
+
   it.effect(
     'without a pid counts for two seconds, because an older command writes that later',
     () =>
@@ -373,3 +413,25 @@ it.effect('a whole wait has a record while it runs and none once it is interrupt
     assert.deepStrictEqual(readdirSync(folder), []);
   }),
 );
+
+it('the start of a process is the same after the Mac moved to another time zone', async () => {
+  const bin = mkdtempSync(join(tmpdir(), 'zone-'));
+  // Node keeps the zone that it started in, while each `ps` takes the one of now.
+  writeFileSync(join(bin, 'ps'), '#!/bin/sh\nTZ="${TZ:-Pacific/Kiritimati}" exec /bin/ps "$@"\n', {
+    mode: 0o755,
+  });
+  vi.stubEnv('PATH', `${bin}:${process.env.PATH}`);
+  vi.stubEnv('TZ', undefined);
+  const before = Date.now();
+  const child = spawn('/bin/sleep', ['60'], { stdio: 'ignore' });
+  try {
+    await once(child, 'spawn');
+    const start = processStart(child.pid!)!;
+    assert.isAtLeast(start, before - 2_000);
+    assert.isAtMost(start, Date.now() + 2_000);
+  } finally {
+    child.kill('SIGKILL');
+    vi.unstubAllEnvs();
+    rmSync(bin, { recursive: true });
+  }
+});
