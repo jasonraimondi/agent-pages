@@ -25,7 +25,7 @@ describe('what a brief shows in a browser', { concurrency: 4, skip: !chrome && !
     const url = await pages.brief('checks', workstream('c', { ...questions(...'pqrstuv'), sources: [{label:'Change',url:'https://github.com/o/r/pull/7'}] }));
     const page = await browser.page(t, url+'#c');
     const slow = page.fault('api/pulls', 'hold', Infinity);
-    await page.eval(async () => { await fetch('../api/waits',{method:'POST',body:JSON.stringify({on:true})}); });
+    await page.eval(async () => { await (await fetch('../api/waits',{method:'POST',body:JSON.stringify({on:true})})).text(); });
     await page.click('[id="c/t/notes"]');
     await page.type('half');
     await page.press('ArrowLeft');
