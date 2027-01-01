@@ -29,6 +29,12 @@ To add a page, export a `Page` from a new subfolder, list it in `agent-pages/ser
 
 The server sends every link: a page follows the `links` of a response, and an action that is not allowed now has no link.
 
+### Saved files
+
+- A file that is read, changed and written back goes through `readSaved`. It gives null only when there is no file and throws `DamagedFile` for one that cannot be read, so nothing writes over what can still be repaired. `readJson` turns any failure into null, which is only for a file that nobody misses and for a look that must go on.
+- Submit writes the submission and then the desk. `submitted` in `desk.json` names the last submission whose answers are off the drafts, and `takeOffSent` finishes a Submit that was cut off by it. Code that builds a new desk, as `carryOver` does, has to take the field along: without it a desk counts as one from an older version, and its answers can go out twice.
+- A submission that cannot be read ends no `wait` and is not claimed. `ea-page next` names it.
+
 ### Packages
 
 A push from newer code stops the running server before it starts its own, so a package that is missing at that moment would leave the user without a server. `installed.mts` compares the `dependencies` of `pnpm-lock.yaml`, and what those need, with `node_modules`. `run-cli.sh` loads it through `guard.mts` before each command, and `ensureServer` asks again just before it stops a server. Then it also runs `serve.mts --check`, which loads the code of the new server and exits, and a failure leaves the old server running.

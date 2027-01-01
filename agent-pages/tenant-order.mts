@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { InputError } from './http.mts';
-import { home, readJson, writeJson } from './store.mts';
+import { home, readJson, readSaved, writeJson } from './store.mts';
 
 const MAX_KEYS = 500;
 const MAX_KEY_LENGTH = 200;
@@ -31,8 +31,7 @@ export function parseTenantOrder(value: unknown): string[] {
 }
 
 /** Reads the saved tenant key order, ignoring corrupt or invalid entries. */
-export function readTenantOrder(): string[] {
-  const raw = readJson(tenantOrderPath());
+export function readTenantOrder(raw = readJson(tenantOrderPath())): string[] {
   if (!Array.isArray(raw)) return [];
   const seen = new Set<string>();
   const result: string[] = [];
@@ -72,7 +71,7 @@ export function mergeTenantOrder(saved: readonly string[], submitted: readonly s
 }
 
 export function saveTenantOrder(submitted: readonly string[]): string[] {
-  const merged = mergeTenantOrder(readTenantOrder(), submitted);
+  const merged = mergeTenantOrder(readTenantOrder(readSaved(tenantOrderPath(), Array.isArray)), submitted);
   writeJson(tenantOrderPath(), merged);
   return merged;
 }

@@ -62,6 +62,26 @@ export function readJson(path: string): unknown {
   }
 }
 
+/** A saved file that exists and cannot be read. Nothing may write over it, because it can still be repaired. */
+export class DamagedFile extends Error {
+  constructor(path: string, reason: string) {
+    super(`cannot read ${path}: ${reason}. Nothing was changed. Repair that file, then try again`);
+  }
+}
+
+/** Reads a file that is changed and written back: null only when there is none. `readJson` is for a file that nobody misses. */
+export function readSaved<T>(path: string, fits: (value: unknown) => value is T): T | null {
+  let saved: unknown;
+  try {
+    saved = JSON.parse(readFileSync(path, 'utf8'));
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw new DamagedFile(path, (err as Error).message);
+  }
+  if (!fits(saved)) throw new DamagedFile(path, 'it holds something else');
+  return saved;
+}
+
 export function ensureHomeDir(): string {
   const dir = home();
   mkdirSync(dir, { recursive: true, mode: 0o700 });

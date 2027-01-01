@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { join } from 'node:path';
 import { HttpError, InputError, isRecord } from './http.mts';
-import { home, readJson, writeJson } from './store.mts';
+import { home, readJson, readSaved, writeJson } from './store.mts';
 
 const SECRET = 'LINEAR_READ_KEY';
 const ANSWER_MS = 10_000;
@@ -98,8 +98,7 @@ const choicesPath = () => join(home(), 'linear.json');
 const isTeam = (value: unknown): value is Team =>
   isRecord(value) && typeof value.id === 'string' && typeof value.name === 'string';
 
-function readChoices(): Record<string, Choice> {
-  const saved = readJson(choicesPath());
+function readChoices(saved = readJson(choicesPath())): Record<string, Choice> {
   if (!isRecord(saved)) return {};
   return Object.fromEntries(Object.entries(saved).flatMap(([key, choice]) =>
     isRecord(choice) ? [[key, { on: choice.on === true, ...(choice.isLocal === true && { isLocal: true }), teams: Array.isArray(choice.teams) ? choice.teams.filter(isTeam) : [] }]] : []));
@@ -121,7 +120,7 @@ export function defaultPlace(key: string): Place | undefined {
 export const hasTeams = (key: string): boolean => choiceOf(key).teams.length > 0;
 
 const saveChoice = (key: string, choice: Choice) =>
-  writeJson(choicesPath(), { ...readChoices(), [key]: choice }, 0o600);
+  writeJson(choicesPath(), { ...readChoices(readSaved(choicesPath(), isRecord)), [key]: choice }, 0o600);
 
 /**
  * Where the key goes, and the program that prints it. With an address for tests the program comes from the tests too, so

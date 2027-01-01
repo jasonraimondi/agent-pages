@@ -2,7 +2,7 @@
 import { rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { isRecord } from '../http.mts';
-import { readJson, writeJson } from '../store.mts';
+import { readJson, readSaved, writeJson } from '../store.mts';
 import { shellQuote } from '../unread.mts';
 import { type Caller, placeOf } from './handover.mts';
 import { waitFirst } from './parallel.mts';
@@ -16,8 +16,7 @@ const toldPath = (dir: string) => join(dir, 'stars.told.json');
 /** The stars that `ea-page next` named since. */
 const saidPath = (dir: string) => join(dir, 'stars.said.json');
 
-function idsIn(path: string): string[] {
-  const saved = readJson(path);
+function idsIn(path: string, saved = readJson(path)): string[] {
   return isRecord(saved) && Array.isArray(saved.ids) ? saved.ids.filter((id) => typeof id === 'string') : [];
 }
 
@@ -26,7 +25,7 @@ const without = (ids: string[], others: string[]) => ids.filter((id) => !others.
 export const starsOf = (dir: string) => idsIn(chosenPath(dir));
 
 export function setStar(dir: string, id: string, on: boolean): void {
-  const others = without(starsOf(dir), [id]);
+  const others = without(idsIn(chosenPath(dir), readSaved(chosenPath(dir), isRecord)), [id]);
   writeJson(chosenPath(dir), { ids: on ? [...others, id] : others });
 }
 

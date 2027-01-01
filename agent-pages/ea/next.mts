@@ -3,7 +3,7 @@ import type { Place } from '../linear.mts';
 import type { Task } from './brief.mts';
 import { MOST_AT_ONCE } from './parallel.mts';
 
-type Submission = { n: number; path: string; message?: { workstream: string; mode: string; size?: string } };
+type Submission = { n: number; path: string; message?: { workstream: string; mode: string; size?: string }; isDamaged?: boolean };
 export type DeskFacts = {
   /** Submissions no `wait` has claimed. */
   unread: Submission[];
@@ -75,8 +75,9 @@ export function nextLines(
   const lines = [
     ...handover.lines,
     ...waiters.map((waiter) => `note a wait already runs on this desk: ${formatWaiter(waiter)}`),
-    ...unread.map((s) =>
-      `do read ${what(s)} which no wait has claimed (ea-page wait claims it): ${s.path}`
+    ...unread.map((s) => s.isDamaged
+      ? `do repair submission ${s.n}, which cannot be read, so no wait claims it: ${s.path}. Add no answer of your own. If you cannot repair it, ask him to send it again on a brief that you push with --handled ${s.n}`
+      : `do read ${what(s)} which no wait has claimed (ea-page wait claims it): ${s.path}`
     ),
     ...unhandled.map((s) =>
       `do act on ${what(s)} claimed but not marked handled: ${s.path}`
