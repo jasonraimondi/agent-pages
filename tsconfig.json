@@ -14,8 +14,8 @@
     "types": ["node"]
   },
   "include": [
-    "vite.config.mts",
-    "agent-pages/**/*.mts",
-    "tests/**/*.mts"
+    "vite.config.ts",
+    "agent-pages/**/*.ts",
+    "tests/**/*.ts"
   ]
 }

@@ -7,4 +7,4 @@ cli="$1"
 shift
 
 source "$here/node.sh"
-exec "$node" --import "$here/guard.mts" "$here/$cli" "$@"
+exec "$node" --import "$here/guard.ts" "$here/$cli" "$@"
