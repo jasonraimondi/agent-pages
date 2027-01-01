@@ -1,7 +1,6 @@
 import { rootUrl } from '../shell/root.js';
-// What the pages share to draw themselves with Preact.
-import { h, render } from 'preact';
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { h, render } from '../view.js';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import htm from 'htm';
 import { lostConnection } from '../../answer.mjs';
 import { diffRows, inline } from '../../message.mjs';
@@ -502,7 +501,7 @@ function Viewer({ kind, href, label, thumbnail }) {
     <div class="bar">
       <p>${label}</p>
       <a href=${href} target="_blank" rel="noreferrer">Open the raw file</a>
-      <button type="button" autofocus onClick=${closeViewer}>Close</button>
+      <button type="button" onClick=${closeViewer}>Close</button>
     </div>
     <div class="stage" tabindex=${kind === 'image' ? 0 : null} onPointerDownCapture=${notePress} onClick=${closeBeside}>
       ${isBroken ? html`<p role="alert">This file did not load.</p>`
@@ -552,6 +551,7 @@ function view(e, kind, label) {
   });
   document.body.append(dialog);
   dialog.showModal();
+  dialog.querySelector('.bar button').focus();
   history.pushState({ ...history.state, isViewer: true }, '');
 }
 

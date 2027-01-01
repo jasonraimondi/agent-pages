@@ -1,6 +1,6 @@
 import { rootUrl } from './root.js';
 // The banner that says which agents of the tenant cannot go on without the user, and a notification for each one of any tenant.
-import { render } from 'preact';
+import { render } from '../view.js';
 import { announce } from './pages.js';
 import { AddressButton, GoButton, hasAnchoring, html, notifyOnce, seenNow } from '../shared/ui.js';
 

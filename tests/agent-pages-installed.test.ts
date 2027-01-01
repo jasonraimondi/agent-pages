@@ -567,7 +567,7 @@ test('the guard ignores Finder and editor files and detects a truncated asset', 
 
 test('the build tracks shared modules and locked browser packages', async (t) => {
   const { checkout, lock } = await setUp(t);
-  const root = checkout('pages', {}, { preact: '1.0.0' });
+  const root = checkout('pages', {}, { react: '1.0.0' });
   const { buildId } = await import(join(root, 'agent-pages/installed.ts'));
   const id = buildId();
   for (const name of ['answer', 'blank', 'message', 'new-ticket', 'settings', 'ea/ticket-state']) {
@@ -577,7 +577,7 @@ test('the build tracks shared modules and locked browser packages', async (t) =>
     assert.notEqual(buildId(), id, name);
     writeFileSync(file, original);
   }
-  lock(root, {}, { preact: '2.0.0' });
+  lock(root, {}, { react: '2.0.0' });
   assert.notEqual(buildId(), id);
 });
 

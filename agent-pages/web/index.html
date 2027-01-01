@@ -32,8 +32,8 @@
 <main id="main" tabindex="-1"><p class="empty">No session yet.</p></main>
 <button id="new-below" type="button" hidden>New questions below ↓</button>
 <script type="module">
-import { render } from 'preact';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { render } from './view.js';
+import { useEffect, useRef, useState } from 'react';
 import {
   actualInput, changedInput, confirmInput, conflicts, enterInput, followInput, inputCard, inputToSave, keepMine,
   lostConnection, newerAnswer, releaseInput, takeNewer,
@@ -1034,7 +1034,6 @@ async function refresh() {
 drawHeader();
 const returnToPlace = rememberPlace();
 drawer($('#drawer-toggle'), $('#drawer'));
-// Preact takes over the line in the markup, which it can remove only once it has drawn it.
 render(html`<${Session} />`, $('#main'));
 
 newBelow.addEventListener('click', () => newQuestion?.scrollIntoView({ behavior: scrollBehavior() }));

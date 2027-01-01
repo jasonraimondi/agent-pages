@@ -137,7 +137,7 @@ test('a page loads the shared scripts and the library below every tenant, and no
       assert.match(styles[0], /^@layer tokens,/);
       assert.match(styles[1], /^@layer page /);
     }
-    for (const name of ['pages.js', 'base.css', 'assets/index.js', 'assets/missing-12345678.css', 'server.ts', 'store.ts', 'vendor/LICENSE-preact', 'vendor/README.md', 'vendor/preact.mjs.map']) {
+    for (const name of ['pages.js', 'base.css', 'assets/index.js', 'assets/missing-12345678.css', 'server.ts', 'store.ts']) {
       assert.equal((await fetch(base + name)).status, 404, base + name);
     }
     for (const page of [base, base + brief.slice(tenantRoot.length)]) {

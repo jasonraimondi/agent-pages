@@ -1,7 +1,7 @@
 import { rootUrl } from './root.js';
 // What the pages share: the header of the sidebar, which names the tenant and lists whatever pages the server has,
 // the link to the list of all repositories, the circles that move between tenants, the drawer, and the look of the groups in its list.
-import { h, render } from 'preact';
+import { h, render } from '../view.js';
 import htm from 'htm';
 import { followScheme } from '../../settings.mjs';
 

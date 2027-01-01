@@ -27,8 +27,8 @@
   <p id="empty" class="empty">Loading the brief…</p>
 </main>
 <script type="module">
-import { render } from 'preact';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { render } from '../../view.js';
+import { useEffect, useRef, useState } from 'react';
 import { refreshAttention } from '../../shell/attention.js';
 import { announce, drawer, drawHeader, refreshPages } from '../../shell/pages.js';
 import { blocks, clipboardTypes, hasHidden, mentionsIn, withoutHidden } from '../../../message.mjs';
@@ -200,7 +200,7 @@ const linear = tickets({
 
 function showTickets() {
   openFolds.add('tickets');
-  // Preact does not know that he closed the fold since it last drew.
+  // React does not know that he closed the fold since it last drew.
   $('.tickets')?.setAttribute('open', '');
 }
 function goToTickets() {
