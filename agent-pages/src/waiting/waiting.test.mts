@@ -309,7 +309,7 @@ it.effect('a command leaves a lock that is not its own, whatever that says', () 
   }),
 );
 
-it('of several commands at once, one gets each desk', { timeout: 30_000 }, async () => {
+it('of several commands at once, one gets each desk', async () => {
   const { dir } = desk();
   const desks = Array.from({ length: 12 }, (_, i) => join(dir, String(i)));
   for (const each of desks) mkdirSync(each);

@@ -1,11 +1,13 @@
-import { type ChildProcess, execFileSync, spawn, spawnSync } from 'node:child_process';
-import { closeSync, fchmodSync, openSync, readFileSync, realpathSync, statSync } from 'node:fs';
-import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
+import { closeSync, fchmodSync, openSync } from 'node:fs';
+import { join } from 'node:path';
+import * as Clock from 'effect/Clock';
 import * as Effect from 'effect/Effect';
 import { HttpError } from './http.mts';
 import { requireInstalled } from './installed.mts';
 import { sweepDrafts } from './src/files.mts';
-import { runCommand } from './src/run.mts';
+import { runProgram } from './src/herdr/herdr.mts';
+import { failThrown, fromPromise } from './src/run.mts';
 import { withLock } from './src/waiting/lock.mts';
 import { ofThisMachine, Processes } from './src/waiting/processes.mts';
 import { ensureHomeDir, home, pageUrl, pageUrls, readServerInfo, type ServerInfo, version } from './store.mts';
@@ -13,200 +15,105 @@ import { ensureHomeDir, home, pageUrl, pageUrls, readServerInfo, type ServerInfo
 const SERVER = join(import.meta.dirname, 'serve.mts');
 const START_TIMEOUT_MS = 30_000;
 const STOP_TIMEOUT_MS = 5_000;
-
-export class UsageError extends Error {}
-
-export function flag(args: string[], name: string): string | undefined {
-  const prefix = `${name}=`;
-  const eq = args.findIndex((a) => a.startsWith(prefix));
-  const exact = args.indexOf(name);
-  if (eq !== -1 && (exact === -1 || eq < exact)) {
-    const value = args[eq].slice(prefix.length);
-    args.splice(eq, 1);
-    return value;
-  }
-  if (exact === -1) return undefined;
-  const value = args[exact + 1];
-  if (value === undefined || value.startsWith('--')) {
-    throw new UsageError(`${name} needs a value`);
-  }
-  args.splice(exact, 2);
-  return value;
-}
-
-export function hasFlag(args: string[], name: string): boolean {
-  const i = args.indexOf(name);
-  if (i === -1) return false;
-  args.splice(i, 1);
-  return true;
-}
-
-export function positional(args: string[], count: number): string[] {
-  if (args.length !== count) throw new UsageError(`expected ${count} argument(s)`);
-  return args;
-}
-
-export function readJsonFile(file: string): unknown {
-  try {
-    return JSON.parse(readFileSync(file, 'utf8'));
-  } catch (err) {
-    throw new Error(`can't read ${file}: ${(err as Error).message}`);
-  }
-}
-
-/** Prints what a push that went through should have said. It never fails, because the agent would push again. */
-export function printWarnings(warnings: () => string[]): void {
-  try {
-    for (const warning of warnings()) console.error(`warning: ${warning}`);
-  } catch (err) {
-    if (!(err instanceof HttpError)) throw err;
-  }
-}
-
-function realOrResolved(path: string): string {
-  const abs = resolve(path);
-  try {
-    return realpathSync(abs);
-  } catch {
-    return abs;
-  }
-}
-
-function isInsideDir(target: string, parent: string): boolean {
-  const rel = relative(realOrResolved(parent), realOrResolved(target));
-  return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
-}
-
-/** The folder whose repository owns a push: `--repo`, or the working directory unless that is in the notebook. */
-export function pushFolder(repo: string | undefined): string {
-  if (repo !== undefined) {
-    if (repo.trim() === '') throw new UsageError('--repo needs a directory');
-    const repoDir = resolve(repo);
-    if (!statSync(repoDir, { throwIfNoEntry: false })?.isDirectory()) {
-      throw new Error(`--repo: no directory ${repoDir}`);
-    }
-    return repoDir;
-  }
-  const notebook = process.env.AI_NOTEBOOK_PATH;
-  const cwd = process.cwd();
-  if (notebook && isInsideDir(cwd, notebook)) {
-    throw new Error(
-      `refusing to push with cwd inside $AI_NOTEBOOK_PATH (${cwd}); run from the target repository or pass --repo <path>`,
-    );
-  }
-  return cwd;
-}
-
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-export function parseTimeout(timeout: string | undefined): number {
-  if (timeout === undefined) return Infinity;
-  if (timeout.trim() === '') throw new UsageError('--timeout takes a non-negative number of seconds');
-  const seconds = Number(timeout);
-  if (!Number.isFinite(seconds) || seconds < 0) {
-    throw new UsageError('--timeout takes a non-negative number of seconds');
-  }
-  return seconds;
-}
+const LOOK_AGAIN_MS = 100;
 
 /** Calls a path below the token: a GET, or a POST when there is a body. */
-export async function call(
-  info: ServerInfo,
-  path: string,
-  body?: unknown,
-): Promise<Record<string, unknown>> {
-  const res = await fetch(
-    pageUrl(info, path),
-    body === undefined ? undefined : { method: 'POST', body: JSON.stringify(body) },
-  );
-  if (!res.ok) throw new HttpError(res.status, await res.text());
-  return await res.json() as Record<string, unknown>;
-}
+export const call = (info: ServerInfo, path: string, body?: unknown) =>
+  fromPromise(async () => {
+    const res = await fetch(
+      pageUrl(info, path),
+      body === undefined ? undefined : { method: 'POST', body: JSON.stringify(body) },
+    );
+    if (!res.ok) throw new HttpError(res.status, await res.text());
+    return await res.json() as Record<string, unknown>;
+  });
 
-async function running(): Promise<ServerInfo | null> {
+const running = Effect.gen(function* () {
   const info = readServerInfo();
   if (!info) return null;
-  try {
-    const ping = await call(info, 'api/ping');
-    return ping.version === info.version ? info : null;
-  } catch {
-    return null;
-  }
-}
+  const ping = yield* call(info, 'api/ping');
+  return ping.version === info.version ? info : null;
+}).pipe(failThrown, Effect.orElseSucceed(() => null));
 
 /** Runs `start` for one command at a time, so that two of them never start a server each. */
-function withStartLock<T>(start: () => Promise<T>): Promise<T> {
+function withStartLock<A, E>(start: Effect.Effect<A, E>) {
   const folder = ensureHomeDir();
   const lock = { path: join(folder, 'server.lock'), name: 'server startup lock', timeoutMs: STOP_TIMEOUT_MS + START_TIMEOUT_MS };
-  const starting = Effect.tryPromise({ try: start, catch: (err) => err as Error });
   const sweep = sweepDrafts(folder, /^server\.lock(\.reap)?$/, ofThisMachine.isAlive);
-  return Effect.runPromise(Effect.provideService(withLock(lock, Effect.andThen(sweep, starting)), Processes, ofThisMachine));
+  return Effect.provideService(withLock(lock, Effect.andThen(sweep, start)), Processes, ofThisMachine);
 }
 
-async function stopServer(info: ServerInfo): Promise<void> {
-  await call(info, 'api/stop', { pid: info.pid }).catch(() => {});
-  const deadline = Date.now() + STOP_TIMEOUT_MS;
-  while (Date.now() < deadline) {
-    try {
-      const ping = await call(info, 'api/ping');
-      if (ping.pid !== info.pid) return;
-    } catch {
-      return;
-    }
-    await sleep(100);
+const isServing = (info: ServerInfo) =>
+  call(info, 'api/ping').pipe(Effect.map((ping) => ping.pid === info.pid), failThrown, Effect.orElseSucceed(() => false));
+
+const stopServer = Effect.fnUntraced(function* (info: ServerInfo) {
+  yield* Effect.ignore(call(info, 'api/stop', { pid: info.pid }));
+  const deadline = (yield* Clock.currentTimeMillis) + STOP_TIMEOUT_MS;
+  while ((yield* Clock.currentTimeMillis) < deadline) {
+    if (!(yield* isServing(info))) return;
+    yield* Effect.sleep(LOOK_AGAIN_MS);
+  }
+});
+
+export const stopRunning = Effect.gen(function* () {
+  const info = yield* running;
+  if (info) yield* stopServer(info);
+});
+
+/** A server whose code does not load would leave the user with none, once the old one has stopped. */
+const requireLoadable = Effect.gen(function* () {
+  const { code, stderr } = yield* runProgram(process.execPath, [SERVER, '--check'], { timeoutMs: START_TIMEOUT_MS, killSignal: 'SIGTERM' });
+  if (code === 0) return;
+  const reason = stderr.split('\n    at ')[0].trim() || 'it did not end in time';
+  return yield* Effect.fail(new Error(`the new code of the server does not load. Nothing was sent, and the running server goes on.\n${reason}`));
+});
+
+function spawnServer(): ChildProcess {
+  const log = openSync(join(ensureHomeDir(), 'serve.log'), 'a', 0o600);
+  try {
+    try { fchmodSync(log, 0o600); } catch {}
+    const child = spawn(process.execPath, [SERVER], {
+      detached: true,
+      stdio: ['ignore', log, log],
+    });
+    child.unref();
+    return child;
+  } finally {
+    closeSync(log);
   }
 }
 
-/** A server whose code does not load would leave the user with none, once the old one has stopped. */
-function requireLoadable(): void {
-  const { status, stderr } = spawnSync(process.execPath, [SERVER, '--check'], { encoding: 'utf8', timeout: START_TIMEOUT_MS });
-  if (status === 0) return;
-  const reason = stderr.split('\n    at ')[0].trim() || 'it did not end in time';
-  throw new Error(`the new code of the server does not load. Nothing was sent, and the running server goes on.\n${reason}`);
-}
+const startServer = Effect.fnUntraced(function* (current: string) {
+  const child = spawnServer();
+  const deadline = (yield* Clock.currentTimeMillis) + START_TIMEOUT_MS;
+  for (;;) {
+    const over = child.exitCode !== null || child.signalCode !== null || (yield* Clock.currentTimeMillis) >= deadline;
+    const info = yield* running;
+    // The code can change while the server starts, and then it has another version than this command.
+    if (info && (info.version === current || info.pid === child.pid)) return info;
+    if (over) break;
+    yield* Effect.sleep(LOOK_AGAIN_MS);
+  }
+  // A server that wrote its address has begun to answer, so other processes may already use it.
+  if (readServerInfo()?.pid !== child.pid) child.kill();
+  return yield* Effect.fail(new Error(`the server didn't start; see ${join(home(), 'serve.log')}`));
+});
 
-/** Returns the running server, replacing one that runs older code. */
-export async function ensureServer(): Promise<ServerInfo> {
+/** Gives the running server, replacing one that runs older code. */
+export const ensureServer = Effect.gen(function* () {
   const current = version();
-  const live = await running();
+  const live = yield* running;
   if (live?.version === current) return live;
 
-  return await withStartLock(async () => {
-    const again = await running();
+  return yield* withStartLock(Effect.gen(function* () {
+    const again = yield* running;
     if (again?.version === current) return again;
     requireInstalled();
-    if (again) {
-      requireLoadable();
-      await stopServer(again);
-    }
-
-    const log = openSync(join(ensureHomeDir(), 'serve.log'), 'a', 0o600);
-    let child: ChildProcess;
-    try {
-      try { fchmodSync(log, 0o600); } catch {}
-      child = spawn(process.execPath, [SERVER], {
-        detached: true,
-        stdio: ['ignore', log, log],
-      });
-      child.unref();
-    } finally {
-      closeSync(log);
-    }
-
-    const deadline = Date.now() + START_TIMEOUT_MS;
-    for (;;) {
-      const over = child.exitCode !== null || child.signalCode !== null || Date.now() >= deadline;
-      const info = await running();
-      // The code can change while the server starts, and then it has another version than this command.
-      if (info && (info.version === current || info.pid === child.pid)) return info;
-      if (over) break;
-      await sleep(100);
-    }
-    // A server that wrote its address has begun to answer, so other processes may already use it.
-    if (readServerInfo()?.pid !== child.pid) child.kill();
-    throw new Error(`the server didn't start; see ${join(home(), 'serve.log')}`);
-  });
-}
+    if (again) yield* requireLoadable;
+    // A command that is stopped half way would leave the user without a server, or the next command would start a second one.
+    return yield* Effect.uninterruptible(Effect.andThen(again ? stopServer(again) : Effect.void, startServer(current)));
+  }));
+}).pipe(failThrown);
 
 function openInBrowser(url: string): boolean {
   try {
@@ -218,62 +125,22 @@ function openInBrowser(url: string): boolean {
 }
 
 /** Opens a page the agent just changed, unless a tab already shows any page. */
-export async function announce(info: ServerInfo, path: string): Promise<void> {
-  let open: unknown;
-  try {
-    ({ open } = await call(info, 'api/tabs'));
-  } catch {
-    console.log('The push is saved, but the server did not say whether a page is open, so no new tab.');
-    return;
-  }
-  if (open) console.log('A page is already open, so no new tab. It may show something else.');
-  else if (openInBrowser(pageUrl(info, path))) console.log('Opened the page in a new tab.');
-  else console.log("Couldn't open a browser: ask the user to open the URL.");
-}
+export const announce = (info: ServerInfo, path: string) =>
+  call(info, 'api/tabs').pipe(
+    Effect.map(({ open }) => {
+      if (open) return 'A page is already open, so no new tab. It may show something else.';
+      return openInBrowser(pageUrl(info, path)) ? 'Opened the page in a new tab.' : "Couldn't open a browser: ask the user to open the URL.";
+    }),
+    failThrown,
+    Effect.orElseSucceed(() => 'The push is saved, but the server did not say whether a page is open, so no new tab.'),
+    Effect.map((line) => console.log(line)),
+  );
 
-export async function openPage(path: string): Promise<void> {
-  const info = await ensureServer();
-  console.log((await pageUrls(info, path)).join('\n'));
+export const openPage = Effect.fnUntraced(function* (path: string) {
+  const info = yield* ensureServer;
+  const urls = yield* fromPromise(() => pageUrls(info, path));
+  console.log(urls.join('\n'));
   if (!openInBrowser(pageUrl(info, path))) {
     console.log("Couldn't open a browser: ask the user to open the URL.");
   }
-}
-
-/** Exits once stdout is written. `process.exit` alone cuts what a pipe has not taken yet. */
-function exit(code: number): void {
-  process.stdout.once('error', () => process.exit(code));
-  process.stdout.write('', () => process.exit(code));
-}
-
-/** Runs one command of a page and exits with its code. `stop` and `serve` are the same for each page. */
-export async function runCli(
-  name: string,
-  usage: string,
-  commands: Record<string, (args: string[]) => number | Promise<number> | Effect.Effect<number, Error>>,
-): Promise<void> {
-  const [command, ...args] = process.argv.slice(2);
-  try {
-    if (command === '-h' || command === '--help') {
-      console.log(usage);
-    } else if (command === 'serve') {
-      positional(args, 0);
-      await import('./serve.mts');
-      return;
-    } else if (command === 'stop') {
-      positional(args, 0);
-      const info = await running();
-      if (info) await stopServer(info);
-    } else if (command !== undefined && Object.hasOwn(commands, command)) {
-      const run = commands[command](args);
-      if (Effect.isEffect(run)) return runCommand(name, run);
-      return exit(await run);
-    } else {
-      throw new UsageError(command ? `unknown command ${command}` : 'no command');
-    }
-    exit(0);
-  } catch (err) {
-    console.error(`${name}: ${(err as Error).message}`);
-    if (err instanceof UsageError) console.error(usage);
-    process.exit(err instanceof UsageError ? 64 : 1);
-  }
-}
+});

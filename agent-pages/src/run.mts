@@ -14,6 +14,8 @@ export function runCommand<E extends Error>(name: string, command: Effect.Effect
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
     process.once(signal, () => {
       stoppedBy = 128 + constants.signals[signal];
+      // What is left then is output that the reader does not take.
+      if (fiber.pollUnsafe()) process.exit(stoppedBy);
       fiber.interruptUnsafe();
     });
   }
@@ -38,6 +40,13 @@ function reasonOf(cause: Cause.Cause<Error>): string {
   return Cause.hasFails(cause) ? error.message : (error.stack ?? error.message);
 }
 
+/** Turns what the code of a command throws into a failure, so that an agent reads its message and not a stack. */
+export const failThrown = <A, E extends Error, R>(command: Effect.Effect<A, E, R>) =>
+  Effect.catchDefect(command, (thrown) => Effect.fail(thrown as Error));
+
+export const fromPromise = <A,>(run: () => Promise<A>) =>
+  Effect.tryPromise({ try: run, catch: (err) => err as Error });
+
 /**
  * Writes a line to stdout and goes on once the reader has it. A reader that left is no fault of the command.
  * A file has no reader that can leave, and the stream would not tell when the disk took only a part.
@@ -50,6 +59,18 @@ export const print = (text: string): Effect.Effect<void, Error> =>
     }
     return Effect.callback((resume) => afterOutput(() => resume(Effect.void), line));
   });
+
+/**
+ * Prints what `take` gives, and ends with 0. `take` can note that the agent heard it, so no signal comes in between.
+ * It does not fail for a line that could not be written, because what the command did is done.
+ */
+export const printTaken = (take: () => string) =>
+  Effect.uninterruptible(
+    Effect.try({ try: take, catch: (err) => err as Error }).pipe(
+      Effect.flatMap((text) => Effect.ignore(print(text))),
+      Effect.as(0),
+    ),
+  );
 
 function afterOutput(next: () => void, text = ''): void {
   process.stdout.off('error', ignore).on('error', ignore);

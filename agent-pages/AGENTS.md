@@ -55,6 +55,15 @@ A push from newer code stops the running server before it starts its own, so a p
 
 `pnpm check` covers only that folder and `vite.config.mts`. Do not format or lint the rest: move a file into `src/` when you rewrite it, and the limit shrinks with each piece. `ignorePatterns` in `vite.config.mts` is the limit. Once nothing old is left, delete it, and `pnpm typecheck` with it, because `pnpm check` then checks all types.
 
+### Commands (`src/commands/`)
+
+`runCli` in `src/commands/cli.mts` runs each command of both pages, and `ea/cli.mts` and `grill/cli.mts` hold only the usage text. They load the commands with `import()`, so that `--help` and `stop` do not wait for the code of the server.
+
+- A `Command` reads its arguments and the files that they name before it gives its Effect, because a signal cannot interrupt a read from a terminal or a pipe once `runCommand` listens for it.
+- An agent reads the message of whatever a command throws. Inside an Effect that needs `failThrown`, or the agent gets a stack.
+- A command that notes what the agent has heard, or uses something up, does that and prints in one `printTaken`. Everything else it prints with `console.log`.
+- Only `ensureServer` in `client.mts` starts or replaces a server, and no signal interrupts it between the end of the old server and the first answer of the new one.
+
 ### What an agent sends
 
 `schema.mts` holds the `zod` schema of each kind of field, and `parse`, which puts all wrong fields in one error. `question.mts`, `excerpt.mts`, `pictures.mts`, `media.mts` and `ea/brief.mts` build what an agent sends from them. Give every schema its own message, because an agent reads it after the path of the field: the messages of `zod` do not say what to send. A check between fields goes in `checked`, because `refine` on an object does not run while one of its fields is wrong. An object keeps the fields in the order of its shape, and the pages compare the JSON of an item with the stored one, so another order in a shape would drop the answers of the user. In a round, mistakes in `questions` hide those in `settled`, which `src/rounds/asked.mts` still reads by hand and which stops at its first. After a push the command compares what was sent with what the schemas made of it, and warns about each field that is gone or has another type, so a schema that renames a field or changes its type gives a false warning. Only the server and the commands import `zod`; a script of a page imports no package.
