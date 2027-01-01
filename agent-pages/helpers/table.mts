@@ -53,6 +53,6 @@ export function unableTo(family: Family, kind: Kind): string | undefined {
   const { harness } = FAMILIES[family];
   if (isBuild(kind) && harness === 'agy') return 'agy only reads, so it builds nothing';
   if (isBuild(kind) && harness === 'pi') return 'Pi may not build until it has a guard that keeps the rules of the user, so it only reads';
-  if (kind === 'research-web' && harness === 'pi') return 'Pi has no tool for the web';
+  if (kind === 'research-web' && harness === 'pi') return 'GPT runs in Pi, which has no tool for the web yet';
   return undefined;
 }

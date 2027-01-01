@@ -107,7 +107,7 @@ test('without his yes only Claude gets work, and a yes holds for one vendor in o
 });
 
 test('the table picks by kind of work, and a reviewer comes from another family than the builder', async (t) => {
-  const { helper, desk, allow } = setUp(t);
+  const { helper, desk, allow, fakes } = setUp(t);
   await allow('openai', 'google');
   const picks = async (...args: string[]) => named((await helper('pick', desk, ...args)).found);
   assert.deepEqual(await Promise.all([
@@ -119,6 +119,12 @@ test('the table picks by kind of work, and a reviewer comes from another family 
   ]);
   const { found } = await helper('pick', desk, 'build') as { found: Pick };
   assert.match(found.others[0].why!, /Pi may not build until/);
+  fakes.set({ agy: { left: 9 } });
+  const web = (await helper('pick', desk, 'research-web')).found as Pick;
+  assert.equal(named(web), 'claude:opus:high');
+  assert.deepEqual(web.others.slice(0, 2).map(({ family, why }) => [family, why!.replace(/,.*until.*/, '')]), [
+    ['gemini', '9% of its plan is left'], ['gpt', 'GPT runs in Pi, which has no tool for the web yet'],
+  ]);
   for (const [args, why] of [[['review'], /--built-by/], [['review', '--built-by', 'gemini'], /gpt, claude/], [['dance'], /build, /]] as const) {
     const { code, stderr } = await helper('pick', desk, ...args);
     assert.equal(code, 64);
@@ -161,6 +167,8 @@ const valueIn = (args: string[], name: string) => args[args.indexOf(name) + 1];
 
 test('each harness runs side by side, only reads, and gives one form of record', async (t) => {
   const { desk, shop, tmp, home, run, allow, fakes, runs } = setUp(t);
+  writeFileSync(join(shop, '.gitignore'), 'secret.txt\n');
+  for (const name of ['secret.txt', 'página.md']) writeFileSync(join(shop, name), 'x');
   await allow('openai', 'google');
   const ended = await Promise.all(['claude', 'gpt', 'gemini', 'claude-in-agy'].map((family) => run('research-code', '--as', family)));
   const starts = new Map(fakes.starts().map((start) => [valueIn(start.args, '--model'), start]));
@@ -188,6 +196,10 @@ test('each harness runs side by side, only reads, and gives one form of record',
 
   assert.deepEqual([claude.cwd, pi.cwd], [shop, shop]);
   assert.notEqual(agy.cwd, shop, 'the AGENTS.md of the repository stays out of its prompt');
+  assert.deepEqual(Object.keys(agy.files!), ['files.txt']);
+  assert.deepEqual(agy.files!['files.txt'].split('\n').filter((name) => /secret|ignore|gina/.test(name)), ['.gitignore', 'página.md']);
+  assert.ok(agy.input.includes(join(agy.cwd, 'files.txt')), 'agy cannot list a folder');
+  for (const { input } of [claude, pi]) assert.ok(!input.includes('files.txt'));
   for (const { env, input, name } of [claude, pi, agy]) {
     for (const key of ['HC_TERMINAL_ID', 'REX_BLOCK', 'AI_NOTEBOOK_PATH']) assert.ok(!env.includes(key), `${name} ${key}`);
     assert.match(input, /How many pages does the shop have\?$/);
@@ -308,6 +320,16 @@ test('the fourth helper on a plan goes to the next choice, or waits for a place 
   assert.equal((await helper('limits')).found.gpt.running, 0);
 });
 
+test('of four runs that begin at once three get the same plan, and the last one goes to the next choice', async (t) => {
+  const { start, allow, fakes, shop, brief, desk, runs } = setUp(t, { pi: { hangs: true }, agy: { hangs: true } });
+  await allow('openai', 'google');
+  const four = [1, 2, 3, 4].map(() => start(['run', desk, 'pages', 'research-code', '--cwd', shop, '--brief', brief]));
+  await until(() => fakes.starts().length, 4);
+  assert.deepEqual(runs().map(({ family }) => family).sort(), ['gemini', 'gpt', 'gpt', 'gpt']);
+  for (const { child } of four) child.kill('SIGTERM');
+  for (const { ended } of four) assert.equal((await ended).found.status, 'failed');
+});
+
 test('a helper whose command was killed still holds its place, and one that never ends is ended', async (t) => {
   const { start, helper, fakes, shop, brief, desk, runs } = setUp(t, { claude: { hangs: true } });
   const args = ['run', desk, 'pages', 'research-code', '--cwd', shop, '--brief', brief];
@@ -374,13 +396,13 @@ test('ea-page next names who works on what, and a run that stopped without a rec
   assert.doesNotMatch(next(), /on pages/);
 });
 
-test('an EA that is asked to hand its desk over, or has handed it over, starts no helper', async (t) => {
-  const { start, desk, shop, brief, fakes } = setUp(t);
+test('an EA that is asked to hand its desk over, or has handed it over, starts no helper and stores no yes', async (t) => {
+  const { start, desk, shop, brief, fakes, pagesHome } = setUp(t);
   const old = spawn('/bin/sleep', ['60'], { stdio: 'ignore' });
   t.after(() => old.kill('SIGKILL'));
   const from = { pid: old.pid!, at: new Date().toISOString(), terminal: 't1' };
   writeHandover(desk, { h: 1, from, own: true, tokens: 250_000, askedAt: from.at });
-  const attempt = () => start(['run', desk, 'pages', 'research-code', '--cwd', shop, '--brief', brief], {
+  const attempt = (args = ['run', desk, 'pages', 'research-code', '--cwd', shop, '--brief', brief]) => start(args, {
     AI_AGENT: 'claude-code_2-1-0_agent', CLAUDE_PID: String(old.pid), ANTIGRAVITY_CONVERSATION_ID: '', CODEX_THREAD_ID: '',
   }).ended;
   const asked = await attempt();
@@ -388,5 +410,6 @@ test('an EA that is asked to hand its desk over, or has handed it over, starts n
   assert.match(asked.stderr, /hand this desk over/);
   settle(desk, readHandover(desk)!, { outcome: 'taken', to: { ...from, pid: process.pid, terminal: 't2' } });
   assert.match((await attempt()).stderr, /you are out of it/);
-  assert.deepEqual(fakes.starts(), []);
+  assert.match((await attempt(['allow', desk, 'openai', '--submission', '4'])).stderr, /you are out of it/);
+  assert.deepEqual([fakes.starts(), existsSync(join(pagesHome, 'vendors.json'))], [[], false]);
 });

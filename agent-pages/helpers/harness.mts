@@ -19,8 +19,10 @@ const ANSWER_SCHEMA = JSON.stringify(z.toJSONSchema(Answer, { target: 'draft-7' 
 export type Job = Choice & {
   kind: Kind;
   cwd: string;
-  /** An empty folder. */
+  /** A folder without files of the repository. */
   folder: string;
+  /** The names of the files below `cwd`, for a harness that cannot list a folder. */
+  fileList?: string;
   seconds: number;
   /** The id of the session: a new one, or that of the run to go on with. */
   session: string;
@@ -111,7 +113,7 @@ function agySettings(): string {
 const agy: Harness = {
   start: ({ model, folder, seconds, session, isResumed }) => ({
     bin: 'agy',
-    // An empty folder keeps the AGENTS.md of the repository out of the prompt.
+    // Another folder keeps the AGENTS.md of the repository out of the prompt.
     cwd: folder,
     args: [
       '--no-server', '--settings', agySettings(), '--model', model, '--disable-slash-commands', '--print-timeout', `${Math.ceil(seconds)}s`,
@@ -137,14 +139,17 @@ export const harnessOf = ({ family }: Choice): Harness => HARNESSES[FAMILIES[fam
 /** `agy` cuts the middle out of a longer prompt. */
 const MOST_BYTES = 150_000;
 
-export function promptFor({ kind, family, cwd }: Job, task: string, brief: string): string {
+/** `agy` lists a folder only with a command, and those are refused. */
+export const canList = ({ family }: Choice) => FAMILIES[family].harness !== 'agy';
+
+export function promptFor({ kind, family, cwd, fileList }: Job, task: string, brief: string): string {
   const { harness } = FAMILIES[family];
   const limits = isBuild(kind)
     ? 'Commit your work on the branch that is checked out. Do not push, merge, open a pull request, or send or post anything: the EA does that. Leave nothing running.'
     : `You only read files${kind === 'research-web' ? ' and search the web' : ''}. Commands and file writes are refused, so try none, and put what you could not check into openQuestions.`;
   const prompt = `You help the EA of a user with one piece of work: the task "${task}", of the kind "${kind}". Nobody can answer you while you work.
 
-- Work in ${cwd}${harness === 'agy' ? ', which is not your current folder: name its files by absolute path' : ''}.
+- Work in ${cwd}${harness === 'agy' ? ', which is not your current folder: name its files by absolute path' : ''}.${fileList ? `\n- You cannot list a folder. ${fileList} names every file there that git does not ignore.` : ''}
 - ${limits}
 - Open no file that holds a credential.
 - Your answer has four fields. status: "done", "blocked" when something that you lack stops you, or "failed". summary: your whole answer in Markdown, because nobody sees anything else that you write. tests: what you ran and how it went, or an empty text. openQuestions: a list, which can be empty.${harness === 'pi' ? '\n- End with these fields as one JSON object in a block that begins with ```json.' : ''}

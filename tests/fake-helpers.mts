@@ -1,6 +1,6 @@
 // Stands in for `claude`, `pi`, `agy` and `codex`: each answers in the form that the real one printed on 2026-12-31.
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 
@@ -25,7 +25,11 @@ export type Does = {
   /** Dies without a word. */
   dies?: boolean;
 };
-export type Start = { name: Program; pid: number; args: string[]; cwd: string; env: string[]; input: string };
+export type Start = {
+  name: Program; pid: number; args: string[]; cwd: string; env: string[]; input: string;
+  /** What its folder holds, for `agy`. */
+  files?: Record<string, string>;
+};
 
 const ANSWER: Answer = { status: 'done', summary: 'The shop has three pages.', tests: '', openQuestions: [] };
 export const CONVERSATION = 'c0ffee00-0000-4000-8000-000000000001';
@@ -89,7 +93,7 @@ Last 24h · 4930 requests · 24 sessions
   }
 
   const input = readFileSync(0, 'utf8');
-  appendFileSync(join(folder, 'log'), `${JSON.stringify({ name, pid: process.pid, args, cwd: process.cwd(), env: Object.keys(process.env), input })}\n`);
+  appendFileSync(join(folder, 'log'), `${JSON.stringify({ name, pid: process.pid, args, cwd: process.cwd(), env: Object.keys(process.env), input, ...(name === 'agy' && { files: Object.fromEntries(readdirSync('.').map((file) => [file, readFileSync(file, 'utf8')])) }) })}\n`);
   if (does.dies) process.exit(1);
   if (does.hangs) {
     setInterval(() => {}, 1000);

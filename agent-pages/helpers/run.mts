@@ -4,7 +4,7 @@ import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writ
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { which } from '../hosts.mts';
-import { Answer, type End, harnessOf, type Job, promptFor } from './harness.mts';
+import { Answer, canList, type End, harnessOf, type Job, promptFor } from './harness.mts';
 import { helperEnv } from './limits.mts';
 import { type HelperRecord, type Run, writeRun } from './runs.mts';
 import { isBuild } from './table.mts';
@@ -16,7 +16,7 @@ const LIMIT = /usage.?limit|(hit|reached) your .*limit|quota|rate.?limit|resourc
 
 function git(cwd: string, ...args: string[]): string {
   try {
-    return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: Infinity }).trim();
   } catch {
     return '';
   }
@@ -83,9 +83,12 @@ export async function runHelper(dir: string, run: Run, brief: string, { seconds,
     return record;
   };
   try {
-    const folder = join(scratch, 'empty');
+    const folder = join(scratch, 'work');
     mkdirSync(folder);
-    const job: Job = { kind, family, model, cwd, folder, seconds, session, isResumed };
+    const names = canList(run) ? '' : git(cwd, '-c', 'core.quotePath=false', 'ls-files', '--cached', '--others', '--exclude-standard');
+    const fileList = names && join(folder, 'files.txt');
+    if (fileList) writeFileSync(fileList, names);
+    const job: Job = { kind, family, model, cwd, folder, ...(fileList && { fileList }), seconds, session, isResumed };
     const files = { prompt: join(scratch, 'prompt.md'), printed: join(scratch, 'printed'), complaint: join(scratch, 'complaint') };
     writeFileSync(files.prompt, promptFor(job, run.task, brief));
     const before = git(cwd, 'rev-parse', 'HEAD');
