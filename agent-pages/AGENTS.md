@@ -188,7 +188,7 @@ The page moves starred cards to the top of the list and `next` puts their tasks 
 
 ## Who waits in Slack (`slack/`)
 
-The user turns this on for each tenant in its settings, and it is off at first. The tab shows only in a tenant that has it on. They all show the same list: `slack/server.mts` holds one `Inbox` for the server, with the last good list in memory, and `slack/reader.mts` fills it with one `claude` process for each press of "Check now", in whichever tenant. So two tenants never cause two looks at once.
+The user turns this on for each tenant in its settings, and it is off at first. The tab shows only in a tenant that has it on. They all show the same list: `slack/server.mts` holds one `Inbox` for the server, with the last good list in memory, and `look()` in `slack/reader.mts` fills it with one `claude` process for each press of "Check now", in whichever tenant. So two tenants never cause two looks at once.
 
 When one of several tenants turns it off, only its tab goes. When the last one does, the look ends, and the list and the proven id are forgotten. A tenant that the pages no longer list does not count as on, because nobody could turn it off there. No event tells that a tenant left the pages, so while there is a look or a list, the `Inbox` checks every 10 seconds which tenants have it on: it tells the open tabs of a change, and when none is left, it forgets as above. `slack.json` once held one switch for all tenants (`{"on":true}`): it names no tenant, so it turns none on, and the next choice drops it.
 
@@ -196,11 +196,13 @@ The same thread waits in every tenant that has Slack on, so `waiting()` stays 0:
 
 In a look, the model makes four searches, then reads the threads that code picked from their hits. Code reads sender, channel, time, link and who wrote last from the raw answers of Slack. The model adds only whether a thread waits, and a line about it.
 
+`src/slack/` does the work behind `slack/reader.mts` and `slack/api.mts`. `slack.mts` in it is the port that a test replaces, the only file that starts the process or sends a request. `claude.mts` holds the talk with the model, `reader.mts` the steps of a look, `answers.mts` reads what Slack answered, `app.mts` keeps the key and its state, and `problem.mts` says what an answer means for the key.
+
 Six rules hold there:
 
 - "Nothing waits" needs a whole look for the right person: each search made with the exact input and answered in the known form, no further page, and each picked thread read to its end. The model answers in good form even when it had no Slack or a call was refused, so its answer proves nothing. A doubt about a search is a `Fault`, and one about a thread makes it `unread`.
 - The user id in the searches comes from the model, so Slack has to prove it. The search `from:me` in his direct messages names nobody, and Slack itself knows who `me` is: the sender of its hits is the user. Another id in the other searches is a `Fault`. The server keeps a proven id in memory until no tenant has Slack on, for a week without a direct message of his own. While nothing proved the id, `isProven` is false and the page says that somebody can wait who is not listed.
-- The process gets the two tools that read, and the server checks that before its first message. When the connector gets a new tool, each look stops with `changed` until you add the tool to `DENIED`.
+- The process gets the two tools that read, and the server checks that before its first message. When the connector gets a new tool, each look stops with `changed` until you add the tool to `DENIED` of `src/slack/claude.mts`.
 - The arguments and the environment of the process hold only values that the server made.
 - Text from Slack stays in memory: the raw answers for one look, the list until the next one. A file, a log line, another route and `/` get none of it.
 - Every way out of a look ends the process with `SIGKILL`, a signal to the server and an uncaught exception included, because one that hangs ignores the end of its input. Only a `SIGKILL` of the server itself can leave one that hangs.
@@ -226,7 +228,7 @@ In a test, `AGENT_PAGES_CLAUDE` names the program (`tests/fake-claude.mts`), whi
 
 `slack/api.mts` holds the key of the user's own Slack app and checks it, and the settings show the result under all repositories, because one key serves them all, but only while Slack is on for the repository that they were opened from. The list does not use it yet. The key can do whatever the app was ever approved for, so these rules hold it to reading:
 
-- `slack/api.mts` is the only file that knows the address of Slack and the name of the key. `call()` refuses each method that is not in `METHODS` before it opens a connection, and follows no redirect. A method that writes or marks as read never goes in there. `ALLOWED` in `tests/fake-slack.mts` names them a second time on purpose.
+- `slack/api.mts` is the only file that knows the address of Slack and the name of the key, and gives both to `src/slack/app.mts`. `call()` there refuses each method that is not in `METHODS` before it opens a connection, and follows no redirect. A method that writes or marks as read never goes in there. `ALLOWED` in `tests/fake-slack.mts` names them a second time on purpose.
 - `bin/secret SLACK_USER_TOKEN` reads the key from `Agents/dotfiles` through the service account, with no prompt. Only a press of the button in the settings reads it, never a start, a page that loads or a timer.
 - The `deny` rules for this name in `claude/settings.json` keep a Claude agent from fetching the key in the usual ways. They match the text of a command, so a script or a loop over names gets past them, and Pi and `agy` have no such rule. A new way to fetch a secret needs its own rule there.
 - One read runs at a time, for 10 seconds at most while the server runs.
@@ -241,7 +243,7 @@ In a test, `AGENT_PAGES_SLACK_URL` names a fake Slack and `AGENT_PAGES_SLACK_SEC
 
 `linear.mts` in it keeps what was read and decides when to ask again, `problem.mts` has the table of what ends a problem, `api.mts` is the only file that holds the key and calls Linear, `tickets.mts` has the queries and reads the answers, and `choices.mts` is the file `linear.json`. The rest of the pages calls it through `agent-pages/linear.mts`.
 
-`src/secret/secret.mts` runs the program that prints a key, for Linear and later for Slack. It keeps no key and never tries again. `Programs` in it is the port that a test replaces.
+`src/secret/secret.mts` runs the program that prints a key, for Linear and for Slack. It keeps no key and never tries again. `Programs` in it is the port that a test replaces.
 
 Four rules hold there:
 
