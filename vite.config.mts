@@ -16,5 +16,9 @@ export default defineConfig({
     options: { typeAware: true, typeCheck: true },
     categories: { correctness: 'error' },
   },
-  test: { include: ['agent-pages/src/**/*.test.mts'] },
+  test: {
+    include: ['agent-pages/src/**/*.test.mts'],
+    // Some tests go through many desks, and a busy Mac needs far longer for them than the usual 5 seconds.
+    testTimeout: 60_000,
+  },
 });

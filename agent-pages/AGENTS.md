@@ -130,9 +130,11 @@ The same list says which terminals are live. The server adds an `address` to a s
 
 A message can carry a value that an open page of an older version does not know, and `conversation.js` cannot draw a mode without a label. So `conversationsOf` sends a new mode as a field of its own, as it does with `isPlan`.
 
-## Starting and ending an EA (`ea/launch.mts`)
+## Starting and ending an EA (`src/launching/`)
 
-`ea/launch.mts` starts an EA in Herdr when a message or submitted answers find none open on their desk (an idea saved for later starts none), and ends one that it started after 24 quiet hours. Each terminal from which an agent waits or writes on a desk is a file in `~/.cache/grill-page/panes/<desk id>/`, and an agent in any of them counts as an open EA for a day after its last act there, or for as long as it works or asks.
+`src/launching/` starts an EA in Herdr when a message or submitted answers find none open on their desk (an idea saved for later starts none), and ends one that it started after 24 quiet hours. Each terminal from which an agent waits or writes on a desk is a file in `~/.cache/grill-page/panes/<desk id>/`, and an agent in any of them counts as an open EA for a day after its last act there, or for as long as it works or asks.
+
+The rest of the pages calls it through `ea/launch.mts`, whose `Launcher` does one thing at a time for each desk. `state.mts` has the states of an EA with what a request for a start does in each, `starting.mts` looks and starts, `closing.mts` ends a quiet EA. What the launcher asks of Herdr goes through the port in `src/herdr/`, which tells a terminal that is gone (null) from one that Herdr does not tell of (undefined).
 
 Three rules hold there:
 
@@ -150,7 +152,7 @@ The page also shows none while the terminal that waited last is not the one whos
 
 ## Handover (`src/handover/`)
 
-`src/handover/` hands the desk of an EA with 250,000 tokens or more in its memory to a fresh one (`EA_HANDOVER_TOKENS` sets another limit for a trial). `stages.mts` has the table of its stages, `record.mts` its files, `place.mts` what an agent may do on the desk, `desk.mts` what the commands do, and `texts.mts` what agents read. The rest of the pages calls it through `ea/handover.mts`. `Launcher.tendHandovers()` moves it on every 30 seconds, from the files in the desk alone.
+`src/handover/` hands the desk of an EA with 250,000 tokens or more in its memory to a fresh one (`EA_HANDOVER_TOKENS` sets another limit for a trial). `stages.mts` has the table of its stages, `record.mts` its files, `place.mts` what an agent may do on the desk, `desk.mts` what the commands do, and `texts.mts` what agents read. For the launcher, `moves.mts` decides the next step of an offer, `driver.mts` does it and ends old EAs, and `news.mts` tells the page. The rest of the pages calls it through `ea/handover.mts`. `Launcher.tendHandovers()` in `ea/launch.mts` moves it on every 30 seconds, from the files in the desk alone.
 
 Three rules hold there:
 

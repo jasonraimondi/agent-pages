@@ -16,7 +16,7 @@ export const updateHandover = (dir: string, h: number, more: Partial<Handover>):
 
 export const outcomesOf = (dir: string): Outcome[] => Effect.runSync(record.outcomesOf(dir));
 
-export const takenOf = (dir: string): Outcome[] => outcomesOf(dir).filter(({ outcome }) => outcome === 'taken');
+export const takenOf = (dir: string): Outcome[] => Effect.runSync(record.takenOf(dir));
 
 export const handoverOf = (dir: string): { hand: Handover; end: Outcome | undefined } | null => Effect.runSync(record.newestOf(dir));
 

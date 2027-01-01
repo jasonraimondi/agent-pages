@@ -19,6 +19,9 @@ const TABLE: Record<Open, Record<Event, Stage>> = {
 
 const isOpen = (stage: Stage): stage is Open => Object.hasOwn(TABLE, stage);
 
+/** Whether a handover was asked for and has no outcome yet. */
+export const isUnderWay = (stage: Stage) => stage === 'asked' || stage === 'offered';
+
 export const afterEvent = (stage: Stage, event: Event): Stage =>
   isOpen(stage) ? TABLE[stage][event] : stage;
 

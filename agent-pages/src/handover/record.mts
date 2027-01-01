@@ -106,6 +106,10 @@ export const outcomesOf = Effect.fnUntraced(function* (dir: string) {
   return ends.sort((a, b) => a.h - b.h);
 });
 
+/** The handovers in which the desk went to a fresh EA. */
+export const takenOf = (dir: string) =>
+  Effect.map(outcomesOf(dir), (ends) => ends.filter(({ outcome }) => outcome === 'taken'));
+
 /** The newest handover of a desk, and how it ended if it did. */
 export const newestOf = Effect.fnUntraced(function* (dir: string) {
   const hand = yield* readHandover(dir);
