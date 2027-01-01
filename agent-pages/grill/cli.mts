@@ -9,7 +9,6 @@ import {
   hasFlag,
   openPage,
   parseTimeout,
-  poll,
   positional,
   printWarnings,
   pushFolder,
@@ -21,9 +20,6 @@ import { shows, tenantKey, tenantOf } from '../tenant.mts';
 import {
   adoptSessions,
   allRounds,
-  answersOf,
-  claimableRounds,
-  claimRound,
   hasRound,
   latestRound,
   notSubmittedIn,
@@ -35,8 +31,7 @@ import {
   sessionId,
 } from './server.mts';
 import { detectPane } from '../hosts.mts';
-import { shellQuote } from '../unread.mts';
-import { acquireWaiter, requireTerminal } from '../waiter.mts';
+import { waitOnSession } from '../src/waiting/session.mts';
 import { oneLine } from '../written.mts';
 
 const USAGE = `usage:
@@ -130,40 +125,11 @@ async function round(args: string[]): Promise<number> {
   return 0;
 }
 
-async function wait(args: string[]): Promise<number> {
+function wait(args: string[]) {
   const replace = hasFlag(args, '--replace');
-  const timeout = parseTimeout(flag(args, '--timeout'));
+  const seconds = parseTimeout(flag(args, '--timeout'));
   const [dirArg] = positional(args, 1);
-  const dir = resolve(dirArg);
-  const latest = latestRound(dir);
-  if (!latest) throw new Error(`no round in ${dir}`);
-  await acquireWaiter(dir, { replace, target: 'session' });
-  const pending = () => {
-    const latest = latestRound(dir);
-    if (!latest) return `no round in ${dir}`;
-    return latest.status === 'open'
-      ? `round ${latest.n} is still open`
-      : `round ${latest.n} was already delivered; waiting for a new round`;
-  };
-  if (latest.status !== 'open' && !claimableRounds(dir).length) {
-    console.error(`${pending()}. To read its answers again, run grill-page log ${shellQuote(dir)}`);
-  }
-  return await poll(timeout, pending, async () => {
-    if (!claimableRounds(dir).length) return undefined;
-    await requireTerminal();
-    const claimed = claimRound(dir);
-    if (!claimed) return undefined;
-    if (claimed.status === 'submitted') {
-      console.log(JSON.stringify(answersOf(claimed), null, 2));
-      return 0;
-    }
-    if (claimed.status === 'aborted') {
-      console.log(JSON.stringify({ round: claimed.n, aborted: true }));
-      return 3;
-    }
-    console.log(JSON.stringify({ round: claimed.n, closed: true, note: claimed.closeNote ?? '', ...notSubmittedIn(claimed) }));
-    return 4;
-  });
+  return waitOnSession(resolve(dirArg), { replace, seconds });
 }
 
 async function close(args: string[]): Promise<number> {

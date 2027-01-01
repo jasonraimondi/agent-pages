@@ -1,14 +1,18 @@
 import { type ChildProcess, execFileSync, spawn, spawnSync } from 'node:child_process';
-import { closeSync, fchmodSync, openSync, readFileSync, realpathSync, statSync, unlinkSync, writeSync } from 'node:fs';
+import { closeSync, fchmodSync, openSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import * as Effect from 'effect/Effect';
 import { HttpError } from './http.mts';
 import { requireInstalled } from './installed.mts';
+import { sweepDrafts } from './src/files.mts';
+import { runCommand } from './src/run.mts';
+import { withLock } from './src/waiting/lock.mts';
+import { ofThisMachine, Processes } from './src/waiting/processes.mts';
 import { ensureHomeDir, home, pageUrl, pageUrls, readServerInfo, type ServerInfo, version } from './store.mts';
 
 const SERVER = join(import.meta.dirname, 'serve.mts');
 const START_TIMEOUT_MS = 30_000;
 const STOP_TIMEOUT_MS = 5_000;
-const POLL_MS = 250;
 
 export class UsageError extends Error {}
 
@@ -105,25 +109,6 @@ export function parseTimeout(timeout: string | undefined): number {
   return seconds;
 }
 
-/** Calls `check` until it gives an exit code, or returns 2 once `--timeout` seconds pass. */
-export async function poll(
-  timeout: number | string | undefined,
-  pending: string | (() => string),
-  check: () => number | undefined | Promise<number | undefined>,
-): Promise<number> {
-  const seconds = typeof timeout === 'number' ? timeout : parseTimeout(timeout);
-  const deadline = Date.now() + seconds * 1000;
-  for (;;) {
-    const code = await check();
-    if (code !== undefined) return code;
-    if (Date.now() >= deadline) {
-      console.error(typeof pending === 'function' ? pending() : pending);
-      return 2;
-    }
-    await sleep(POLL_MS);
-  }
-}
-
 /** Calls a path below the token: a GET, or a POST when there is a body. */
 export async function call(
   info: ServerInfo,
@@ -149,61 +134,13 @@ async function running(): Promise<ServerInfo | null> {
   }
 }
 
-function isPidAlive(pid: number): boolean {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (err) {
-    return (err as NodeJS.ErrnoException).code === 'EPERM';
-  }
-}
-
-async function withStartLock<T>(fn: () => Promise<T>): Promise<T> {
-  const lockPath = join(ensureHomeDir(), 'server.lock');
-  const deadline = Date.now() + STOP_TIMEOUT_MS + START_TIMEOUT_MS;
-  for (;;) {
-    try {
-      const fd = openSync(lockPath, 'wx', 0o600);
-      try {
-        writeSync(fd, `${process.pid}\n`);
-      } finally {
-        closeSync(fd);
-      }
-      break;
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
-      let stale = false;
-      try {
-        const text = readFileSync(lockPath, 'utf8').trim();
-        const pid = Number.parseInt(text, 10);
-        if (Number.isInteger(pid) && pid > 0) {
-          stale = !isPidAlive(pid);
-        } else {
-          const age = Date.now() - statSync(lockPath).mtimeMs;
-          stale = age > 2_000;
-        }
-      } catch {
-        // Lock disappeared between EEXIST and read; retry immediately.
-        continue;
-      }
-      if (stale) {
-        try { unlinkSync(lockPath); } catch {}
-        continue;
-      }
-      if (Date.now() >= deadline) {
-        throw new Error(`timed out waiting for server startup lock ${lockPath}`);
-      }
-      await sleep(50);
-    }
-  }
-  try {
-    return await fn();
-  } finally {
-    try {
-      if (readFileSync(lockPath, 'utf8').trim() === String(process.pid)) unlinkSync(lockPath);
-    } catch {}
-  }
+/** Runs `start` for one command at a time, so that two of them never start a server each. */
+function withStartLock<T>(start: () => Promise<T>): Promise<T> {
+  const folder = ensureHomeDir();
+  const lock = { path: join(folder, 'server.lock'), name: 'server startup lock', timeoutMs: STOP_TIMEOUT_MS + START_TIMEOUT_MS };
+  const starting = Effect.tryPromise({ try: start, catch: (err) => err as Error });
+  const sweep = sweepDrafts(folder, /^server\.lock(\.reap)?$/, ofThisMachine.isAlive);
+  return Effect.runPromise(Effect.provideService(withLock(lock, Effect.andThen(sweep, starting)), Processes, ofThisMachine));
 }
 
 async function stopServer(info: ServerInfo): Promise<void> {
@@ -312,7 +249,7 @@ function exit(code: number): void {
 export async function runCli(
   name: string,
   usage: string,
-  commands: Record<string, (args: string[]) => number | Promise<number>>,
+  commands: Record<string, (args: string[]) => number | Promise<number> | Effect.Effect<number, Error>>,
 ): Promise<void> {
   const [command, ...args] = process.argv.slice(2);
   try {
@@ -327,7 +264,9 @@ export async function runCli(
       const info = await running();
       if (info) await stopServer(info);
     } else if (command !== undefined && Object.hasOwn(commands, command)) {
-      return exit(await commands[command](args));
+      const run = commands[command](args);
+      if (Effect.isEffect(run)) return runCommand(name, run);
+      return exit(await run);
     } else {
       throw new UsageError(command ? `unknown command ${command}` : 'no command');
     }

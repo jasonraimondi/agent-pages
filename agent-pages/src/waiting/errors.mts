@@ -18,9 +18,12 @@ export class StartUnknown extends Data.TaggedError('StartUnknown')<{
   }
 }
 
-export class LockBusy extends Data.TaggedError('LockBusy')<{ path: string }> {
+export class LockBusy extends Data.TaggedError('LockBusy')<{
+  name: string;
+  path: string;
+}> {
   override get message() {
-    return `timed out waiting for waiter lock ${this.path}`;
+    return `timed out waiting for ${this.name} ${this.path}`;
   }
 }
 

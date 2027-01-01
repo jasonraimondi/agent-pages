@@ -1,3 +1,4 @@
+import { fstatSync, writeFileSync } from 'node:fs';
 import { constants } from 'node:os';
 import * as Cause from 'effect/Cause';
 import * as Effect from 'effect/Effect';
@@ -37,9 +38,18 @@ function reasonOf(cause: Cause.Cause<Error>): string {
   return Cause.hasFails(cause) ? error.message : (error.stack ?? error.message);
 }
 
-/** Writes a line to stdout and goes on once the reader has it. A reader that left is no fault of the command. */
-export const print = (text: string): Effect.Effect<void> =>
-  Effect.callback((resume) => afterOutput(() => resume(Effect.void), `${text}\n`));
+/**
+ * Writes a line to stdout and goes on once the reader has it. A reader that left is no fault of the command.
+ * A file has no reader that can leave, and the stream would not tell when the disk took only a part.
+ */
+export const print = (text: string): Effect.Effect<void, Error> =>
+  Effect.suspend(() => {
+    const line = `${text}\n`;
+    if (fstatSync(1).isFile()) {
+      return Effect.try({ try: () => writeFileSync(1, line), catch: (err) => err as Error });
+    }
+    return Effect.callback((resume) => afterOutput(() => resume(Effect.void), line));
+  });
 
 function afterOutput(next: () => void, text = ''): void {
   process.stdout.off('error', ignore).on('error', ignore);
