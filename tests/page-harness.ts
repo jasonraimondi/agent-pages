@@ -14,6 +14,8 @@ import { dirId } from '../agent-pages/store.ts';
 import { tenantPath } from '../agent-pages/tenant.ts';
 
 const checkout = join(import.meta.dirname, '..');
+process.env.AGENT_PAGES_OPENUSAGE = '/missing/openusage';
+
 if (process.env.AGENT_PAGES_TEST_ROOT !== checkout) {
   const { globalSetup, globalTeardown } = await import('./build-pages.ts');
   await globalSetup();
