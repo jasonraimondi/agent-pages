@@ -7,6 +7,9 @@ import {
 } from 'node:http';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { getRequestListener, type HttpBindings } from '@hono/node-server';
+import { RESPONSE_ALREADY_SENT } from '@hono/node-server/utils/response';
+import { Hono } from 'hono';
 import { Attention } from './attention.mts';
 import { repositoryLinks } from './github.mts';
 import { focusPane } from './hosts.mts';
@@ -506,19 +509,29 @@ export async function serve(pages: Page[]): Promise<void> {
     await page.handle({ req, res, path, query: url.searchParams, tenant, site });
   };
 
+  const sendError = (req: IncomingMessage, res: ServerResponse, err: unknown) => {
+    if (res.headersSent) return res.end();
+    if (err instanceof HttpError) {
+      if (err.status === 413) res.setHeader('connection', 'close');
+      if (err.data) sendJson(res, { error: err.message, ...err.data }, undefined, err.status);
+      else sendText(res, err.status, err.message);
+      if (err.status === 413) res.once('finish', () => req.destroy());
+      return;
+    }
+    console.error(err);
+    sendText(res, 500, (err as Error).message);
+  };
+  const app = new Hono<{ Bindings: HttpBindings }>();
+  app.all('*', async ({ env: { incoming, outgoing } }) => {
+    await handle(incoming, outgoing).catch((err: unknown) => sendError(incoming, outgoing, err));
+    return RESPONSE_ALREADY_SENT;
+  });
+  // The handler reads the raw request, so Hono must not drain or close what the handler leaves of it.
+  const listener = getRequestListener(app.fetch, { overrideGlobalObjects: false, autoCleanupIncoming: false });
   const server = createServer({ keepAliveTimeout: KEEP_ALIVE_MS }, (req, res) => {
-    handle(req, res).catch((err: unknown) => {
-      if (res.headersSent) return res.end();
-      if (err instanceof HttpError) {
-        if (err.status === 413) res.setHeader('connection', 'close');
-        if (err.data) sendJson(res, { error: err.message, ...err.data }, undefined, err.status);
-        else sendText(res, err.status, err.message);
-        if (err.status === 413) res.once('finish', () => req.destroy());
-        return;
-      }
-      console.error(err);
-      sendText(res, 500, (err as Error).message);
-    });
+    // Hono answers 400 to an address that it cannot read, which would tell it from an unknown path.
+    if (!URL.canParse(req.url ?? '/', 'http://127.0.0.1')) return sendText(res, 404, 'not found');
+    void listener(req, res);
   });
   const port = await listen(server, serverPort());
   for (const page of pages) page.run?.(tabs, allTenants);

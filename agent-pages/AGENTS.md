@@ -43,7 +43,7 @@ A push from newer code stops the running server before it starts its own, so a p
 
 `docs/adr/0003-agent-pages-effect-with-a-build-step.md` says where the pages go: Effect, Vite+ and later React. New and rewritten code goes in `agent-pages/src/`, with its Vitest tests beside it. Node runs it as it stands, so use only TypeScript that it can strip. Import each module of Effect by its own path (`import * as Effect from 'effect/Effect'`): all of `effect` costs each command about 0.07 seconds more. The suites in `tests/` stay on `node:test`. `version()` leaves out `*.test.mts`, so an edit to a test replaces no server.
 
-`hono`, `@hono/node-server` and `@effect/vitest` are installed ahead of the code that will use them, so that pieces written side by side do not collide in the lockfile. Do not remove them as unused while the rewrite goes on.
+`@effect/vitest` is installed ahead of the code that will use it, so that pieces written side by side do not collide in the lockfile. Do not remove it as unused while the rewrite goes on.
 
 `pnpm check` covers only that folder and `vite.config.mts`. Do not format or lint the rest: move a file into `src/` when you rewrite it, and the limit shrinks with each piece. `ignorePatterns` in `vite.config.mts` is the limit. Once nothing old is left, delete it, and `pnpm typecheck` with it, because `pnpm check` then checks all types.
 
