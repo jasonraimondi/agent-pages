@@ -1,3 +1,4 @@
+import { fakeUsage } from './fake-usage.ts';
 import assert from 'node:assert/strict';
 import { execFile, execFileSync, spawn } from 'node:child_process';
 import { EventEmitter, once } from 'node:events';
@@ -963,4 +964,19 @@ test('the list of tenants counts working agents and tasks in progress, tells of 
   await pages.briefIn(blog, 'blog-desk', tasks('done'));
   await until(() => told, 2);
   assert.deepEqual((await counts())[0], ['blog', 0, 0]);
+});
+
+test('plan usage leaves account details on the server', async (t) => {
+  const pages = await startPages(t, fakeUsage(t));
+  const url = await pages.round('usage', questions('ready'));
+  const res = await fetch(new URL('api/usage', url));
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), [{
+    name: 'ChatGPT', fetchedAt: Date.parse('2020-03-15T12:00:00Z'),
+    limits: [
+      { name: 'Session', used: 0.42, windowSeconds: 18000 },
+      { name: 'Weekly', used: 0.81, windowSeconds: 604800, resetsAt: Date.parse('2099-06-01T00:00:00Z') },
+      { name: 'Spark', used: 1, windowSeconds: 18000, resetsAt: Date.parse('2020-03-16T12:00:00Z') },
+    ],
+  }]);
 });
