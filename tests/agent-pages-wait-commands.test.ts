@@ -229,18 +229,16 @@ const stoppedText = (page: string, dir: string) => {
 
 const waitersIn = (dir: string) => readdirSync(join(process.env.AGENT_PAGES_HOME!, 'waiters', dirId(dir)));
 
-test('next acknowledges only the checks that it printed successfully', async t => {
+test('next leaves check news for the waiting EA and still names it after delivery', async (t) => {
   const at = shop(t);
-  const dir = NEWS['pull checks'].put(at,'read');
-  const next = () => execFileSync(process.execPath,[cliOf('ea'),'next',dir],{env:at.env,encoding:'utf8'});
-  const out = join(at.root,'out');
-  writeFileSync(out,'');
-  assert.throws(()=>execFileSync(process.execPath,[cliOf('ea'),'next',dir],{env:at.env,stdio:['ignore',openSync(out,'r'),'pipe']}));
-  assert.equal((await start(t,'ea',dir,at.env,['--timeout','0']).ended).code,0);
-  write(join(dir,'news.json'),[{...check,commit:'b'.repeat(40)}]);
-  assert.match(next(),/note checks green/);
-  assert.equal((await start(t,'ea',dir,at.env,['--timeout','0']).ended).code,2);
-  assert.match(next(),/note checks green/);
+  const dir = NEWS['pull checks'].put(at, 'read');
+  const next = () => execFileSync(process.execPath, [cliOf('ea'), 'next', dir], { env: at.env, encoding: 'utf8' });
+  assert.match(next(), /note checks green/);
+  const first = await start(t, 'ea', dir, at.env, ['--timeout', '0']).ended;
+  assert.equal(first.code, 0);
+  assert.deepEqual(JSON.parse(first.out).news, [check]);
+  assert.ok(next().includes(check.at));
+  assert.equal((await start(t, 'ea', dir, at.env, ['--timeout', '0']).ended).code, 2);
 });
 
 test('a wait prints each kind of news with its exit code, and the next one does not get it again', async (t) => {

@@ -102,7 +102,8 @@ it.each([
   ['./tests/fake-gh.mts', 'login'],
   ['./tests/fake-gh.mts', 'offline'],
 ])('handles %s %s', async (program, fault) => {
-  expect(await readPulls([url + (fault === 'login' ? '3' : '4')], program, 500)).toBe(fault);
+  const timeout = fault === 'offline' ? 500 : undefined;
+  expect(await readPulls([url + (fault === 'login' ? '3' : '4')], program, timeout)).toBe(fault);
 });
 
 it.each(['75', '76', '77', '78'])('isolates bad PR %s from the rest of a batch', async (n) => {
@@ -111,7 +112,16 @@ it.each(['75', '76', '77', '78'])('isolates bad PR %s from the rest of a batch',
     null,
   ]);
 });
-it('allows timer jitter without settling before 60 seconds, then waits five minutes', async () => {
+it('retries an unreadable pull on the next minute', async () => {
+  const read = vi.fn(async () => [null]);
+  const cache = new Pulls(read);
+  for (const now of [0, 60000]) {
+    cache.ask([url], () => {});
+    await cache.flush(now);
+  }
+  expect(read).toHaveBeenCalledTimes(2);
+});
+it('settles at 55 seconds, then waits five minutes', async () => {
   const read = vi.fn(async () => [green]);
   const cache = new Pulls(read);
   const look = async (now: number, open = false) => {
@@ -123,15 +133,13 @@ it('allows timer jitter without settling before 60 seconds, then waits five minu
   expect(read).toHaveBeenCalledTimes(1);
   await look(55000);
   expect(read).toHaveBeenCalledTimes(2);
-  expect(cache.get(url)?.pull?.settled).toBe(false);
-  await look(115000);
   expect(cache.get(url)?.pull?.settled).toBe(true);
-  await look(414999);
+  await look(354999);
+  expect(read).toHaveBeenCalledTimes(2);
+  await look(355000);
   expect(read).toHaveBeenCalledTimes(3);
-  await look(415000);
+  await look(415000, true);
   expect(read).toHaveBeenCalledTimes(4);
-  await look(475000, true);
-  expect(read).toHaveBeenCalledTimes(5);
 });
 it('backs off for two, four, eight and fifteen minutes before retrying', async () => {
   const read = vi.fn(async () => 'offline' as const);

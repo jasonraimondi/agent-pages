@@ -50,15 +50,15 @@ it('without a tab only the newest live enabled desk asks and records checks', as
     const now = Date.now();
     const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
     expect(await look()).toBe(1);
-    expect(checkNotes(dir, tenant).lines).toHaveLength(0);
+    expect(checkNotes(dir, tenant)).toHaveLength(0);
     clock.mockReturnValue(now + 60000);
     expect(await look()).toBe(2);
-    expect(checkNotes(dir, tenant).lines).toHaveLength(1);
+    expect(checkNotes(dir, tenant)).toHaveLength(1);
     clock.mockReturnValue(now + 120000);
     expect(await look()).toBe(2);
     brief(dir, 'done');
     expect(await look()).toBe(3);
-    expect(checkNotes(dir, tenant).lines).toHaveLength(0);
+    expect(checkNotes(dir, tenant)).toHaveLength(0);
   } finally {
     vi.restoreAllMocks();
     vi.unstubAllEnvs();

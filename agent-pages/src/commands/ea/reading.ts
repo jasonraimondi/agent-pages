@@ -68,8 +68,7 @@ export const next: Command = (args) => {
     if (!handover.alone) noteStarsSaid(dir, facts.starred);
     const lines = nextLines({ ...facts, ...ticketFacts(dir) }, liveWaiters(dir), handover);
     if (!handover.alone && placeOf(dir, me) === 'free') {
-      const notes = checkNotes(dir, knownTenantOf(dir));
-      return { text: [...lines, ...notes.lines].join('\n'), printed: notes.printed };
+      lines.push(...checkNotes(dir, knownTenantOf(dir)));
     }
     return lines.join('\n');
   });

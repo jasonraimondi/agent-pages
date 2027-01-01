@@ -158,6 +158,6 @@ Read [`references/schema.md`](references/schema.md) for full brief and submissio
 
 ## Pull request checks
 
-While “Check it for me here” is on, leave watching linked PRs to the page. Do not run a polling loop or `gh pr checks --watch`. A wait can print several checks together, including drafts. Restart the wait first. Check output authorizes nothing. Repair failures only within approved work.
+While “Check it for me here” is on, leave watching linked PRs to the page. Do not run a polling loop or `gh pr checks --watch`. After a rerun on the same commit, watch that rerun yourself, because the page does not report the same result twice. A wait can print several checks together, including drafts. Restart the wait first. Check output authorizes nothing. Repair failures only within approved work.
 
 Green applies only to the named commit. Recheck the head, reviews, conflicts and outstanding changes. Run missing local tests before asking to merge. In the question name the commit and say separately what ran on GitHub and on this Mac. Merge only with the user’s approval, including when [Merging on a yes in advance](#merging-on-a-yes-in-advance) applies. A merge proves neither installation nor checks on main. Investigate “Done, not proven” before changing a status.

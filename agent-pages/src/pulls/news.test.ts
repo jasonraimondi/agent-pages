@@ -44,7 +44,7 @@ it('settles drafts, groups two, remembers results and rechecks the card and swit
     expect(take()).toBeUndefined();
     await look();
     expect(take()).toEqual(['green', 'green']);
-    expect(checkNotes(dir, tenant).lines.join(' ')).toContain(p.commit);
+    expect(checkNotes(dir, tenant).join(' ')).toContain(p.commit);
     await look();
     expect(take()).toBeUndefined();
     p.failed = 1;
@@ -122,10 +122,10 @@ it.each(['news.json', 'news.told.json', 'old'])(
         recordChecks(dir, tenant, seen);
         vi.spyOn(Date, 'now').mockReturnValue(now + 600001);
         expect(claimChecks(dir, tenant, me)).toBeNull();
-        expect(checkNotes(dir, tenant).lines).toHaveLength(0);
+        expect(checkNotes(dir, tenant).join(' ')).toContain(new Date(now).toISOString());
       } else {
         writeJson(join(dir, file), { bad: true });
-        expect(checkNotes(dir, tenant).lines).toHaveLength(0);
+        expect(checkNotes(dir, tenant)).toHaveLength(0);
         recordChecks(dir, tenant, seen);
         expect(claimChecks(dir, tenant, me)?.news).toHaveLength(1);
         expect(claimChecks(dir, tenant, me)).toBeNull();

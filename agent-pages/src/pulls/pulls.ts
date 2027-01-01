@@ -157,6 +157,7 @@ export async function readPulls(
 type Seen = Pull & { settled: boolean };
 type Snapshot = { pull: Seen | null; at: number; since: number };
 const minute = 60000;
+const minimumInterval = 55000;
 export class Pulls {
   private cache = new Map<string, Snapshot>();
   private pending = new Map<string, { opening: boolean; listeners: Set<() => void> }>();
@@ -187,8 +188,8 @@ export class Pulls {
       for (const [url, { opening }] of this.pending) {
         const old = this.get(url);
         const p = old?.pull;
-        const slow = !p || (!p.running && (p.settled || !total(p) || p.state === 'CLOSED'));
-        const delay = slow && !opening ? 5 * minute : 55000;
+        const slow = p && !p.running && (p.settled || !total(p) || p.state === 'CLOSED');
+        const delay = slow && !opening ? 5 * minute : minimumInterval;
         if (now >= this.retry && !permanent(p) && (!old || now - old.at >= delay)) due.push(url);
         else this.pending.delete(url);
       }
@@ -219,7 +220,7 @@ export class Pulls {
             this.cache.set(url, {
               at: now,
               since,
-              pull: p && { ...p, settled: now - since >= minute },
+              pull: p && { ...p, settled: now - since >= minimumInterval },
             });
           });
         }
