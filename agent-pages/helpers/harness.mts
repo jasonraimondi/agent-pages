@@ -1,0 +1,157 @@
+// How each harness is started without a terminal, and how the end of its run is read.
+import { readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { z } from 'zod';
+import { isRecord } from '../http.mts';
+import { parseJson } from '../slack/process.mts';
+import { FAMILIES, type Choice, isBuild, type Kind } from './table.mts';
+
+/** What a helper answers. The other fields of a record come from the command. */
+export const Answer = z.object({
+  status: z.enum(['done', 'blocked', 'failed']),
+  summary: z.string().min(1),
+  tests: z.string(),
+  openQuestions: z.array(z.string()),
+});
+const ANSWER_SCHEMA = JSON.stringify(z.toJSONSchema(Answer, { target: 'draft-7' }));
+
+export type Job = Choice & {
+  kind: Kind;
+  cwd: string;
+  /** An empty folder. */
+  folder: string;
+  seconds: number;
+  /** The id of the session: a new one, or that of the run to go on with. */
+  session: string;
+  isResumed: boolean;
+};
+type Start = { bin: string; args: string[]; cwd: string };
+
+export type End =
+  /** `refused` are the steps that the harness did not allow, after which the model went on. */
+  | { kind: 'answer'; answer: unknown; text: string; refused: string[] }
+  /** A refused step ended the run. */
+  | { kind: 'refused'; what: string }
+  | { kind: 'error'; message: string };
+type Output = { code: number | null; printed: string; complaint: string };
+
+type Harness = {
+  start(job: Job): Start;
+  read(output: Output): End & { session?: string };
+};
+
+const silent = ({ code, complaint }: Output): End => ({ kind: 'error', message: complaint.trim().slice(-500) || `it ended with code ${code} and said nothing` });
+
+const claude: Harness = {
+  start({ kind, model, cwd, session, isResumed }) {
+    const [name, effort] = model.split(':');
+    const tools = ['Read', 'Grep', 'Glob', ...(kind === 'research-web' ? ['WebSearch', 'WebFetch'] : [])].join();
+    return {
+      bin: 'claude',
+      cwd,
+      args: [
+        '-p', '--model', name, ...(effort ? ['--effort', effort] : []), '--output-format', 'json', '--json-schema', ANSWER_SCHEMA,
+        isResumed ? '--resume' : '--session-id', session, '--strict-mcp-config',
+        // His settings hold in both modes. Nobody is there to ask, so each `ask` rule refuses.
+        '--permission-prompts', 'none',
+        ...(isBuild(kind) ? ['--permission-mode', 'auto'] : ['--permission-mode', 'dontAsk', '--tools', tools, '--allowed-tools', tools]),
+      ],
+    };
+  },
+  read(output) {
+    const found = parseJson(output.printed);
+    if (!isRecord(found)) return silent(output);
+    const text = String(found.result ?? '');
+    // `subtype` says "success" also when the run failed.
+    if (found.is_error !== false || output.code !== 0) return { kind: 'error', message: text || silentMessage(output) };
+    const denials = Array.isArray(found.permission_denials) ? found.permission_denials.filter(isRecord) : [];
+    return { kind: 'answer', answer: found.structured_output, text, refused: denials.map(({ tool_name, tool_input }) => `${tool_name} ${JSON.stringify(tool_input)}`) };
+  },
+};
+
+const silentMessage = (output: Output) => (silent(output) as { message: string }).message;
+
+const textOf = (message: Record<string, unknown>) =>
+  (Array.isArray(message.content) ? message.content : []).filter((part) => part?.type === 'text').map(({ text }) => text).join('\n');
+
+const pi: Harness = {
+  start: ({ model, cwd, session }) => ({
+    bin: 'pi',
+    cwd,
+    args: [
+      '-p', '--mode', 'json', '--model', `openai-codex/${model}`, '--session-id', session,
+      // Pi has no rules of its own, and `--tools` alone keeps the tools of MCP servers.
+      '--tools', 'read,grep,find,ls', '--no-mcp', '--no-extensions', '--no-approve',
+    ],
+  }),
+  read(output) {
+    const events = output.printed.split('\n').map(parseJson).filter(isRecord);
+    const last = events.flatMap(({ type, message }) => (type === 'message_end' && isRecord(message) && message.role === 'assistant' ? [message] : [])).at(-1);
+    if (!last) return silent(output);
+    if (last.stopReason !== 'stop') return { kind: 'error', message: String(last.errorMessage ?? `it ended early (${last.stopReason})`) };
+    if (output.code !== 0 || !events.some(({ type }) => type === 'agent_settled')) return silent(output);
+    const text = textOf(last);
+    const block = [...text.matchAll(/```json\n([\s\S]*?)\n```/g)].at(-1)?.[1];
+    return { kind: 'answer', answer: parseJson(block ?? text), text, refused: [] };
+  },
+};
+
+/** The deny list of the user and what a helper may not do on top. `--settings` replaces the saved list, so without it nothing starts. */
+function agySettings(): string {
+  const path = join(homedir(), '.gemini', 'antigravity-cli', 'settings.json');
+  const saved = parseJson(readFileSync(path, 'utf8')) as { permissions?: { deny?: unknown } } | null;
+  const deny = saved?.permissions?.deny;
+  if (!Array.isArray(deny)) throw new Error(`${path} has no permissions.deny, so agy does not start without the rules of the user`);
+  const dotfiles = process.env.DOTFILES_HOME || join(homedir(), 'dotfiles');
+  const secrets = [...['.ssh', '.aws', '.gnupg', '.pi/agent'].map((name) => join(homedir(), name)), join(dotfiles, 'ssh', 'config')];
+  return JSON.stringify({ permissions: { deny: [...deny, 'command(*)', 'write_file(*)', ...secrets.map((path) => `read_file(${path})`)] } });
+}
+
+const agy: Harness = {
+  start: ({ model, folder, seconds, session, isResumed }) => ({
+    bin: 'agy',
+    // An empty folder keeps the AGENTS.md of the repository out of the prompt.
+    cwd: folder,
+    args: [
+      '--no-server', '--settings', agySettings(), '--model', model, '--disable-slash-commands', '--print-timeout', `${Math.ceil(seconds)}s`,
+      '--output-format', 'json', '--json-schema', ANSWER_SCHEMA, ...(isResumed ? ['--conversation', session] : []),
+    ],
+  }),
+  read(output) {
+    const found = parseJson(output.printed);
+    if (!isRecord(found)) return silent(output);
+    const session = typeof found.conversation_id === 'string' && found.conversation_id ? { session: found.conversation_id } : {};
+    const text = String(found.response ?? '');
+    if (output.code !== 0 || found.status !== 'SUCCESS') return { ...session, kind: 'error', message: String(found.error ?? '') || silentMessage(output) };
+    // Such a run ends with exit 0 and SUCCESS.
+    const denied = Array.isArray(found.denied_actions) ? found.denied_actions.filter(isRecord) : [];
+    if (denied.length) return { ...session, kind: 'refused', what: denied.map(({ action }) => action).join(', ') };
+    return { ...session, kind: 'answer', answer: found.structured_output, text, refused: [] };
+  },
+};
+
+const HARNESSES = { claude, pi, agy };
+export const harnessOf = ({ family }: Choice): Harness => HARNESSES[FAMILIES[family].harness];
+
+/** `agy` cuts the middle out of a longer prompt. */
+const MOST_BYTES = 150_000;
+
+export function promptFor({ kind, family, cwd }: Job, task: string, brief: string): string {
+  const { harness } = FAMILIES[family];
+  const limits = isBuild(kind)
+    ? 'Commit your work on the branch that is checked out. Do not push, merge, open a pull request, or send or post anything: the EA does that. Leave nothing running.'
+    : `You only read files${kind === 'research-web' ? ' and search the web' : ''}. Commands and file writes are refused, so try none, and put what you could not check into openQuestions.`;
+  const prompt = `You help the EA of a user with one piece of work: the task "${task}", of the kind "${kind}". Nobody can answer you while you work.
+
+- Work in ${cwd}${harness === 'agy' ? ', which is not your current folder: name its files by absolute path' : ''}.
+- ${limits}
+- Open no file that holds a credential.
+- Your answer has four fields. status: "done", "blocked" when something that you lack stops you, or "failed". summary: your whole answer in Markdown, because nobody sees anything else that you write. tests: what you ran and how it went, or an empty text. openQuestions: a list, which can be empty.${harness === 'pi' ? '\n- End with these fields as one JSON object in a block that begins with ```json.' : ''}
+
+The brief:
+
+${brief}`;
+  if (harness === 'agy' && Buffer.byteLength(prompt) > MOST_BYTES) throw new Error(`the brief is too long for agy (over ${MOST_BYTES / 1000} KB): name long material as a file`);
+  return prompt;
+}

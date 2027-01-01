@@ -1,0 +1,392 @@
+import assert from 'node:assert/strict';
+import { execFileSync, spawn } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test, type TestContext } from 'node:test';
+import { readHandover, settle, writeHandover } from '../agent-pages/ea/handover.mts';
+import { dirId } from '../agent-pages/store.mts';
+import { CONVERSATION, type Does, fakeHelpers, type Program } from './fake-helpers.mts';
+import { until } from './page-harness.mts';
+import { addWorktree, makeRepo } from './scratch-repo.mts';
+
+const CLI = join(import.meta.dirname, '..', 'agent-pages', 'helpers', 'cli.mts');
+
+/** Two desks of the repository `shop`, one of `bakery`, and a home with fake helpers that nobody said yes to. */
+function setUp(t: TestContext, does: Partial<Record<Program, Does>> = {}) {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'ea-helper-')));
+  t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }));
+  const [pagesHome, home, bin, tmp] = ['pages', 'home', 'bin', 'tmp'].map((name) => join(root, name));
+  for (const folder of [pagesHome, home, tmp]) mkdirSync(folder);
+  const [shop, bakery] = ['shop', 'bakery'].map((name) => makeRepo(join(root, name)));
+  const desks: Record<string, object> = {};
+  const makeDesk = (name: string, tenant: string) => {
+    const dir = join(root, name);
+    mkdirSync(join(dir, 'briefs'), { recursive: true });
+    writeFileSync(join(dir, 'briefs', '1.json'), JSON.stringify({ title: 'Shop', asOf: '2026-01-02T03:04:05Z', summary: '', workstreams: [] }));
+    mkdirSync(join(dir, 'submissions'));
+    writeFileSync(join(dir, 'submissions', '4.json'), JSON.stringify({ brief: 1, submission: { submittedAt: '2026-01-02T03:04:05Z', notes: 'Yes', workstreams: [] } }));
+    desks[dirId(dir)] = { dir, tenant };
+    writeFileSync(join(pagesHome, 'desks.json'), JSON.stringify(desks));
+    return dir;
+  };
+  const [desk, otherDesk, bakeryDesk] = [makeDesk('desk', shop), makeDesk('desk-2', shop), makeDesk('desk-3', bakery)];
+  const settings = join(home, '.gemini', 'antigravity-cli', 'settings.json');
+  mkdirSync(join(settings, '..'), { recursive: true });
+  writeFileSync(settings, JSON.stringify({ permissions: { allow: ['command(ls)'], deny: ['read_file(~/diary)'] } }));
+  const fakes = fakeHelpers(bin, does);
+  const brief = join(root, 'brief.md');
+  writeFileSync(brief, 'How many pages does the shop have?');
+  const env = { ...process.env, HOME: home, TMPDIR: tmp, AGENT_PAGES_HOME: pagesHome, PATH: `${bin}:${process.env.PATH}`, HC_TERMINAL_ID: 't1', REX_BLOCK: 'b1', AI_NOTEBOOK_PATH: root, DOTFILES_HOME: '/code/dotfiles', EA_HANDOVER: '' };
+  const start = (args: string[], more: NodeJS.ProcessEnv = {}) => {
+    const child = spawn(process.execPath, [CLI, ...args], { env: { ...env, ...more }, cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
+    t.after(() => child.kill('SIGTERM'));
+    const text = { stdout: '', stderr: '' };
+    for (const name of ['stdout', 'stderr'] as const) child[name].on('data', (data) => { text[name] += data; });
+    const ended = new Promise<{ code: number | null; stdout: string; stderr: string; found: any }>((resolve) =>
+      child.once('close', (code) => resolve({ code, ...text, found: text.stdout.startsWith('{') ? JSON.parse(text.stdout) : undefined })));
+    return { child, ended, text };
+  };
+  const helper = (...args: string[]) => start(args).ended;
+  const run = (kind: string, ...args: string[]) => helper('run', desk, 'pages', kind, '--cwd', shop, '--brief', brief, ...args);
+  const allow = async (...vendors: string[]) => {
+    for (const vendor of vendors) assert.equal((await helper('allow', desk, vendor, '--submission', '4')).code, 0);
+  };
+  const runs = (dir = desk) => (existsSync(join(dir, 'helpers')) ? readdirSync(join(dir, 'helpers')) : []).map((f) => JSON.parse(readFileSync(join(dir, 'helpers', f), 'utf8')));
+  return { root, pagesHome, home, tmp, shop, bakery, desk, otherDesk, bakeryDesk, settings, fakes, brief, start, helper, run, allow, runs };
+}
+
+test('limits tells what is left of each plan, by its fullest window', async (t) => {
+  const { helper } = setUp(t, { claude: { left: 56 }, codex: { left: 100 }, agy: { left: 88, leftOfClaude: 40 } });
+  const { code, found } = await helper('limits');
+  assert.equal(code, 0);
+  assert.deepEqual(found, {
+    claude: { left: 56, week: 56, resets: 'Jan 3, 2027 at 2am (America/New_York)', running: 0 },
+    gpt: { left: 100, week: 100, resets: '2027-01-08T01:54:03.000Z', running: 0 },
+    gemini: { left: 88, week: 88, resets: '2027-01-03T23:35:46Z', running: 0 },
+    'claude-in-agy': { left: 40, week: 40, resets: '2027-01-03T23:35:46Z', running: 0 },
+  });
+});
+
+test('a limit that a tool does not tell is unknown, and hides no other one', async (t) => {
+  const { helper } = setUp(t, { claude: { left: null }, codex: { left: null }, agy: { left: 88 } });
+  const { code, found } = await helper('limits');
+  assert.equal(code, 0);
+  assert.deepEqual([found.claude.left, found.gpt.left, found.gemini.left], [null, null, 88]);
+  assert.match(found.claude.why, /claude/);
+  assert.match(found.gpt.why, /authentication required/);
+});
+
+type Pick = { family: string; model: string; reason: string; waits?: boolean; others: { family: string; why?: string }[] };
+const named = ({ family, model }: Pick) => `${family}:${model}`;
+
+test('without his yes only Claude gets work, and a yes holds for one vendor in one repository', async (t) => {
+  const { helper, desk, otherDesk, bakeryDesk } = setUp(t);
+  const pick = async (dir: string, ...args: string[]): Promise<Pick> => (await helper('pick', dir, ...args)).found;
+  const first = await pick(desk, 'research-code');
+  assert.equal(named(first), 'claude:opus:high');
+  assert.match(first.others.find(({ family }) => family === 'gemini')!.why!, /no yes .*google.*shop/);
+
+  for (const [args, why] of [
+    [['allow', desk, 'openai'], /--submission/],
+    [['allow', desk, 'openai', '--submission', '5'], /no submission 5/],
+    [['allow', desk, 'openai', '--submission', '../4'], /number/],
+    [['allow', desk, 'mistral', '--submission', '4'], /openai, google/],
+  ] as const) {
+    const { code, stderr } = await helper(...args);
+    assert.notEqual(code, 0, args.join(' '));
+    assert.match(stderr, why);
+  }
+  assert.equal(named(await pick(desk, 'research-code')), 'claude:opus:high', 'a refused yes stores nothing');
+
+  assert.equal((await helper('allow', desk, 'openai', '--submission', '4')).code, 0);
+  assert.equal(named(await pick(desk, 'research-code')), 'gpt:gpt-6.2-sol:high');
+  assert.equal(named(await pick(desk, 'research-web')), 'claude:opus:high', 'it is no yes for google');
+  assert.equal(named(await pick(otherDesk, 'research-code')), 'gpt:gpt-6.2-sol:high', 'another desk of the repository has it too');
+  assert.equal(named(await pick(bakeryDesk, 'research-code')), 'claude:opus:high');
+});
+
+test('the table picks by kind of work, and a reviewer comes from another family than the builder', async (t) => {
+  const { helper, desk, allow } = setUp(t);
+  await allow('openai', 'google');
+  const picks = async (...args: string[]) => named((await helper('pick', desk, ...args)).found);
+  assert.deepEqual(await Promise.all([
+    picks('build'), picks('build-described'), picks('looks'), picks('research-web'), picks('research-code'), picks('bulk'),
+    picks('review', '--built-by', 'gpt'), picks('review', '--built-by', 'claude'),
+  ]), [
+    'claude:opus:high', 'claude:sonnet:high', 'claude:opus:high', 'gemini:gemini-4-neon-high', 'gpt:gpt-6.2-sol:high', 'gpt:gpt-6-luna',
+    'gemini:gemini-4-neon-high', 'gpt:gpt-6.3-astra:high',
+  ]);
+  const { found } = await helper('pick', desk, 'build') as { found: Pick };
+  assert.match(found.others[0].why!, /Pi may not build until/);
+  for (const [args, why] of [[['review'], /--built-by/], [['review', '--built-by', 'gemini'], /gpt, claude/], [['dance'], /build, /]] as const) {
+    const { code, stderr } = await helper('pick', desk, ...args);
+    assert.equal(code, 64);
+    assert.match(stderr, why);
+  }
+});
+
+test('under 15 percent the next choice is taken, an unknown limit comes after the known ones, and a used-up plan gets nothing', async (t) => {
+  const { helper, desk, allow, fakes } = setUp(t);
+  await allow('openai', 'google');
+  for (const [claude, codex, agy, leftOfClaude, expected] of [
+    [80, 15, 80, 80, 'gpt:gpt-6.2-sol:high'],
+    [80, 14, 80, 80, 'gemini:gemini-4-neon-high'],
+    [80, null, 80, 80, 'gemini:gemini-4-neon-high'],
+    [14, null, 14, 14, 'gpt:gpt-6.2-sol:high'],
+    [10, 10, 10, 90, 'claude-in-agy:claude-opus-5-5-high'],
+  ] as const) {
+    fakes.set({ claude: { left: claude }, codex: { left: codex }, agy: { left: agy, leftOfClaude } });
+    const { found, stderr } = await helper('pick', desk, 'research-code');
+    assert.equal(found && named(found), expected, `${claude} ${codex} ${agy}: ${stderr}`);
+  }
+  fakes.set({ codex: { left: null }, claude: { left: 9 }, agy: { left: 9, leftOfClaude: 9 } });
+  assert.match((await helper('pick', desk, 'research-code')).found.reason, /not known/);
+  fakes.set({ codex: { left: 0 }, claude: { left: 9 }, agy: { left: 9, leftOfClaude: 9 } });
+  const { code, stderr } = await helper('pick', desk, 'research-code');
+  assert.equal(code, 1);
+  assert.match(stderr, /gpt: 0% .*\n.*gemini: 9% /);
+});
+
+test('GPT and Claude share the building by what is left for the week, GPT first when about even', async (t) => {
+  const { helper, desk, allow, fakes } = setUp(t);
+  await allow('openai');
+  for (const [claude, codex, place] of [[60, 55, 'second'], [61, 55, 'first'], [20, 90, 'second']] as const) {
+    fakes.set({ claude: { left: claude }, codex: { left: codex } });
+    assert.match((await helper('pick', desk, 'build')).found.reason, new RegExp(`^${place} choice`), `${claude} ${codex}`);
+  }
+});
+
+const valueIn = (args: string[], name: string) => args[args.indexOf(name) + 1];
+
+test('each harness runs side by side, only reads, and gives one form of record', async (t) => {
+  const { desk, shop, tmp, home, run, allow, fakes, runs } = setUp(t);
+  await allow('openai', 'google');
+  const ended = await Promise.all(['claude', 'gpt', 'gemini', 'claude-in-agy'].map((family) => run('research-code', '--as', family)));
+  const starts = new Map(fakes.starts().map((start) => [valueIn(start.args, '--model'), start]));
+  for (const [i, [family, model]] of Object.entries({ claude: 'opus:high', gpt: 'gpt-6.2-sol:high', gemini: 'gemini-4-neon-high', 'claude-in-agy': 'claude-opus-5-5-high' }).entries()) {
+    const { code, found, stderr } = ended[i];
+    assert.equal(code, 0, stderr);
+    const { resumeId, ...record } = found;
+    assert.deepEqual(record, { status: 'done', family, model, summary: 'The shop has three pages.', commits: [], tests: '', openQuestions: [] });
+    assert.match(resumeId, /^[\w-]{36}$/);
+  }
+  const [claude, pi, agy] = ['opus', 'openai-codex/gpt-6.2-sol:high', 'gemini-4-neon-high'].map((model) => starts.get(model)!);
+
+  const reading = 'Read,Grep,Glob';
+  for (const [name, value] of [['--tools', reading], ['--allowed-tools', reading], ['--permission-mode', 'dontAsk'], ['--permission-prompts', 'none'], ['--effort', 'high']]) assert.equal(valueIn(claude.args, name), value, name);
+  assert.ok(claude.args.includes('--strict-mcp-config'));
+  assert.equal(valueIn(pi.args, '--tools'), 'read,grep,find,ls');
+  for (const name of ['--no-mcp', '--no-extensions', '--no-approve']) assert.ok(pi.args.includes(name), name);
+  const { permissions } = JSON.parse(valueIn(agy.args, '--settings'));
+  assert.deepEqual(permissions.deny, [
+    'read_file(~/diary)', 'command(*)', 'write_file(*)',
+    `read_file(${home}/.ssh)`, `read_file(${home}/.aws)`, `read_file(${home}/.gnupg)`, `read_file(${home}/.pi/agent)`, 'read_file(/code/dotfiles/ssh/config)',
+  ]);
+  assert.deepEqual([permissions.allow, permissions.ask], [undefined, undefined]);
+  for (const name of ['--no-server', '--disable-slash-commands', '--print-timeout']) assert.ok(agy.args.includes(name), name);
+
+  assert.deepEqual([claude.cwd, pi.cwd], [shop, shop]);
+  assert.notEqual(agy.cwd, shop, 'the AGENTS.md of the repository stays out of its prompt');
+  for (const { env, input, name } of [claude, pi, agy]) {
+    for (const key of ['HC_TERMINAL_ID', 'REX_BLOCK', 'AI_NOTEBOOK_PATH']) assert.ok(!env.includes(key), `${name} ${key}`);
+    assert.match(input, /How many pages does the shop have\?$/);
+    assert.ok(input.includes(shop), name);
+  }
+  assert.deepEqual(readdirSync(tmp), [], 'no prompt or answer stays behind');
+  assert.deepEqual(runs().map(({ task, kind, record }) => [task, kind, record.status]), Array(4).fill(['pages', 'research-code', 'done']));
+  assert.ok(!JSON.stringify(runs()).includes('How many pages'), desk);
+});
+
+test('without his yes nothing is started, also not by name, and no family does what it may not', async (t) => {
+  const { run, helper, allow, fakes, shop, bakery, brief, desk, runs } = setUp(t);
+  const refuses = async (ended: ReturnType<typeof helper>, why: RegExp) => {
+    const { code, stdout, stderr } = await ended;
+    assert.deepEqual([code === 0, stdout], [false, ''], String(why));
+    assert.match(stderr, why);
+  };
+  for (const family of ['gpt', 'gemini', 'claude-in-agy']) await refuses(run('research-code', '--as', family), /no yes of the user/);
+  await allow('openai', 'google');
+  await refuses(run('build', '--as', 'gpt'), /Pi may not build/);
+  await refuses(run('looks', '--as', 'gpt'), /Pi may not build/);
+  await refuses(run('build', '--as', 'gemini'), /agy only reads/);
+  await refuses(run('research-web', '--as', 'gpt'), /no tool for the web/);
+  await refuses(run('research-code', '--as', 'gemini:gpt-6-luna'), /no model of gemini/);
+  await refuses(run('research-code', '--as', 'codex'), /--as/);
+  await refuses(run('review'), /--built-by/);
+  await refuses(helper('run', desk, 'pages', 'research-code', '--cwd', bakery, '--brief', brief), /not in the repository of this desk/);
+  await refuses(helper('run', desk, '../x', 'research-code', '--cwd', shop, '--brief', brief), /task/);
+  await refuses(helper('run', desk, 'pages', 'research-code', '--cwd', shop, '--brief', `${brief}.gone`), /ENOENT|read/);
+  assert.deepEqual([fakes.starts(), runs()], [[], []]);
+});
+
+test('a run works in a worktree of the repository, with the model that was named and nothing of a used-up plan', async (t) => {
+  const { root, shop, desk, brief, helper, run, allow, fakes } = setUp(t, { codex: { left: 3 } });
+  await allow('openai');
+  const worktree = addWorktree(shop, join(root, 'side'));
+  const { code } = await helper('run', desk, 'pages', 'research-code', '--cwd', worktree, '--brief', brief, '--as', 'gpt:gpt-6-luna');
+  assert.equal(code, 0, 'his word wins over the 15 percent');
+  assert.deepEqual([fakes.starts()[0].cwd, valueIn(fakes.starts()[0].args, '--model')], [worktree, 'openai-codex/gpt-6-luna']);
+  fakes.set({ codex: { left: 0 } });
+  const refused = await run('research-code', '--as', 'gpt');
+  assert.equal(refused.code, 1);
+  assert.match(refused.stderr, /0% of its plan is left/);
+  assert.equal(fakes.starts().length, 1);
+});
+
+test('a build by Claude keeps his rules and names the commits that are there', async (t) => {
+  const { run, fakes } = setUp(t, { claude: { commits: 'feat: add a page', answer: { summary: 'Added it.', tests: '3 pass' } } });
+  const { code, found } = await run('build');
+  assert.equal(code, 0);
+  assert.match(found.commits.join(), /^[0-9a-f]{7,} feat: add a page$/);
+  assert.equal(found.tests, '3 pass');
+  const { args, input } = fakes.starts()[0];
+  assert.deepEqual([valueIn(args, '--permission-mode'), valueIn(args, '--permission-prompts')], ['auto', 'none']);
+  for (const name of ['--tools', '--allowed-tools', '--settings', '--setting-sources', '--dangerously-skip-permissions']) assert.ok(!args.includes(name), name);
+  assert.match(input, /do not push/i);
+});
+
+test('a refused step, a failure, a used-up plan and an answer in another form are never done', async (t) => {
+  const { run, allow, fakes, settings } = setUp(t);
+  await allow('openai', 'google');
+  for (const [family, does, status, says] of [
+    ['gemini', { refused: true }, 'blocked', /command/],
+    ['gemini', { error: 'print timeout' }, 'failed', /print timeout/],
+    ['gemini', { error: 'quota exhausted for this model' }, 'limit', /quota/],
+    ['gemini', { says: 'Three pages.' }, 'failed', /Three pages\./],
+    ['claude', { error: 'Something broke' }, 'failed', /Something broke/],
+    ['claude', { error: "You've hit your weekly limit · resets Jan 3" }, 'limit', /weekly limit/],
+    ['claude', { dies: true }, 'failed', /./],
+    ['gpt', { error: 'You have hit your ChatGPT usage limit (business plan). Try again in ~90 min.' }, 'limit', /usage limit/],
+    ['gpt', { says: 'Three pages.' }, 'failed', /Three pages\./],
+    ['gpt', { says: '```json\n{"status":"done"}\n```' }, 'failed', /"done"/],
+    ['gpt', { answer: { status: 'blocked', openQuestions: ['Which shop?'] } }, 'blocked', /three pages/],
+  ] as const) {
+    fakes.set({ [{ gemini: 'agy', claude: 'claude', gpt: 'pi' }[family]]: does });
+    const { code, found, stderr } = await run('research-code', '--as', family);
+    assert.deepEqual([found?.status, code], [status, 3], `${family} ${JSON.stringify(does)} ${stderr}`);
+    assert.match(found.summary, says);
+  }
+  fakes.set({ claude: { refused: true } });
+  const { found } = await run('build', '--as', 'claude');
+  assert.match(found.openQuestions.join(), /refused.*shop deploy/i);
+
+  fakes.set({ agy: {} });
+  const before = fakes.starts().length;
+  for (const broken of ['{', '{"permissions":{}}']) {
+    writeFileSync(settings, broken);
+    const { code, stderr } = await run('research-code', '--as', 'gemini');
+    assert.equal(code, 1);
+    assert.match(stderr, /deny/);
+  }
+  assert.equal(fakes.starts().length, before, 'agy never starts without his deny list');
+});
+
+test('the fourth helper on a plan goes to the next choice, or waits for a place when its family is named', async (t) => {
+  const { run, start, helper, allow, fakes, otherDesk, shop, brief, desk, runs } = setUp(t, { pi: { hangs: true } });
+  await allow('openai', 'google');
+  const begin = (dir: string, ...args: string[]) => start(['run', dir, 'pages', 'research-code', '--cwd', shop, '--brief', brief, ...args]);
+  const three = [begin(desk), begin(desk), begin(otherDesk)];
+  await until(() => fakes.starts().length, 3);
+  const four = await run('research-code');
+  assert.equal(four.found.family, 'gemini');
+  assert.equal((await helper('limits')).found.gpt.running, 3);
+  const waiting = begin(desk, '--as', 'gpt');
+  await until(() => /waits for a place/.test(waiting.text.stderr), true);
+  assert.equal(runs().filter(({ record }) => !record).length, 2, 'it holds no place while it waits');
+
+  // Nobody can clean up after this one.
+  const { command, helper: model } = runs(otherDesk)[0];
+  for (const { pid } of [command, model]) process.kill(pid, 'SIGKILL');
+  await until(() => fakes.starts().filter(({ name }) => name === 'pi').length, 4);
+  for (const { child } of [...three, waiting]) child.kill('SIGTERM');
+  for (const { ended } of [three[0], three[1], waiting]) {
+    const { code, found } = await ended;
+    assert.deepEqual([code, found.status], [3, 'failed']);
+    assert.match(found.summary, /stopped/);
+  }
+  assert.equal((await helper('limits')).found.gpt.running, 0);
+});
+
+test('a helper whose command was killed still holds its place, and one that never ends is ended', async (t) => {
+  const { start, helper, fakes, shop, brief, desk, runs } = setUp(t, { claude: { hangs: true } });
+  const args = ['run', desk, 'pages', 'research-code', '--cwd', shop, '--brief', brief];
+  const { child, ended } = start(args);
+  await until(() => fakes.starts().length, 1);
+  await until(() => Boolean(runs()[0].helper), true);
+  child.kill('SIGKILL');
+  await ended;
+  const { pid } = fakes.starts()[0];
+  t.after(() => { try { process.kill(pid, 'SIGKILL'); } catch {} });
+  assert.equal((await helper('limits')).found.claude.running, 1);
+  process.kill(pid, 'SIGKILL');
+  const running = async () => (await helper('limits')).found.claude.running;
+  await until(running, 0);
+
+  const late = await start(args, { EA_HELPER_SECONDS: '0.5' }).ended;
+  assert.deepEqual([late.code, late.found.status], [3, 'failed']);
+  assert.match(late.found.summary, /did not end in time/);
+  assert.throws(() => process.kill(fakes.starts()[1].pid, 0), 'nothing of it runs on');
+});
+
+test('a run can be resumed by the same family for the same kind of work, and a reviewer is never the builder', async (t) => {
+  const { run, helper, allow, fakes, desk, shop, brief } = setUp(t);
+  await allow('openai', 'google');
+  const resume = (id: string, kind: string) => helper('run', desk, 'pages', kind, '--brief', brief, '--resume', id, ...(kind === 'review' ? ['--built-by', 'claude'] : []));
+  const again = async (family: string, ...expected: string[]) => {
+    const first = (await run('research-code', '--as', family)).found;
+    const second = await resume(first.resumeId, 'research-code');
+    assert.equal(second.code, 0, second.stderr);
+    assert.deepEqual([second.found.family, second.found.model, second.found.resumeId], [family, first.model, first.resumeId]);
+    const { args } = fakes.starts().at(-1)!;
+    assert.equal(valueIn(args, expected[0]), first.resumeId);
+    return first.resumeId;
+  };
+  await again('claude', '--resume');
+  await again('gpt', '--session-id');
+  assert.equal(fakes.starts().at(-1)!.cwd, shop);
+  assert.equal(await again('gemini', '--conversation'), CONVERSATION);
+
+  const built = (await run('build')).found;
+  const count = fakes.starts().length;
+  const asReviewer = await resume(built.resumeId, 'review');
+  assert.equal(asReviewer.code, 1);
+  assert.match(asReviewer.stderr, /was a build/);
+  assert.match((await resume('0000', 'build')).stderr, /no run/);
+  assert.equal(fakes.starts().length, count);
+});
+
+test('ea-page next names who works on what, and a run that stopped without a record until the work starts again', async (t) => {
+  const { root, start, run, fakes, shop, brief, desk, runs, pagesHome, home } = setUp(t, { claude: { hangs: true } });
+  const next = () => execFileSync(process.execPath, [join(CLI, '..', '..', 'ea', 'cli.mts'), 'next', desk], { encoding: 'utf8', cwd: root, env: { ...process.env, HOME: home, AGENT_PAGES_HOME: pagesHome } });
+  const { child, ended } = start(['run', desk, 'pages', 'research-code', '--cwd', shop, '--brief', brief]);
+  await until(() => Boolean(runs()[0]?.helper) && fakes.starts().length === 1, true);
+  assert.match(next(), /^note claude \(opus:high\) works on pages \(research-code\) since /m);
+
+  for (const { pid } of [runs()[0].command, runs()[0].helper]) process.kill(pid, 'SIGKILL');
+  await ended;
+  assert.doesNotMatch(next(), /works on pages/);
+  assert.match(next(), new RegExp(`^note claude stopped on pages \\(research-code\\) without a record.*${shop}.*${runs()[0].resumeId}`, 'm'));
+  assert.equal(child.killed, false);
+
+  fakes.set({ claude: {} });
+  await run('research-code');
+  assert.doesNotMatch(next(), /on pages/);
+});
+
+test('an EA that is asked to hand its desk over, or has handed it over, starts no helper', async (t) => {
+  const { start, desk, shop, brief, fakes } = setUp(t);
+  const old = spawn('/bin/sleep', ['60'], { stdio: 'ignore' });
+  t.after(() => old.kill('SIGKILL'));
+  const from = { pid: old.pid!, at: new Date().toISOString(), terminal: 't1' };
+  writeHandover(desk, { h: 1, from, own: true, tokens: 250_000, askedAt: from.at });
+  const attempt = () => start(['run', desk, 'pages', 'research-code', '--cwd', shop, '--brief', brief], {
+    AI_AGENT: 'claude-code_2-1-0_agent', CLAUDE_PID: String(old.pid), ANTIGRAVITY_CONVERSATION_ID: '', CODEX_THREAD_ID: '',
+  }).ended;
+  const asked = await attempt();
+  assert.equal(asked.code, 1);
+  assert.match(asked.stderr, /hand this desk over/);
+  settle(desk, readHandover(desk)!, { outcome: 'taken', to: { ...from, pid: process.pid, terminal: 't2' } });
+  assert.match((await attempt()).stderr, /you are out of it/);
+  assert.deepEqual(fakes.starts(), []);
+});

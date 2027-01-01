@@ -137,7 +137,7 @@ function tryReapStaleLock(folder: string, lockPath: string, staleIno: number, st
   }
 }
 
-async function withWaiterLock<T>(folder: string, fn: () => Promise<T>): Promise<T> {
+export async function withWaiterLock<T>(folder: string, fn: () => Promise<T>): Promise<T> {
   mkdirSync(folder, { recursive: true });
   const lockPath = join(folder, 'waiter.lock');
   const deadline = Date.now() + LOCK_TIMEOUT_MS;

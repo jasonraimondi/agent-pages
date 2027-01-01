@@ -6,6 +6,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { type AgentPane, which } from '../hosts.mts';
+import { isRunning, runsOf } from '../helpers/runs.mts';
 import { HttpError, isRecord } from '../http.mts';
 import { dirId, home, readJson, writeJson } from '../store.mts';
 import { tenantName, tenantOf } from '../tenant.mts';
@@ -579,6 +580,12 @@ export class Launcher {
     return terminal;
   }
 
+  /** Throws with the helpers that work for a desk. Herdr does not show one whose command was killed. */
+  #requireNoHelper(dir: string): void {
+    const running = runsOf(dir).filter(isRunning);
+    if (running.length) throw refuse(`helpers still work for this desk: ${running.map(({ family, task }) => `${family} on ${task}`).join(', ')}`);
+  }
+
   /** Ends a terminal, and throws when it does not end. */
   async #kill(address: string): Promise<void> {
     await this.#hc('kill', address, '--json');
@@ -601,6 +608,7 @@ export class Launcher {
       const { dir } = desk!;
       const address = told.terminal;
       if (!isOwn(await this.#terminal(address), id)) throw refuse('Herdr does not show this terminal as one that the page started');
+      this.#requireNoHelper(dir);
       await this.#requireQuiet(address);
       if (!(lastChange(dir) <= Date.parse(told.at)) || !this.#options.isIdle(dir)) throw refuse('something changed on the desk');
       await this.#kill(address);
@@ -628,6 +636,7 @@ export class Launcher {
       const notebook = process.env.AI_NOTEBOOK_PATH && realOrNull(process.env.AI_NOTEBOOK_PATH);
       if (![notebook, realpathSync(dir)].some((folder) => folder && isWithin(path, folder))) throw refuse('the note is not in the notebook or the desk');
       if (!(file.mtimeMs > Date.parse(askedAt!))) throw refuse('the note is older than the request, so write what holds now');
+      this.#requireNoHelper(dir);
       const deadline = Date.now() + this.#options.settleMs;
       for (;;) {
         try {

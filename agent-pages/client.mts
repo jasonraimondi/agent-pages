@@ -308,21 +308,22 @@ function exit(code: number): void {
   process.stdout.write('', () => process.exit(code));
 }
 
-/** Runs one command of a page and exits with its code. `stop` and `serve` are the same for each page. */
+/** Runs one command of a page and exits with its code. `stop` and `serve` are the same for each page, and a command without a server lacks them. */
 export async function runCli(
   name: string,
   usage: string,
   commands: Record<string, (args: string[]) => number | Promise<number>>,
+  { hasServer = true } = {},
 ): Promise<void> {
   const [command, ...args] = process.argv.slice(2);
   try {
     if (command === '-h' || command === '--help') {
       console.log(usage);
-    } else if (command === 'serve') {
+    } else if (hasServer && command === 'serve') {
       positional(args, 0);
       await import('./serve.mts');
       return;
-    } else if (command === 'stop') {
+    } else if (hasServer && command === 'stop') {
       positional(args, 0);
       const info = await running();
       if (info) await stopServer(info);

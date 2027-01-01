@@ -17,6 +17,7 @@ import {
   UsageError,
 } from '../client.mts';
 import { detectPane } from '../hosts.mts';
+import { helperLines } from '../helpers/runs.mts';
 import { HttpError } from '../http.mts';
 import { ME, NOBODY } from '../new-ticket.mjs';
 import { pageUrls, readServerInfo } from '../store.mts';
@@ -215,7 +216,7 @@ function next(args: string[]): number {
   if (placeOf(dir, me) === 'asked') Object.assign(facts, { parallel: false, starred: [] });
   if (facts.parallel && !handover.alone) noteSaid(dir);
   if (!handover.alone) noteStarsSaid(dir, facts.starred);
-  console.log(nextLines({ ...facts, ...ticketFacts(dir) }, liveWaiters(dir), handover).join('\n'));
+  console.log(nextLines({ ...facts, ...ticketFacts(dir), helpers: helperLines(dir) }, liveWaiters(dir), handover).join('\n'));
   return 0;
 }
 
