@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { promisify } from 'node:util';
+import { entries as pageInputs } from '../agent-pages/installed.ts';
 import { Tabs } from '../agent-pages/server.ts';
 import { assertOutcome, guard, guardScratch, installIn, questions, startPages, terminal, until, workstream } from './page-harness.ts';
 import { addWorktree, makeRepo } from './scratch-repo.ts';
@@ -64,42 +65,22 @@ test('the list of tenants opens the brief of a tenant that has one, else its gri
   assert.equal((await fetch(`${shopPage}ea/`)).url, brief);
 });
 
-test('every page imports from the shared script only what it exports', async (t) => {
-  const scratch = mkdtempSync(join(tmpdir(), 'agent-pages-test-'));
-  const guarded = guardScratch(scratch);
-  symlinkSync('/usr/bin/true', join(scratch, 'open'));
-  symlinkSync('/usr/bin/false', join(scratch, 'hc'));
-  const run = (page: string, ...args: string[]) => execFileSync(process.execPath, [
-    join(import.meta.dirname, '..', 'agent-pages', page, 'cli.ts'), ...args,
-  ], {
-    encoding: 'utf8',
-    env: { ...process.env, AGENT_PAGES_HOME: join(scratch, 'home'), AGENT_PAGES_HOST: '127.0.0.1', AGENT_PAGES_URL: '', AGENT_PAGES_PORT: '0', PATH: `${scratch}:${process.env.PATH}` },
-  });
-  t.after(async () => {
-    try {
-      run('ea', 'stop');
-    } finally {
-      await guarded.stop();
-    }
-  });
-  const file = join(scratch, 'input.json');
-  writeFileSync(file, JSON.stringify({ title: 'Brief', asOf: '2026-01-01T00:00:00Z', summary: 'Update', workstreams: [
-    { id: 'api', name: 'API', headline: 'Decide', status: 'on-track' },
-  ] }));
-  const brief = run('ea', 'brief', join(scratch, 'desk'), file).split('\n')[0];
-  const root = new URL('../..', brief).href;
-  for (const page of [root, brief]) {
-    const html = await (await fetch(page)).text();
-    const [, names, specifier] = html.match(/import \{([^}]+)\} from '([^']*pages\.js)'/)!;
-    const script = await fetch(new URL(specifier, page));
-    assert.equal(script.status, 200, `${specifier} from ${page}`);
-    assert.match(script.headers.get('content-type')!, /javascript/);
-    const body = await script.text();
-    for (const name of names.split(',').map((n) => n.trim())) {
-      assert.match(body, new RegExp(`export (async )?function ${name}\\b`), `${name}, imported by ${page}`);
-    }
+test('each page links the shared style before its own', () => {
+  for (const name of pageInputs) {
+    const html = readFileSync(join(import.meta.dirname, '../agent-pages/web', name), 'utf8');
+    assert.match(html, /base\.css"[\s\S]*page\.css"/, name);
   }
 });
+
+function assets(html: string, page: string) {
+  const urls = [...html.matchAll(/<(?:script|link) [^>]*(?:src|href)="([^"]+)"/g)].map(([, path]) => {
+    assert.match(path, /^(?:\.\.?\/)+assets\/[\w-]+-[\w-]{8}\.(js|css)$/);
+    return new URL(path, page).href;
+  });
+  assert.ok(urls.some((url) => url.endsWith('.js')));
+  assert.ok(urls.some((url) => url.endsWith('.css')));
+  return urls;
+}
 
 test('a page loads the shared scripts and the library below every tenant, and no other file', async (t) => {
   const scratch = mkdtempSync(join(tmpdir(), 'agent-pages-test-'));
@@ -128,14 +109,9 @@ test('a page loads the shared scripts and the library below every tenant, and no
   assert.match(tenantRoot, /\/t\/[^/]+\/$/);
   const noTenant = tenantRoot.replace(/t\/[^/]+\/$/, 't/no-tenant/');
   for (const base of [noTenant, tenantRoot]) {
-    for (const name of ['pages.js', 'ui.js', 'message.mjs', 'answer.mjs', 'blank.mjs', 'settings.mjs', 'ea/ticket-state.mjs', 'vendor/preact.mjs', 'vendor/hooks.mjs', 'vendor/htm.mjs']) {
-      const res = await fetch(base + name);
-      assert.equal(res.status, 200, base + name);
-      assert.match(res.headers.get('content-type')!, /javascript/);
-      assert.match(await res.text(), /export\b/, `${name} is a module`);
-    }
-    const css = await fetch(base + 'base.css');
-    assert.equal(css.status, 200, base + 'base.css');
+    const files = assets(await (await fetch(base)).text(), base);
+    const css = await fetch(files.find((file) => file.endsWith('.css'))!);
+    assert.equal(css.status, 200);
     assert.match(css.headers.get('content-type')!, /text\/css/);
     assert.equal(css.headers.get('x-content-type-options'), 'nosniff');
     assert.equal(css.headers.get('cross-origin-resource-policy'), 'same-origin');
@@ -148,9 +124,21 @@ test('a page loads the shared scripts and the library below every tenant, and no
     assert.match(settings.headers.get('content-type')!, /html/);
     const html = await settings.text();
     assert.equal(/^<html[^>]* data-no-repository/m.test(html), base === noTenant, 'the settings say from the start that no repository is listed');
-    const imported = html.match(/from '([^']*settings\.mjs)'/)![1];
-    assert.equal(new URL(imported, settings.url).href, base + 'settings.mjs', 'the settings page keeps the tenant');
-    for (const name of ['server.ts', 'store.ts', 'vendor/LICENSE-preact', 'vendor/README.md', 'vendor/preact.mjs.map']) {
+    for (const url of [base, base + brief.slice(tenantRoot.length), base + 'later/', base + 'slack/', settings.url]) {
+      const styles = [];
+      for (const file of assets(await (await fetch(url)).text(), url)) {
+        assert.ok(file.startsWith(base + 'assets/'), file);
+        const res = await fetch(file);
+        assert.equal(res.status, 200, file);
+        assert.match(res.headers.get('content-type')!, file.endsWith('.js') ? /javascript/ : /text\/css/);
+        if (file.endsWith('.css')) styles.push(await res.text());
+        else await res.body?.cancel();
+      }
+      assert.equal(styles.length, 2, url);
+      assert.match(styles[0], /^@layer tokens,/);
+      assert.match(styles[1], /^@layer page /);
+    }
+    for (const name of ['pages.js', 'base.css', 'assets/index.js', 'assets/missing-12345678.css', 'server.ts', 'store.ts', 'vendor/LICENSE-preact', 'vendor/README.md', 'vendor/preact.mjs.map']) {
       assert.equal((await fetch(base + name)).status, 404, base + name);
     }
     for (const page of [base, base + brief.slice(tenantRoot.length)]) {
@@ -159,12 +147,7 @@ test('a page loads the shared scripts and the library below every tenant, and no
         const [, content] = html.split(new RegExp(`id="${id}"[^>]*>([^<]*<[^>]*)`));
         assert.match(content, /^<\/(nav|header)$/, `${page} has one empty #${id} for pages.js to fill`);
       }
-      const map: Record<string, string> = JSON.parse(html.match(/<script type="importmap">([\s\S]*?)<\/script>/)![1]).imports;
-      assert.deepEqual(Object.keys(map).sort(), ['htm', 'preact', 'preact/hooks']);
-      const ui = html.match(/from '([^']*ui\.js)'/)![1];
-      for (const target of [...Object.values(map), ui]) {
-        assert.equal((await fetch(new URL(target, page))).status, 200, `${target} from ${page}`);
-      }
+      assert.doesNotMatch(html, /importmap/);
     }
   }
 });
@@ -571,6 +554,7 @@ test('version() detects edits to server-imported .mjs files and replaces the run
   const copy = join(scratch, 'mjs-edited');
   cpSync(currentPages, copy, { recursive: true });
   appendFileSync(join(copy, 'answer.mjs'), '\n// edited\n');
+  execFileSync(process.execPath, [join(copy, 'build.ts')]);
 
   const grills = pageOf(await pushRound('first', { pages: copy }));
   const root = new URL('../..', grills).href;

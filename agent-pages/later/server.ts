@@ -1,5 +1,5 @@
 // The page that lists what the user put off on the briefs of every repository, the same from each repository.
-import { join } from 'node:path';
+import { builtPage } from '../store.ts';
 import { putOffItems } from '../ea/server.ts';
 import { sendAsset, sendJson, sendText } from '../http.ts';
 import type { Page } from '../server.ts';
@@ -16,7 +16,7 @@ export const laterPage: Page = {
     if (tenant === null) return sendText(res, 404, 'not found');
     switch (`${req.method} ${path}`) {
       case 'GET ':
-        return sendAsset(res, 'html', join(import.meta.dirname, 'page.html'));
+        return sendAsset(res, 'html', builtPage('later/index.html'));
       case 'GET api/view':
         return sendJson(res, { groups: putOffItems(site.root) });
       default:

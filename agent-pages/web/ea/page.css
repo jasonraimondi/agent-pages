@@ -1,0 +1,397 @@
+@layer page {
+  :root {
+    /* What scrolls into view stops below the drawer's button and above the Submit bar, not behind them. */
+    scroll-padding-block-start: calc(var(--bar) + 1px + var(--attention-h) + var(--banners-h));
+    scroll-padding-block-end: calc(var(--bar) + 3rem + env(safe-area-inset-bottom));
+  }
+  :root:has(.unread button) { scroll-padding-block-end: calc(2 * var(--bar) + 6rem + env(safe-area-inset-bottom)); }
+  h1, h2, h3, h4, p, ul { margin: 0; }
+  ul { padding: 0; list-style: none; }
+  h2, h4 { font-size: var(--fs); font-weight: 600; }
+  h3 { font-size: var(--fs-lead); font-weight: 600; }
+
+  #drawer li { border-block-end: 1px solid var(--line-soft); }
+  #drawer a { display: block; padding: 0.5rem 0.75rem; color: inherit; text-decoration: none; }
+  #drawer a[aria-current="page"] { position: relative; background: var(--selected); }
+  #drawer a[aria-current="page"]::before { content: ''; position: absolute; inset-block: 0; inset-inline-start: 0; border-inline-start: 3px solid var(--text); }
+  #drawer a[aria-current="page"] .status { color: inherit; }
+  #drawer :is(a, .tickets-row):focus-visible { outline-offset: -2px; }
+  #drawer .card { position: relative; }
+  #drawer .card:has(.star) a { padding-inline-end: calc(var(--tap, 1.75rem) + 0.5rem); }
+  #drawer .star { position: absolute; inset-block-start: 0.25rem; inset-inline-end: 0.25rem; width: var(--tap, 1.75rem); min-width: 0; height: var(--tap, 1.75rem); padding: 0; font-size: var(--fs-lead); line-height: 1; color: var(--muted); background-color: transparent; border-color: transparent; }
+  #drawer .star[aria-pressed="true"] { color: var(--text); }
+  #drawer .star::before { content: none; }
+  #drawer .star:focus-visible { outline-offset: -2px; }
+  #drawer .card [role="status"] { display: block; padding-inline: 0.75rem; font-size: var(--small); }
+  #drawer .card [role="status"]:not(:empty) { padding-block-end: 0.5rem; }
+  #drawer .tickets-row { display: block; width: 100%; padding: 0.5rem 0.75rem; font-size: var(--fs); font-weight: 400; text-align: start; background: none; border: 0; border-radius: 0; }
+  .ready { flex: none; font-size: var(--small); font-weight: 600; white-space: nowrap; }
+  #drawer .ready { margin-inline-start: auto; }
+  #drawer .waiting { float: inline-end; margin-inline-start: 0.4rem; }
+  .status { --status: var(--muted); --mark: '○'; display: flex; align-items: center; gap: 0.35rem; font-size: var(--small); }
+  .status::before { content: var(--mark) / ''; flex: none; width: 1em; font-weight: 700; line-height: 1; text-align: center; color: var(--status); }
+  .status[data-status="waiting-on-you"] { --status: var(--accent); --mark: '●'; }
+  .status[data-status="in-progress"] { --status: var(--text); --mark: '◐'; }
+  .status[data-status="blocked"] { --status: var(--error); --mark: '✕'; }
+  .status[data-status="on-track"] { --status: var(--ok); --mark: '→'; }
+  .status[data-status="done"] { --status: var(--ok); --mark: '✓'; }
+  .status[data-status="dropped"] { --mark: '–'; }
+  .status[data-status="request"] { --status: var(--text); }
+  .status[data-status="unread"] { --status: var(--warn); --mark: '▲'; }
+
+  main > * { flex: none; }
+  .empty { padding: var(--gutter); color: var(--muted); }
+  .top { padding: 1.25rem var(--gutter); }
+  .top > * { max-width: 58rem; }
+  .top h1 { font-size: var(--fs-title); font-weight: 600; line-height: 1.3; }
+  .top .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.75rem; margin-block-start: 0.2rem; }
+  .top time { font-size: var(--small); color: var(--muted); }
+  .top .pane { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem; font-size: var(--small); color: var(--muted); }
+  .top .pane button { color: var(--text); }
+  .top .summary { margin-block: 0.6rem 0.75rem; font-size: var(--fs-lead); }
+  .tally { margin-block-start: 0.5rem; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.6rem; }
+  .tally .waiting { font-size: var(--fs-note); padding: 0.1rem 0.7rem; }
+  .tally button.waiting { border-color: transparent; }
+  .tally .nothing { font-weight: 600; }
+  .tally button.waiting:focus-visible { outline-width: 2px; outline-offset: 2px; }
+  .tally .parts { color: var(--muted); }
+
+  .workstream > header { display: flex; flex-wrap: wrap; align-items: center; gap: 0 0.75rem; min-height: var(--bar); padding: 0.25rem var(--gutter); background: var(--panel); border-block: 1px solid var(--line); }
+  .workstream > header h2:focus { outline: 0; }
+  .workstream > header .waiting { margin-inline-start: auto; }
+  .workstream > header .status { overflow-wrap: normal; }
+  .workstream > :not(header) { max-width: 58rem; margin: 1rem var(--gutter) 0; }
+  .headline { font-size: var(--fs-lead); }
+  .workstream > .links { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; margin-block-start: 0.5rem; }
+  .links li { display: flex; }
+  .handoff { padding: 0.75rem 1rem; border: 1px solid var(--ok); border-radius: 6px; background: color-mix(in srgb, var(--ok) 10%, var(--editor)); }
+  .handoff p { margin-block-start: 0.3rem; }
+  .next { padding: 0.6rem 1rem; border: 1px solid var(--line); border-radius: 6px; }
+  .next dl { display: grid; margin: 0; }
+  .next dt { color: var(--muted); font-size: var(--small); line-height: calc(var(--fs) * 1.5); }
+  .next dd { margin: 0 0 0.25rem; }
+  .tasks ul, .tasks ol { display: grid; gap: 0.4rem; margin: 0; padding: 0; list-style: none; }
+  .tasks > ol { margin-block-start: 0.35rem; }
+  .tasks li { display: grid; grid-template-columns: 5.5em minmax(0, 1fr); gap: 0 0.75rem; }
+  .tasks li .status { align-self: start; line-height: calc(var(--fs) * 1.5); }
+  .tasks .after { font-size: var(--small); color: var(--muted); }
+  .tasks details { margin-block-start: 0.5rem; font-size: var(--fs-note); color: var(--muted); }
+  .related { padding-block-start: 0.5rem; }
+  .related ul { display: grid; gap: 0.35rem; margin: 0; padding: 0; list-style: none; }
+  .related li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.75rem; }
+  .related .by { font-size: var(--small); color: var(--muted); }
+  .group { padding-block-start: 0.5rem; }
+  .group > h3 { display: flex; align-items: baseline; gap: 0.6rem; }
+  .group > h3 span { font-size: var(--small); font-weight: 400; color: var(--muted); }
+
+  .item { --pad: 0.75rem; margin-block: 0.6rem; padding: 0 var(--pad) 0.75rem; border: 1px solid var(--line); border-inline-start: 3px solid var(--accent); border-radius: 6px; scroll-margin-block-start: 1rem; container: card / inline-size; }
+  .item[data-state="ready"] { border-inline-start-color: var(--ok); }
+  .item[data-state="sent"] { border-inline-start-color: var(--line); }
+  .item:is([data-state="conflict"], [data-state="refused"]) { border-inline-start-color: var(--error); }
+  .item[data-state="retrying"] { border-inline-start-color: var(--warn); }
+  .item > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.6rem; margin: 0 calc(-1 * var(--pad)) 0.6rem; padding: 0.35rem var(--pad); background: var(--panel); border-block-end: 1px solid var(--line-soft); border-radius: 0 5px 0 0; cursor: pointer; }
+  main summary::-webkit-details-marker { display: none; }
+  main summary::before { content: '▸'; flex: none; width: 0.7em; color: var(--muted); }
+  main [open] > summary::before { content: '▾'; }
+  .item:not([open]) { padding-block-end: 0; }
+  .item:not([open]) > summary { margin-block-end: 0; border-block-end: 0; border-radius: 0 5px 5px 0; }
+  .item h4 { flex: 1 1 50%; min-width: 0; }
+  .item[data-state="sent"] h4 { font-weight: 500; color: var(--muted); }
+  .state { flex: none; margin-inline-start: auto; font-size: var(--small); font-weight: 600; text-align: end; color: var(--accent); }
+  [data-state="ready"] .state { color: var(--ok); }
+  :is([data-state="conflict"], [data-state="refused"]) .state { color: var(--error); }
+  [data-state="retrying"] .state { color: var(--warn); }
+  [data-state="sent"] .state { flex: 1 1 100%; margin-inline-start: 0; text-align: start; max-width: 100%; font-weight: 500; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .state .fresh { display: inline-block; padding-inline: 0.5em; border-radius: 3px; color: var(--editor); background: var(--accent); }
+  .item p { margin-block-end: 0.5rem; white-space: pre-wrap; }
+  .tag { --tag: var(--muted); flex: none; display: inline-block; padding: 0 0.35rem; font-size: var(--fs-pill); font-weight: 500; line-height: 1.4; border: 1px solid var(--tag); border-radius: 3px; background: color-mix(in srgb, var(--tag) 14%, var(--editor)); }
+  .tag.high { --tag: var(--error); font-weight: 600; color: var(--editor); background: var(--tag); }
+  .tag.medium, .tag.unasked { --tag: var(--warn); }
+  .tag.escalated { --tag: var(--text); font-weight: 600; background: none; border-radius: 999px; }
+  h4 .tag { margin-inline-start: 0.5rem; }
+  .proposal { padding-inline-start: 0.75rem; border-inline-start: 2px solid var(--line); }
+  .label { display: block; font-size: var(--small); color: var(--muted); }
+
+  .command { display: flex; flex-wrap: wrap; align-items: center; justify-content: end; gap: 0 0.5rem; margin-block-end: 0.5rem; padding: 0 0.5rem 0.4rem 0; border: 1px solid var(--line); border-radius: var(--radius); }
+  .command pre { flex: 1 1 100%; min-width: 0; padding: 0.3rem 0.75rem; white-space: pre-wrap; }
+  .message { margin-block-end: 0.5rem; border: 1px solid var(--line); border-radius: var(--radius); }
+  .message:has(> textarea) { border-color: var(--edge); }
+  .message > header { display: flex; flex-wrap: wrap; align-items: center; justify-content: end; gap: 0.25rem 0.5rem; padding: 0.25rem 0.5rem 0.25rem 0.75rem; font-size: var(--small); color: var(--muted); background: var(--panel); border-block-end: 1px solid var(--line-soft); }
+  .message > header button { color: var(--text); }
+  .message > header :is(label, .whose) { margin-inline-end: auto; }
+  .message .formatted { display: grid; gap: 0.6rem; padding: 0.6rem 0.75rem; }
+  .message .formatted > * { min-width: 0; margin: 0; }
+  .message .change { margin: 0; padding: 0.3rem 0.75rem; border-block-end: 1px solid var(--line-soft); }
+  .message .change span { color: var(--muted); }
+  .message .ticket { display: flex; align-items: baseline; gap: 0.5rem; margin: 0; padding: 0.3rem 0.75rem 0; white-space: nowrap; }
+  .message .ticket .title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .message .ticket .now { max-width: 60%; overflow: hidden; text-overflow: ellipsis; font-weight: 600; color: var(--warn); }
+  .message .about { margin: 0; padding: 0.3rem 0.75rem; font-size: var(--fs-note); border-block-start: 1px solid var(--line-soft); }
+  .message .newer { border-block-end: 1px solid var(--line-soft); font-size: var(--fs-note); background: var(--hit); }
+  .message .newer > :is(summary, span) { display: flex; gap: 0.5rem; padding: 0.3rem 0.75rem; }
+  .message .newer summary { cursor: pointer; }
+  .message .newer .formatted { background: var(--editor); border-block-start: 1px solid var(--line-soft); }
+  .message textarea { margin: 0; padding: 0.6rem 0.75rem; border: 0; border-radius: 0 0 var(--radius) var(--radius); }
+  .message textarea:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+  .message .saved { padding: 0 0.75rem 0.3rem; }
+  .message li { white-space: pre-wrap; }
+  .message :is(ul, ol) { margin: 0; padding-inline-start: 1.5rem; }
+  .message ul { list-style: disc; }
+  .message ul ul { list-style: circle; }
+  .message pre { padding: 0.4rem 0.6rem; background: var(--line-soft); border-radius: 3px; }
+  /* A ligature of the code font can draw `!=` as another character, and `pre-wrap` hides a run of spaces at the end of a line. */
+  .message .fields { display: flex; flex-wrap: wrap; gap: 0.4rem 1rem; margin: 0; padding: 0.4rem 0.75rem; border-block-end: 1px solid var(--line-soft); }
+  .message .fields > * { display: grid; min-width: 0; font-size: var(--fs-note); overflow-wrap: anywhere; }
+  .message .fields select { max-width: 100%; font-size: var(--fs); }
+  .message .title-line { display: grid; padding: 0.4rem 0.75rem; border-block-end: 1px solid var(--line-soft); }
+  .message .title-line textarea { padding: 0.4rem; border: 1px solid var(--edge); border-radius: var(--radius); }
+  .message .title-line .as-written { margin: 0; padding: 0; font-weight: 600; background: none; }
+  .message .as-written { font-variant-ligatures: none; white-space: break-spaces; }
+  .message pre code { padding: 0; font: inherit; background: none; }
+
+  fieldset.across { grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); }
+  .tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: end; gap: 0.25rem 0.5rem; min-height: 1.75rem; }
+  .tools .notes { margin-inline-end: auto; }
+  /* The full label would wrap the row on a phone, and a pick would then move what is below it. */
+  .tools .wide { display: none; }
+  /* Clear and Later are never there at once, so they share a place and the row stays as short as without Later. */
+  .tools .shared { flex: none; display: inline-grid; justify-items: end; }
+  .tools .shared > * { grid-area: 1 / 1; }
+  .notes { font-size: var(--small); color: var(--muted); }
+  /* The line has its height from the first key on: were it to grow when the user leaves the field, what he clicks would move. */
+  .saved:is(.due, :not(:empty)) { min-height: 1lh; margin-block-start: 0.2rem; }
+
+  .reference { padding-block-start: 0.5rem; font-size: var(--fs-note); color: var(--muted); }
+  .reference h3 { font-size: var(--fs-note); margin-block-end: 0.3rem; }
+  .reference details, .tasks details { border-block-start: 1px solid var(--line-soft); }
+  .reference summary, .tasks summary { display: flex; gap: 0.5rem; padding: 0.3rem 0.25rem; cursor: pointer; }
+  .reference details ul, .tasks details ul { display: grid; gap: 0.4rem; padding: 0.2rem 0.5rem 0.75rem 1.4rem; }
+  .reference strong { color: var(--text); font-weight: 600; }
+
+  .steer { display: flex; align-items: center; gap: 0.75rem; }
+  .workstream > .steer { margin-block-start: 0.5rem; }
+  .steer p { flex: 1; min-width: 0; font-size: var(--fs-note); }
+  .steer button { margin-inline-start: auto; }
+  .steer time, .lines time { font-size: var(--small); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .conversation:empty { display: none; }
+  .conversation h3 { margin-block-end: 0.5rem; }
+  .lines { display: grid; gap: 0.6rem; margin: 0 0 0.75rem; padding: 0; list-style: none; }
+  .conversation > button { margin-block-end: 0.6rem; }
+  .lines li { min-width: 0; }
+  .lines .mine, .lines .theirs { padding: 0.5rem 0.75rem; border: 1px solid var(--line-soft); border-radius: 6px; }
+  .lines .mine { margin-inline-start: 2rem; background: var(--panel); }
+  .lines .theirs { margin-inline-end: 2rem; border-color: var(--line); }
+  .lines .pending { border-style: dashed; border-color: var(--muted); }
+  .lines .by { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.5rem; font-size: var(--small); }
+  .lines .update { display: flex; align-items: baseline; gap: 0.6rem; padding-inline: 0.75rem; font-size: var(--fs-note); color: var(--muted); }
+  .lines .update span { min-width: 0; }
+  .delivery { font-size: var(--small); color: var(--muted); }
+  .delivery.late { font-weight: 600; color: var(--warn); }
+  .formatted { display: grid; gap: 0.5rem; }
+  .formatted > * { min-width: 0; margin: 0; }
+  .formatted :is(p, li) { white-space: pre-wrap; }
+  .formatted :is(ul, ol) { padding-inline-start: 1.5rem; }
+  .formatted ul { list-style: disc; }
+  .formatted pre { padding: 0.4rem 0.6rem; background: var(--line-soft); border-radius: 3px; }
+  .formatted .diff { padding-inline: 0; background: var(--editor); border: 1px solid var(--line); }
+  .formatted pre code { padding: 0; font: inherit; background: none; }
+  .saved-ideas .composer-tools > .delivery { flex: 1 0 100%; }
+  .composer .problem { font-size: var(--small); font-weight: 600; color: var(--error); }
+  .composer .problem:empty { display: none; }
+  .requests { display: grid; gap: 0.75rem; margin-block-start: 0.75rem; }
+  .requests:not(:has(> :not(.ways:empty))) { display: none; }
+  .ways { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+  .ways:empty { display: none; }
+  .ways button { max-width: 100%; }
+  .parallel { display: flex; align-items: center; gap: 0.75rem; }
+  .parallel label { flex: none; display: flex; align-items: center; gap: 0.6rem; min-height: var(--tap, 1.75rem); cursor: pointer; }
+  .parallel [role="status"] { font-size: var(--small); line-height: 1.3; }
+  .total { font-weight: 400; font-variant-numeric: tabular-nums; color: var(--muted); }
+  .ea-state { min-height: var(--tap, 1.75rem); display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; }
+  :is(.ea-state, .handover) .status { --lh: calc(var(--fs) * 1.4); flex: 0 1 auto; align-items: start; min-width: 0; line-height: var(--lh); }
+  :is(.ea-state, .handover) .status::before { line-height: var(--lh); }
+  :is(.ea-state, .handover) .status:not([data-status]) { color: var(--muted); }
+  .handover .status:empty::before { content: none; }
+  .handover { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; }
+  .meter { font-size: var(--fs-note); color: var(--muted); }
+  .requests .composer { padding: 0.75rem 1rem; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+  .saved-ideas, .tickets { min-width: 0; font-size: var(--fs-note); }
+  :is(.saved-ideas, .tickets) > summary { display: flex; gap: 0.5rem; padding: 0.3rem 0.25rem; color: var(--muted); cursor: pointer; }
+  .saved-ideas li, .tickets li { padding: 0.6rem 0.25rem; border-block-start: 1px solid var(--line-soft); }
+  /* While it is closed, the buttons that open it stand for it. */
+  .tickets:not([open]) { display: none; }
+  .tickets { scroll-margin-block-start: 0.5rem; }
+  .tickets li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; }
+  .tickets .what { flex: 1; min-width: 0; }
+  .tickets .closing { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; min-width: 0; }
+  .tickets .closing p { flex: 1 1 100%; }
+  .tickets .gone { color: var(--muted); }
+  .tickets .composer { flex: 1 0 100%; min-width: 0; }
+  .tickets > summary .late { margin-inline-start: auto; }
+  .tickets .about { display: flex; align-items: center; gap: 0.75rem; padding: 0.25rem 0.25rem 0.6rem; }
+  .tickets .about p { flex: 1; min-width: 0; }
+  .tickets .about .late + .late { display: block; }
+  .tickets .facts { display: flex; flex-wrap: wrap; gap: 0 0.75rem; margin-block-start: 0.15rem; font-size: var(--small); color: var(--muted); }
+
+  .workstream > .ticket-states { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.5rem; margin-block-start: 0.75rem; }
+  .ticket-states li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 0.6rem; padding: 0.35rem 0.75rem; border: 1px solid var(--line); border-radius: 6px; }
+  .ticket-states .differs { border-color: var(--warn); }
+  /* As high as the button that comes when the ticket disagrees. */
+  .ticket-states .status { flex: 1; min-width: 0; min-height: max(var(--tap, 0px), calc(1.5 * var(--small) + 0.3rem + 2px)); }
+  .ticket-states .status span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* The words come later than the brief. They have their two rows from the start, so that nothing below them moves. */
+  .ticket-states p { flex: 1 1 100%; min-width: 0; min-height: 2lh; font-size: var(--small); }
+  .ticket-states .age { color: var(--muted); white-space: nowrap; }
+
+  .workstream > .threads { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.5rem; margin-block-start: 0.75rem; }
+  .threads li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 0.6rem; padding: 0.35rem 0.75rem; border: 1px solid var(--line); border-radius: 6px; }
+  .threads a { flex: 1; }
+  #workstreams.resting { pointer-events: none; }
+  .put-off-line { display: flex; flex-wrap: wrap; align-items: center; gap: 0 0.75rem; margin-block: 0.6rem; padding: 0.35rem 0.75rem; border: 1px dashed var(--line); border-radius: 6px; scroll-margin-block: 1rem; color: var(--muted); }
+  .put-off-line > :first-child { flex: 1; min-width: 0; }
+  .put-off-line strong { font-weight: 600; }
+  .put-off-line button { color: var(--text); }
+  .put-off-line [role="status"] { flex-basis: 100%; }
+  .later { border-block: 1px solid var(--line-soft); }
+  .later > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.5rem; padding: 0.3rem 0.25rem; color: var(--muted); cursor: pointer; }
+  .later > summary .reserved { visibility: hidden; }
+  .later > summary .held { margin-inline-start: auto; font-size: var(--small); }
+  .later .item:is([data-state="open"], [data-state="sent"]) { border-inline-start-color: var(--line); }
+  .later [data-state="open"] .state { color: var(--muted); }
+
+  .past { border-block-start: 1px solid var(--line-soft); font-size: var(--fs-note); }
+  .past > summary { display: flex; gap: 0.5rem; padding: 0.3rem 0.25rem; color: var(--muted); cursor: pointer; }
+  .past > :is(p, ul) { padding-inline: 1.4rem 0.5rem; }
+  .past > p { padding-block: 0.3rem; color: var(--muted); }
+  .past > ul > li { display: grid; gap: 0.25rem; padding-block: 0.6rem; }
+  .past > ul > li + li { border-block-start: 1px solid var(--line-soft); }
+  .past > ul > li > * { min-width: 0; }
+  .past > ul > li > p { white-space: pre-wrap; }
+  .past time { font-size: var(--small); color: var(--muted); }
+  .past h4 { font-size: inherit; }
+  .past .note { display: block; }
+
+  .kept { max-width: 58rem; width: calc(100% - 2 * var(--gutter)); margin: 0 var(--gutter) 1rem; }
+  .kept h2:focus { outline: 0; }
+  .kept > p { color: var(--muted); }
+  .kept article { margin-block-start: 0.6rem; padding: 0.5rem 0.75rem; border: 1px solid var(--line); border-inline-start: 3px solid var(--warn); border-radius: 6px; }
+  .kept article > header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.6rem; }
+  .kept h3 { font-size: var(--fs); }
+  .kept .from { font-size: var(--small); color: var(--muted); }
+  .kept article > p { white-space: pre-wrap; }
+  .kept .message { margin-block-start: 0.5rem; }
+  .kept .message p { white-space: pre-wrap; }
+  .kept footer { display: flex; align-items: center; justify-content: end; gap: 0.75rem; margin-block-start: 0.5rem; }
+  .kept .saved { margin: 0; margin-inline-end: auto; }
+
+  .overall { max-width: 58rem; width: calc(100% - 2 * var(--gutter)); margin: 2rem var(--gutter) 1rem; padding: 0.75rem 1rem; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+  .send { position: sticky; bottom: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-block-start: auto; padding: 0.35rem var(--gutter) max(0.35rem, env(safe-area-inset-bottom)); background: var(--chrome); border-block-start: 1px solid var(--line); }
+  /* A keyboard leaves little room, and while he writes a message he does not submit answers. */
+  @media (height < 40rem) { :root:has(.composer :focus) .send { position: static; } }
+  .landed:empty { display: none; }
+  .landed { font-size: var(--fs-note); }
+  .unread { flex: 1 1 100%; }
+  .count { flex: 1; min-width: 0; font-size: var(--small); }
+  .count:has(+ .cancel-upload) { min-width: 9rem; }
+  .submit-hint { min-height: 3em; margin: 0.5rem 0 0; font-size: var(--small); }
+  .count .where { display: inline-block; max-width: 10rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+
+  .settled { margin-block: 0.6rem; border: 1px solid var(--line); border-radius: 6px; }
+  .settled li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 0.75rem; padding: 0.35rem 0.75rem; }
+  .settled li + li { border-block-start: 1px solid var(--line-soft); }
+  .settled .why { color: var(--muted); }
+  .settled .vetoed .decision { text-decoration: line-through; }
+  .settled :is(textarea, .saved) { grid-column: 2; }
+  .settled .sent { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 0.75rem; font-size: var(--small); color: var(--muted); }
+  .settled .sent span { min-width: 0; color: var(--text); white-space: pre-wrap; }
+  .veto { display: flex; align-items: center; align-self: start; gap: 0.3rem; min-width: 4em; font-size: var(--small); color: var(--muted); white-space: nowrap; }
+  .vetoed span.veto { font-weight: 600; color: var(--text); }
+
+  /* Each part takes its wide form when its own box has the room, wherever the window ends. */
+  @container content (width >= 36rem) {
+    main > * { --gutter: 1.5rem; }
+    .top .pane { margin-inline-start: auto; flex-wrap: nowrap; }
+    .workstream > header { flex-wrap: nowrap; gap: 0.75rem; }
+    .next dl { grid-template-columns: auto 1fr; gap: 0.25rem 1rem; }
+    .next dd { margin: 0; }
+    .item { --pad: 1rem; }
+    .overall .tools { flex-wrap: nowrap; gap: 0.75rem; }
+    .count .where { max-width: 20rem; }
+    .submit-hint { display: none; }
+  }
+  /* A narrow bar has room beside the buttons for no text, so the usual words stand below the note and news gets a row above. */
+  @container content (width < 36rem) {
+    .count .routine { display: none; }
+    .count:has(+ .cancel-upload) { min-width: 0; }
+    .send .unread, .count:has(.news) { order: -1; }
+    .count:has(.news) { flex-basis: 100%; }
+    .send .primary { margin-inline-start: auto; }
+  }
+  /* The smallest phones have no room for two numbers with all their words. */
+  @container content (width < 22rem) {
+    /* Two buttons beside it would leave the title a few letters for each line. */
+    .tickets li:has(.close) .what { flex-basis: 100%; }
+    .next-open .unit { display: none; }
+  }
+  @container content (width < 24rem) {
+    .ticket-states p { min-height: 3lh; }
+  }
+  @container content (width >= 52rem) {
+    .ticket-states .status { flex: 0 1 auto; max-width: 10rem; }
+    .ticket-states p { flex: 1; display: flex; gap: 0.6rem; min-height: 0; }
+    .ticket-states .age { margin-inline-start: auto; }
+    .ticket-states button { order: 1; }
+  }
+  @container card (width >= 32rem) {
+    .item > summary { flex-wrap: nowrap; gap: 0.6rem; }
+    .item h4 { flex: 0 1 auto; }
+    .tools { flex-wrap: nowrap; gap: 0.75rem; }
+    .tools .wide { display: inline; }
+    [data-state="sent"] .state { flex: 0 1 auto; margin-inline-start: auto; max-width: 50%; }
+    .ln { padding-inline: 0.75rem; }
+    .ln[data-n]::before { margin-inline-end: 2ch; }
+    .command { flex-wrap: nowrap; justify-content: start; gap: 0.5rem; padding: 0 0.5rem 0 0; }
+    .command pre { flex: 1; }
+  }
+
+  /* The window decides only the shell: with the width for it, the list sits beside the content. */
+  @media (width >= 48rem) and (height >= 28rem), (width >= 48rem) and (pointer: fine) {
+    :root { scroll-padding-block-start: calc(var(--attention-h) + var(--banners-h)); }
+    #drawer, [data-open] > #drawer { flex: 1 0 auto; display: flex; flex-direction: column; position: static; max-height: none; overflow: visible; border: 0; box-shadow: none; }
+    #done { margin-block-start: auto; }
+    .workstream > header { position: sticky; top: calc(var(--attention-h) + var(--banners-h)); z-index: 1; }
+    .item { scroll-margin-block-start: calc(var(--bar) + 1rem); }
+  }
+  /* The button of the drawer names the workstream, so there its header is only for a screen reader and for focus. */
+  @media (width < 48rem), (height < 28rem) and (pointer: coarse) {
+    .workstream { display: flow-root; }
+    .workstream > header { position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); }
+  }
+
+  @media (height < 28rem) and (pointer: coarse) {
+    :root { scroll-padding-block-start: var(--banners-h); }
+  }
+
+  @media (hover: hover) {
+    #drawer :is(a, .tickets-row):hover { background: var(--hover); }
+    #drawer a[aria-current="page"]:hover { background: var(--selected); }
+    summary:hover { background: var(--hover); }
+    .tally button.waiting:hover { background: color-mix(in srgb, var(--accent) 85%, var(--text)); }
+  }
+
+  @media (pointer: coarse) {
+    /* These keep their rows, so that a pick, its "Saved" and the last open item move nothing. */
+    .item > textarea:not(:read-only) ~ .saved { min-height: 1lh; margin-block-start: 0.2rem; }
+    .tally .nothing { line-height: var(--tap); }
+    .tally .parts { min-height: 1lh; }
+    @container content (width < 36rem) { .tally .parts { flex-basis: 100%; } }
+    .tools { gap: 0.25rem; }
+    .tools button { padding-inline: 0.4rem; }
+    .ways button { padding-inline: 0.65rem; }
+    #drawer :is(a, .tickets-row) { padding-block: 0.7rem; }
+    .item > summary { padding-block: 0.65rem; }
+    :is(.reference, .tasks, .past, .saved-ideas, .tickets) summary, .later > summary { padding-block: 0.7rem; }
+    .related a, .links a, .tasks li a, .tickets a, .ticket-states :is(a, .number), .message .ticket :is(a, .number), .threads a { padding-block: 0.65rem; }
+    .reference li > a:only-child { display: inline-block; padding-block: 0.7rem; }
+  }
+}

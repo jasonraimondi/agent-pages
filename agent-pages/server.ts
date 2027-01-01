@@ -5,6 +5,8 @@ import {
   type Server,
   type ServerResponse,
 } from 'node:http';
+import { existsSync, readdirSync } from 'node:fs';
+import { dist } from './installed.ts';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { getRequestListener, type HttpBindings } from '@hono/node-server';
@@ -18,7 +20,7 @@ import { Linear } from './linear.ts';
 import { ticketFolder } from './local-tickets.ts';
 import { sendShown, shownBy, shownHref } from './shown.ts';
 import { isKnownDevice, rememberDevice, sendStartPage, sendToStartPage } from './start.ts';
-import { assetVersion, readServerInfo, type ServerInfo, serverInfoPath, serverPort, version, writeJson } from './store.ts';
+import { assetVersion, builtPage, readServerInfo, type ServerInfo, serverInfoPath, serverPort, version, writeJson } from './store.ts';
 import { compareTenantOrder, parseTenantOrder, readTenantOrder, saveTenantOrder } from './tenant-order.ts';
 import { keyPath, nameOfKey, tenantKey, tenantName } from './tenant.ts';
 
@@ -240,14 +242,6 @@ export type Page = {
   handle(request: Request): Promise<Response | void>;
 };
 
-/** The scripts a page may load. A request gets no other file of this folder, whatever path it names. */
-const SHARED_SCRIPTS = new Set([
-  'pages.js', 'ui.js', 'attention.js', 'message.mjs', 'answer.mjs', 'new-ticket.mjs', 'blank.mjs', 'settings.mjs', 'ea/conversation.js', 'ea/tickets.js', 'ea/ticket-state.mjs', 'slack/start.js', 'vendor/preact.mjs', 'vendor/hooks.mjs', 'vendor/htm.mjs',
-]);
-
-/** The stylesheets a page may load. */
-const SHARED_STYLES = new Set(['base.css']);
-
 function listen(server: Server, port: number): Promise<number> {
   return new Promise((resolve, reject) => {
     server.once('error', reject);
@@ -459,18 +453,23 @@ export async function serve(pages: Page[]): Promise<void> {
         } satisfies Links,
       });
     }
-    if (SHARED_SCRIPTS.has(rest)) {
-      return sendAsset(res, 'javascript', join(import.meta.dirname, rest));
-    }
-    if (SHARED_STYLES.has(rest)) {
-      return sendAsset(res, 'css', join(import.meta.dirname, rest));
+    if (/^assets\/[\w-]+-[\w-]{8}\.(js|css)$/.test(rest)) {
+      const type = rest.endsWith('.js') ? 'javascript' : 'css';
+      const current = join(dist(), assetVersion(), rest);
+      if (existsSync(current)) return sendAsset(res, type, current);
+      // A tab can have received its HTML just before the install switched builds.
+      for (const id of readdirSync(dist())) {
+        if (!/^[a-f0-9]{12}$/.test(id)) continue;
+        const file = join(dist(), id, rest);
+        if (existsSync(file)) return sendAsset(res, type, file);
+      }
     }
     if (rest === 'stream' && req.method === 'GET') {
       return tabs.open(req, res, '*');
     }
     if (rest === 'settings') {
       const isListed = allTenants().some((t) => tenantKey(t) === tenant);
-      return sendAsset(res, 'html', join(import.meta.dirname, 'settings.html'), (page) => (isListed ? page : page.replace('<html', '<html data-no-repository')));
+      return sendAsset(res, 'html', builtPage('settings.html'), (page) => (isListed ? page : page.replace('<html', '<html data-no-repository')));
     }
     if (rest === 'api/stop' && req.method === 'POST') {
       if (!local) return refuse();

@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { appendFileSync, cpSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
@@ -17,6 +18,11 @@ import {
 
 /** The widths of phones, each in the usual font and in a wide one like that of Linux. */
 const PHONES = [390, 320].flatMap((width) => ['', 'Verdana, "DejaVu Sans"'].map((font) => [width, font] as const));
+
+function changeBuild(copy: string) {
+  appendFileSync(join(copy, 'web/shared/base.css'), '\n/* changed */\n');
+  execFileSync(process.execPath, [join(copy, 'build.ts')]);
+}
 
 let browser: Browser;
 
@@ -271,8 +277,7 @@ describe('what all pages share in a browser', { concurrency: 4, skip: !chrome &&
     await until(() => clean.texts('.conn-banner'), ['Reconnecting to server…']);
     await until(() => dirty.texts('.conn-banner'), ['Reconnecting to server…']);
 
-    // Mutate a frontend asset (base.css) so assetVersion() changes, then restart server on the same port.
-    appendFileSync(join(copy, 'base.css'), '\n/* wave3-reload-test */\n');
+    changeBuild(copy);
     srv = startCopyServer();
 
     // Clean leader and its same-context follower both auto-reload; dirty tab keeps unsaved input and shows sticky update banner.
@@ -668,17 +673,17 @@ describe('what all pages share in a browser', { concurrency: 4, skip: !chrome &&
       browser.page(t, url, { context: first, waitForEventSource: false }),
       browser.page(t, await pages.round('notify-grill', questions('a')), { context: first, waitForEventSource: false }),
     ])];
-    const spy = (page: Page) => page.eval(() => {
+    const spy = () => {
       (window as any).__sent = [];
       class FakeNotification {
         static permission = 'granted';
         constructor(title: string, { body, tag }: { body: string; tag: string }) { (window as any).__sent.push({ title, body, tag }); }
       }
       Object.defineProperty(window, 'Notification', { configurable: true, value: FakeNotification });
-    });
+    };
     const sent = async () => (await Promise.all(tabs.map((tab) => tab.eval(() => (window as any).__sent)))).flat()
       .map(({ title, body }) => [title, body]).sort();
-    await Promise.all(tabs.map(spy));
+    await Promise.all(tabs.map((tab) => tab.eval(spy)));
     block(pages, 't1', blocked('deploy --key hunter2'), 1_000);
     for (const tab of tabs) await until(async () => (await rows(tab)).length, 1);
     await until(sent, [['Blocked on permission', 't1 agy in shop']]);
@@ -690,11 +695,9 @@ describe('what all pages share in a browser', { concurrency: 4, skip: !chrome &&
     await sleep(1_500);
     assert.equal((await sent()).length, 2);
 
-    const later = await browser.page(t, url, { context: first, waitForEventSource: false });
-    await spy(later);
+    const later = await browser.page(t, url, { context: first, waitForEventSource: false, before: spy });
     for (const tab of tabs) await tab.close();
-    // A new copy of the script knows of no alert, like the page after a reload.
-    await later.eval(async () => (await import(new URL('../../attention.js?again', location.href).href)).refreshAttention());
+    await until(async () => (await rows(later)).length, 2);
     await sleep(1_500);
     assert.deepEqual(await later.eval(() => (window as any).__sent), []);
   });
@@ -951,6 +954,14 @@ describe('what all pages share in a browser', { concurrency: 4, skip: !chrome &&
     };
     await page.click('#header-icons a[aria-label=Settings]');
     await until(chosen, ['', true, '']);
+    await page.click('.option', 'Dark');
+    const colors = () => page.eval(() => {
+      const style = getComputedStyle(document.body);
+      return [style.color, style.backgroundColor];
+    });
+    await until(colors, ['rgb(220, 224, 229)', 'rgb(40, 44, 51)']);
+    await page.click('.option', 'Light');
+    await until(colors, ['rgb(36, 37, 41)', 'rgb(250, 250, 250)']);
     await page.click('.option', 'Dark');
     await page.click('#notifications');
     await until(chosen, ['dark', false, 'dark']);
@@ -1226,7 +1237,7 @@ describe('what all pages share in a browser', { concurrency: 4, skip: !chrome &&
     return {
       stop: () => server.stop(),
       start: () => { server = start(); },
-      changeAssets: () => appendFileSync(join(copy, 'base.css'), '\n/* changed */\n'),
+      changeAssets: () => changeBuild(copy),
       changeCode: () => appendFileSync(join(copy, 'serve.ts'), '\n// changed\n'),
       /** Opens an event stream, for which the server looks at the page files as it does every 25 seconds. */
       look: async () => {

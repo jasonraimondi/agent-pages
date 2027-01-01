@@ -157,7 +157,7 @@ async function setUp(t: TestContext) {
     }
   });
   return {
-    scratch, bin, env, asked, run, lock, checkout, cli, serverPid,
+    scratch, bin, env, asked, run, lock, checkout, cli, serverPid, serverUrl,
     answerWith: (next: typeof answer) => { answer = next; },
     releaseAt: (time: Date) => { releasedAt = time.toISOString(); },
     releasePnpmAt: (time: Date) => { for (const version in packedPnpm.metadata.time) packedPnpm.metadata.time[version] = time.toISOString(); },
@@ -173,7 +173,7 @@ const installedVersion = (root: string, name = PARSER) =>
 
 const isComplete = (root: string) => existsSync(join(root, 'node_modules', PARSER, LAST_FILE));
 
-const INSTALLED_CHECKOUT = ['agent-pages', 'node_modules', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml'];
+const INSTALLED_CHECKOUT = ['agent-pages', 'dist', 'node_modules', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml'];
 
 /** Makes only the server need the package, so without a check the command would stop the old server first. */
 function importInServer(root: string) {
@@ -182,8 +182,10 @@ function importInServer(root: string) {
 }
 
 test('a push without its packages sends nothing and leaves the server running, and the command it prints repairs that', async (t) => {
-  const { scratch, checkout, push, run, serverPid, pageStatus } = await setUp(t);
-  const first = await push(checkout('old', {}, { [LINTER]: '1.0.0' }), 'first');
+  const { scratch, checkout, install, push, run, serverPid, pageStatus } = await setUp(t);
+  const previous = checkout('old', {}, { [LINTER]: '1.0.0' });
+  assert.equal((await install(previous)).code, 0);
+  const first = await push(previous, 'first');
   assert.equal(first.code, 0, first.output);
   const old = await serverPid();
 
@@ -211,8 +213,10 @@ test('a push without its packages sends nothing and leaves the server running, a
 });
 
 test('a command that started before its packages went missing does not stop the server', async (t) => {
-  const { checkout, push, pushArgs, run, serverPid } = await setUp(t);
-  await push(checkout('old', {}), 'first');
+  const { checkout, install, push, pushArgs, run, serverPid } = await setUp(t);
+  const previous = checkout('old', {}, { [LINTER]: '1.0.0' });
+  assert.equal((await install(previous)).code, 0);
+  await push(previous, 'first');
   const old = await serverPid();
   const root = checkout('new', { [PARSER]: '1.0.0' });
   importInServer(root);
@@ -223,10 +227,13 @@ test('a command that started before its packages went missing does not stop the 
 });
 
 test('a server whose code does not load does not replace the running one, and the command says why', async (t) => {
-  const { checkout, push, serverPid } = await setUp(t);
-  await push(checkout('old', {}), 'first');
+  const { checkout, install, push, serverPid } = await setUp(t);
+  const previous = checkout('old', {}, { [LINTER]: '1.0.0' });
+  assert.equal((await install(previous)).code, 0);
+  await push(previous, 'first');
   const old = await serverPid();
-  const root = checkout('new', {});
+  const root = checkout('new', {}, { [LINTER]: '1.0.0' });
+  assert.equal((await install(root)).code, 0);
   const file = join(root, 'agent-pages/serve.ts');
   writeFileSync(file, `import './invented-part.ts';\n${readFileSync(file, 'utf8')}`);
   const refused = await push(root, 'second');
@@ -328,13 +335,13 @@ test('a failed install keeps the old packages and the lockfile, and the commands
   assert.equal((await cli(root, '--help')).code, 78);
 });
 
-test('the installer takes only what the pages need to run, and runs no script of a package', async (t) => {
+test('the installer takes the build tools too, and runs no script of a package', async (t) => {
   const { scratch, checkout, install } = await setUp(t);
   const root = checkout('new', { [PARSER]: '1.0.0' }, { [LINTER]: '1.0.0' });
   const { code, output } = await install(root);
   assert.equal(code, 0, output);
   assert.equal(installedVersion(root), '1.0.0');
-  assert.equal(existsSync(join(root, 'node_modules', LINTER)), false);
+  assert.equal(installedVersion(root, LINTER), '1.0.0');
   assert.equal(existsSync(join(scratch, 'install-script-ran')), false);
 });
 
@@ -414,14 +421,16 @@ test('a package that only another package needs is checked and installed too', a
   assert.match(refused.output, /: invented-linter\./);
 });
 
-test('the installer does not start pnpm while the pages need no package, or have them all', async (t) => {
+test('the installer skips pnpm only when the pages are built and runtime packages are present', async (t) => {
   const { scratch, checkout, install } = await setUp(t);
   const complete = checkout('complete', { [PARSER]: '1.0.0' });
   assert.equal((await install(complete)).code, 0);
   const missing = checkout('missing', { [PARSER]: '1.0.0' });
   const optional = checkout('optional', {}, { [LINTER]: '1.0.0' });
-  const lockfile = join(optional, 'pnpm-lock.yaml');
-  writeFileSync(lockfile, readFileSync(lockfile, 'utf8').replace('devDependencies:', 'optionalDependencies:'));
+  for (const name of ['package.json', 'pnpm-lock.yaml']) {
+    const file = join(optional, name);
+    writeFileSync(file, readFileSync(file, 'utf8').replace('devDependencies', 'optionalDependencies'));
+  }
 
   const [global, old, pinned] = ['global', 'old', 'pinned'].map((name) => join(scratch, name));
   const script = (folder: string, name: string, body: string) => {
@@ -441,7 +450,9 @@ test('the installer does not start pnpm while the pages need no package, or have
   assert.match(empty.output, /invented-parser/);
   assert.equal(empty.code, 78);
   assert.deepEqual(await installWith(old, missing), { code: 1, output: 'node is too old\n' });
-  for (const root of [complete, checkout('none', {}, { [LINTER]: '1.0.0' }), optional]) {
+  const none = checkout('none', {}, { [LINTER]: '1.0.0' });
+  for (const root of [none, optional]) assert.equal((await install(root)).code, 0);
+  for (const root of [complete, none, optional]) {
     assert.deepEqual(await installWith(global, root), { code: 0, output: '' });
   }
 });
@@ -462,4 +473,127 @@ test('a push replaces a server that runs with other packages, but not for anothe
   }
   assert.equal(pids[1], pids[0]);
   assert.notEqual(pids[2], pids[0]);
+});
+
+test('a failed page build keeps the packages, the last page and its server until a repair', async (t) => {
+  const { checkout, install, cli, push, serverPid, pageStatus, serverUrl } = await setUp(t);
+  const root = checkout('pages', { [PARSER]: '1.0.0' });
+  const build = () => realpathSync(join(root, 'dist/current'));
+  const source = join(root, 'agent-pages/web/shared/ui.js');
+  const good = readFileSync(source, 'utf8');
+  assert.equal((await install(root)).code, 0);
+  assert.equal((await push(root, 'desk')).code, 0);
+  const old = build();
+  const css = join(root, 'agent-pages/web/shared/base.css');
+  const page = serverUrl() + 't/shop/';
+  const sheet = async () => new URL((await (await fetch(page)).text()).match(/rel="stylesheet"[^>]+href="([^"]+)"/)![1], page).href;
+  const original = await sheet();
+  const pid = await serverPid();
+  const marker = join(root, 'node_modules/marker');
+  writeFileSync(marker, '');
+  writeFileSync(source, 'export const broken = ;');
+  const failed = await install(root);
+  assert.notEqual(failed.code, 0);
+  assert.match(failed.output, /ui\.js/);
+  assert.equal(build(), old);
+  assert.ok(existsSync(marker));
+  assert.equal((await cli(root, '--help')).code, 78);
+  assert.equal(await serverPid(), pid);
+  assert.equal(await pageStatus(), 200);
+  writeFileSync(source, good);
+  assert.equal((await cli(root, '--help')).code, 0);
+  writeFileSync(css, readFileSync(css, 'utf8') + '\nbody { margin: 1px; }');
+  assert.equal((await install(root)).code, 0);
+  assert.notEqual(build(), old);
+  assert.notEqual(await sheet(), original);
+  assert.equal((await fetch(original)).status, 200);
+  assert.ok(existsSync(join(old, 'index.html')));
+  assert.equal((await push(root, 'desk')).code, 0);
+  assert.equal(await serverPid(), pid);
+});
+
+test('the server check refuses missing and stale pages before a handover', async (t) => {
+  const { checkout, install, run } = await setUp(t);
+  const root = checkout('pages', {});
+  const check = async () => (await run(process.execPath, [join(root, 'agent-pages/serve.ts'), '--check'])).code;
+  assert.notEqual(await check(), 0);
+  assert.equal((await install(root)).code, 0);
+  assert.equal(await check(), 0);
+  writeFileSync(join(root, 'agent-pages/web/index.html'), '');
+  assert.notEqual(await check(), 0);
+});
+
+test('page edits and reverts work offline with the same packages', async (t) => {
+  const { checkout, install } = await setUp(t);
+  const root = checkout('pages', {}, { [LINTER]: '1.0.0' });
+  assert.equal((await install(root)).code, 0);
+  const old = realpathSync(join(root, 'dist/current'));
+  const marker = join(root, 'node_modules/marker');
+  writeFileSync(marker, '');
+  const css = join(root, 'agent-pages/web/shared/base.css');
+  const original = readFileSync(css, 'utf8');
+  const offline = async () => {
+    const result = await install(root, { npm_config_registry: 'http://127.0.0.1:9/' });
+    assert.equal(result.code, 0, result.output);
+    assert.ok(existsSync(marker));
+  };
+  writeFileSync(css, original + '\nbody { margin: 1px; }');
+  await offline();
+  assert.notEqual(realpathSync(join(root, 'dist/current')), old);
+  rmSync(join(root, 'node_modules', LINTER));
+  writeFileSync(css, original);
+  await offline();
+  assert.equal(realpathSync(join(root, 'dist/current')), old);
+  writeFileSync(css, original + '\nbody { margin: 2px; }');
+  assert.equal((await install(root)).code, 0);
+  assert.equal(installedVersion(root, LINTER), '1.0.0');
+});
+
+test('the guard ignores Finder and editor files and detects a truncated asset', async (t) => {
+  const { checkout, install, cli } = await setUp(t);
+  const root = checkout('pages', {});
+  assert.equal((await install(root)).code, 0);
+  writeFileSync(join(root, 'agent-pages/web/.DS_Store'), '');
+  symlinkSync('nobody@nowhere', join(root, 'agent-pages/web/shared/.#ui.js'));
+  assert.equal((await cli(root, '--help')).code, 0);
+  const assets = join(root, 'dist/current/assets');
+  const file = join(assets, readdirSync(assets)[0]);
+  const original = readFileSync(file);
+  writeFileSync(file, original.subarray(0, 1));
+  assert.equal((await cli(root, '--help')).code, 78);
+  assert.equal((await install(root)).code, 0);
+  assert.deepEqual(readFileSync(file), original);
+});
+
+test('the build tracks shared modules and locked browser packages', async (t) => {
+  const { checkout, lock } = await setUp(t);
+  const root = checkout('pages', {}, { preact: '1.0.0' });
+  const { buildId } = await import(join(root, 'agent-pages/installed.ts'));
+  const id = buildId();
+  for (const name of ['answer', 'blank', 'message', 'new-ticket', 'settings', 'ea/ticket-state']) {
+    const file = join(root, 'agent-pages', name + '.mjs');
+    const original = readFileSync(file);
+    writeFileSync(file, '');
+    assert.notEqual(buildId(), id, name);
+    writeFileSync(file, original);
+  }
+  lock(root, {}, { preact: '2.0.0' });
+  assert.notEqual(buildId(), id);
+});
+
+test('a change during a staged build leaves both live packages and pages in place', async (t) => {
+  const { checkout, install, lock } = await setUp(t);
+  const root = checkout('pages', { [PARSER]: '1.0.0' });
+  assert.equal((await install(root)).code, 0);
+  const old = realpathSync(join(root, 'dist/current'));
+  lock(root, { [PARSER]: '2.0.0' });
+  const script = join(root, 'agent-pages/build.ts');
+  writeFileSync(script, readFileSync(script, 'utf8') + `
+    if (import.meta.dirname.endsWith('node_modules.new/agent-pages')) {
+      writeFileSync(join(import.meta.dirname, '../../agent-pages/web/index.html'), 'changed');
+    }
+  `);
+  assert.notEqual((await install(root)).code, 0);
+  assert.equal(installedVersion(root), '1.0.0');
+  assert.equal(realpathSync(join(root, 'dist/current')), old);
 });

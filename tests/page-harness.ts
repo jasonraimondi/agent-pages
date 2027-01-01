@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { TestContext } from 'node:test';
+import { after, type TestContext } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
 import { claimRound } from '../agent-pages/grill/server.ts';
@@ -13,6 +13,13 @@ import { dirId } from '../agent-pages/store.ts';
 import { tenantPath } from '../agent-pages/tenant.ts';
 
 const checkout = join(import.meta.dirname, '..');
+if (process.env.AGENT_PAGES_TEST_ROOT !== checkout) {
+  const { globalSetup, globalTeardown } = await import('./build-pages.ts');
+  await globalSetup();
+  if (process.env.VITEST) (await import('vite-plus/test')).afterAll(globalTeardown);
+  else after(globalTeardown);
+}
+
 const TIMEOUT_MS = 15_000;
 // The first start of Chrome on a fresh runner has taken up to 20 seconds.
 const BROWSER_START_MS = 60_000;
@@ -65,6 +72,7 @@ export async function within<T>(promise: Promise<T>, what: string, ms = TIMEOUT_
 
 /** Lets copies of the pages in `root` run with the packages of this checkout, as after an install there. */
 export function installIn(root: string): void {
+  cpSync(process.env.AGENT_PAGES_TEST_DIST!, join(root, 'dist'), { recursive: true, verbatimSymlinks: true });
   for (const name of ['pnpm-lock.yaml', 'node_modules']) symlinkSync(join(checkout, name), join(root, name));
 }
 

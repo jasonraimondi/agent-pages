@@ -149,6 +149,7 @@ async function startSimple(t: TestContext): Promise<string> {
   const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'simple-page-')));
   fakeHerdr(scratch);
   const server = guard(scratch, [process.execPath, join(import.meta.dirname, 'simple-page.ts')], {
+    ...process.env,
     PATH: `${scratch}:${process.env.PATH}`, HOME: scratch, AGENT_PAGES_HOME: join(scratch, 'home'), AGENT_PAGES_PORT: '0',
     AGENT_PAGES_LINEAR_URL: 'http://127.0.0.1:9/', AGENT_PAGES_SLACK_URL: 'http://127.0.0.1:9/',
   });

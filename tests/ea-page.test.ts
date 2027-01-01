@@ -3191,9 +3191,9 @@ test('assets carry baseline security headers and local files carry cache-control
   const srcFile = join(scratch, 'sec-source.txt');
   writeFileSync(srcFile, 'secret source');
   const url = await push(dir, workstream({ sources: [{ label: 'sec', path: srcFile }] }));
-  const root = new URL('../../../../', url).href;
-
-  for (const assetUrl of [url, `${root}pages.js`, new URL('../../settings', url).href]) {
+  const html = await (await fetch(url)).text();
+  const script = new URL(html.match(/<script [^>]*src="([^"]+)"/)![1], url).href;
+  for (const assetUrl of [url, script, new URL('../../settings', url).href]) {
     const res = await fetch(assetUrl);
     assert.equal(res.status, 200, assetUrl);
     assert.equal(res.headers.get('x-content-type-options'), 'nosniff', assetUrl);

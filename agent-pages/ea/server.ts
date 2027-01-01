@@ -24,7 +24,7 @@ import {
 } from '../src/answers/files.ts';
 import { mounted, notFound, pageOnly, type PageEnv, refuseHead, sent } from '../src/http/routes.ts';
 import { answersIn, type ClaimedSubmission, type Submission } from '../src/answers/submission.ts';
-import { DamagedFile, dirId as deskId, home, readSaved, writeJson } from '../store.ts';
+import { builtPage, DamagedFile, dirId as deskId, home, readSaved, writeJson } from '../store.ts';
 import { compareTenantOrder, readTenantOrder } from '../tenant-order.ts';
 import { nameOfKey, requireOwner, shows, tenantKey, tenantName, tenantPath } from '../tenant.ts';
 import { shellQuote, type Unread, unreadAnswers } from '../unread.ts';
@@ -1245,7 +1245,7 @@ const onDesk = sent<OnDesk>;
 const onNewDesk = sent<OnNewDesk>;
 const onEither = sent<OnEither>;
 
-const sendPage = (res: ServerResponse) => sendAsset(res, 'html', join(import.meta.dirname, 'page.html'));
+const sendPage = (res: ServerResponse) => sendAsset(res, 'html', builtPage('ea/desk/index.html'));
 const noSuchDesk = sent(({ res }) => sendText(res, 404, 'no such desk'));
 /** The id as the address has it, because Hono decodes a parameter. */
 const idIn = ({ path }: Request) => path.split('/', 1)[0];

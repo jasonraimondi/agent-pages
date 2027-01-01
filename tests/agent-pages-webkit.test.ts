@@ -24,6 +24,23 @@ describe('the pages in WebKit', { concurrency: 3, skip }, () => {
   before(async () => { browser = await startWebKit(); });
   after(() => browser?.close());
 
+  test('the chosen theme paints the settings in its colors against either system preference', async (t) => {
+    const pages = await startPages(t);
+    const url = new URL('settings', await pages.round('theme', questions('a')));
+    const page = await browser.newPage({ colorScheme: 'light' });
+    t.after(() => page.close());
+    await page.goto(url.href);
+    const colors = () => page.evaluate(() => {
+      const style = getComputedStyle(document.body);
+      return [style.color, style.backgroundColor];
+    });
+    await page.locator('#theme').getByText('Dark', { exact: true }).click();
+    await until(colors, ['rgb(220, 224, 229)', 'rgb(40, 44, 51)']);
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.locator('#theme').getByText('Light', { exact: true }).click();
+    await until(colors, ['rgb(36, 37, 41)', 'rgb(250, 250, 250)']);
+  });
+
   test('an old link on another website leads to the page at the bare address', async (t) => {
     const pages = await startPages(t);
     const url = await pages.brief('home', workstream('api', decision));

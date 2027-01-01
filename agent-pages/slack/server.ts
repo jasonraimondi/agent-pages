@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { holdsThread, type Repository, repositoriesOf, sendThread, type ThreadCard, threadCards, unreadableRepositories } from '../ea/server.ts';
 import { fromPage, HttpError, InputError, isRecord, readJsonBody, sendAsset, sendJson, sendText } from '../http.ts';
 import type { Links, Page, Tabs } from '../server.ts';
-import { home, readJson, readSaved, writeJson } from '../store.ts';
+import { builtPage, home, readJson, readSaved, writeJson } from '../store.ts';
 import { tenantKey, tenantName } from '../tenant.ts';
 import { SlackApp } from './api.ts';
 import { Fault, type FaultKind, type Look, look } from './reader.ts';
@@ -200,7 +200,7 @@ async function handle({ req, res, path, tenant, site }: Parameters<Page['handle'
   };
   switch (`${req.method} ${path}`) {
     case 'GET ':
-      return sendAsset(res, 'html', join(import.meta.dirname, 'page.html'));
+      return sendAsset(res, 'html', builtPage('slack/index.html'));
     case 'GET api/view':
       return sendView();
     case 'POST api/check':
