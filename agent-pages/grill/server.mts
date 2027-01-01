@@ -20,7 +20,7 @@ import { lenient, type Peer, type Question as AskedQuestion } from '../question.
 import { ignoredFields, list, object, parse, warningLines } from '../schema.mts';
 import { isLate, type Saves, withSave } from '../saves.mts';
 import type { Links, OpenItem, Page, Related, Request, Site, Tabs } from '../server.mts';
-import { dirId as sessionId, home, readJson, writeJson } from '../store.mts';
+import { DamagedFile, dirId as sessionId, home, readSaved, writeJson } from '../store.mts';
 import { requireOwner, shows, tenantKey, tenantOf, tenantPath } from '../tenant.mts';
 import { shellQuote, type Unread, unreadAnswers } from '../unread.mts';
 import { attachmentLines, oneLine, written } from '../written.mts';
@@ -85,7 +85,21 @@ const channelOf = ({ tenant }: Pick<Session, 'tenant'>) => `grill:${tenantKey(te
 const sessionsPath = () => join(home(), 'sessions.json');
 
 export function readSessions(): Session[] {
-  return (readJson(sessionsPath()) as Session[] | null) ?? [];
+  return readSaved(sessionsPath(), Array.isArray) ?? [];
+}
+
+let loggedDamage = '';
+
+/** The sessions for what every page asks and for the start of the server, which must go on without the list. */
+function knownSessions(): Session[] {
+  try {
+    return readSessions();
+  } catch (err) {
+    const { message } = err as Error;
+    if (message !== loggedDamage) console.error(`grill: ${message}`);
+    loggedDamage = message;
+    return [];
+  }
 }
 
 const writeSessions = (sessions: Session[]) => writeJson(sessionsPath(), sessions);
@@ -93,7 +107,7 @@ const writeSessions = (sessions: Session[]) => writeJson(sessionsPath(), session
 /** Gives each session from an older version the tenant of the folder its agent ran in, if the folder is still there. */
 export function adoptSessions(): void {
   const orphan = (s: Session) => !s.tenant && existsSync(s.cwd);
-  const sessions = readSessions();
+  const sessions = knownSessions();
   if (!sessions.some(orphan)) return;
   writeSessions(sessions.map((s) => (orphan(s) ? { ...s, tenant: tenantOf(s.cwd) } : s)));
 }
@@ -250,7 +264,7 @@ export function readRound(dir: string, n: number): Round {
     round = JSON.parse(readFileSync(path, 'utf8')) as Round;
     if (!isRecord(round) || !Array.isArray(round.questions)) throw new Error('it holds no round');
   } catch (err) {
-    throw new Error(`cannot read ${path}: ${(err as Error).message}`);
+    throw new DamagedFile(path, (err as Error).message);
   }
   round.notes ??= '';
   for (const q of round.questions) q.draft.unclear ??= false;
@@ -341,8 +355,8 @@ function groupOf(s: Session, open: boolean): Group {
   return GROUPS.find((g) => g === s.group) ?? (s.done ? 'done' : 'active');
 }
 
-const summaries = (tenant: string | null) =>
-  readSessions().filter((s) => shows(tenant, s.tenant)).map((s) => {
+const summaries = (tenant: string | null, sessions = knownSessions()) =>
+  sessions.filter((s) => shows(tenant, s.tenant)).map((s) => {
     const latest = safeLatestRound(s.dir);
     const open = latest?.status === 'open';
     return {
@@ -377,7 +391,7 @@ function requireRead(dir: string): void {
   try {
     unread = unreadRounds(dir);
   } catch (err) {
-    throw new HttpError(409, `${(err as Error).message}. Repair that file, or ask the user to move the grill to Done on the page.`);
+    throw new HttpError(409, `${(err as Error).message}, or ask the user to move the grill to Done on the page.`);
   }
   if (unread.length) {
     throw new HttpError(409, `no agent has read round ${unread[0].n}. Read it first: grill-page wait ${shellQuote(dir)}`);
@@ -471,12 +485,8 @@ const sessionById = (id: unknown): Session => {
 
 const openRound = (session: Session, n: unknown): Round => {
   if (typeof n !== 'number') throw new HttpError(400, '"round" must be a number');
-  let round: Round;
-  try {
-    round = readRound(session.dir, n);
-  } catch {
-    throw new HttpError(404, `no round ${n}`);
-  }
+  if (!existsSync(roundPath(session.dir, n))) throw new HttpError(404, `no round ${n}`);
+  const round = readRound(session.dir, n);
   if (round.status !== 'open') {
     throw new HttpError(409, `round ${n} is already ${round.status}`);
   }
@@ -628,7 +638,7 @@ const announceDraft = (tabs: Tabs, session: Session, page: unknown) =>
   tabs.send(channelOf(session), { session: session.id, kind: 'draft', page });
 
 const tellLive: Page['tellLive'] = (tabs, terminals) => {
-  for (const session of readSessions()) {
+  for (const session of knownSessions()) {
     if (!session.agentPane || !terminals.has(session.agentPane.id)) continue;
     tabs.send(channelOf(session), { session: session.id, kind: 'live' });
   }
@@ -767,7 +777,7 @@ const move = async (tabs: Tabs, req: Request['req']) => {
 };
 
 const sessionView = (id: string | null, { base, htmlHref, related, addressOf }: Site) => {
-  const session = summaries(null).find((s) => s.id === id);
+  const session = summaries(null, readSessions()).find((s) => s.id === id);
   if (!session) throw new HttpError(404, `no session ${String(id)}`);
   const pictureHref = (name: string) => `${base}api/picture?${new URLSearchParams({ session: session.id, name })}`;
   const rounds = allRounds(session.dir).map(({ saves: _saves, submitKey: _key, ...round }) => ({
@@ -802,7 +812,7 @@ async function handle({ req, res, path, query, tenant, site }: Request): Promise
     case 'GET events':
       return tabs.open(req, res, `grill:${tenant}`);
     case 'GET api/sessions':
-      return sendJson(res, summaries(tenant).map((s) => ({
+      return sendJson(res, summaries(tenant, readSessions()).map((s) => ({
         ...s,
         unread: unreadIn(s),
         links: sessionLinks(s, base),
@@ -864,10 +874,10 @@ export const grillPage: Page = {
   mount: '',
   localOnly: ['api/push', 'api/done', 'api/close'],
   waiting,
-  tenants: () => readSessions().flatMap((s) => s.tenant ?? []),
+  tenants: () => knownSessions().flatMap((s) => s.tenant ?? []),
   tellLive,
   related,
-  folderOf: (id) => readSessions().find((s) => s.id === id)?.dir,
+  folderOf: (id) => knownSessions().find((s) => s.id === id)?.dir,
   openItems,
   handle,
 };
