@@ -5,7 +5,7 @@ import * as waiting from './src/waiting/waiting.mts';
 
 export { isSuspended, processStart } from './src/waiting/processes.mts';
 export { formatWaiter, type LiveWaiter } from './src/waiting/record.mts';
-export { NOT_FOUND } from './src/waiting/terminal.mts';
+export { NOT_FOUND } from './src/herdr/herdr.mts';
 
 const here = Effect.provideService(Processes, ofThisMachine);
 

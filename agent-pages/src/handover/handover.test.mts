@@ -185,6 +185,73 @@ describe('a handover', () => {
     ]);
   });
 
+  it('that is offered goes on as listed, whoever lives and however far the start of the fresh EA is', async () => {
+    const olds: Record<string, (desk: Desk) => unknown> = {
+      'old waits': ({ waitIn }) => waitIn('t1'),
+      'old does not wait': () => {},
+      'old is gone': ({ old, terminals }) => {
+        terminals.delete('t1');
+        return old.end();
+      },
+    };
+    const launches: Record<string, (at: string) => Partial<Handover>> = {
+      'not started': () => ({ launchedAt: undefined, to: undefined }),
+      'started, terminal unknown': (launchedAt) => ({ launchedAt, to: undefined }),
+      'started in t100': (launchedAt) => ({ launchedAt, to: 't100' }),
+    };
+    const freshes: Record<string, (desk: Desk) => unknown> = {
+      lives: () => {},
+      gone: ({ terminals }) => terminals.delete('t100'),
+      silent: ({ herdr }) => {
+        herdr.instead = () => ({ code: null, stdout: '', stderr: '' });
+      },
+    };
+    const grid = [];
+    for (const [who, prepareOld] of Object.entries(olds)) {
+      for (const [how, launch] of Object.entries(launches)) {
+        for (const minutes of [1, 11]) {
+          const row = [];
+          for (const prepareFresh of Object.values(freshes)) {
+            const desk = deskIn('offered', { since: minutes * 60_000 });
+            updateHandover(desk.dir, 1, launch(desk.hand.launchedAt!));
+            await prepareOld(desk);
+            await prepareFresh(desk);
+            await desk.make().tendHandovers();
+            const runs = desk.herdr.runs().length;
+            const why = handoverOf(desk.dir)!.end?.why;
+            row.push((why ?? 'offered') + (runs ? ', starts one' : ''));
+          }
+          grid.push(`${who}, ${how}, ${minutes} min: ${row.join(' | ')}`);
+        }
+      }
+    }
+    const slow = 'the fresh EA was not ready within 10 minutes';
+    const closed = 'the fresh EA closed before it was ready';
+    const stopped = 'your EA stopped before it was done';
+    const lost = 'both EAs closed before it was done, starts one';
+    // The fresh EA lives | is gone | Herdr is silent.
+    assert.deepStrictEqual(grid, [
+      'old waits, not started, 1 min: offered | offered, starts one | offered',
+      'old waits, not started, 11 min: offered | offered, starts one | offered',
+      'old waits, started, terminal unknown, 1 min: offered | offered, starts one | offered',
+      `old waits, started, terminal unknown, 11 min: ${slow} | ${slow} | ${slow}`,
+      `old waits, started in t100, 1 min: offered | ${closed} | offered`,
+      `old waits, started in t100, 11 min: ${slow} | ${slow} | ${slow}`,
+      'old does not wait, not started, 1 min: offered | offered | offered',
+      `old does not wait, not started, 11 min: offered | ${stopped} | offered`,
+      'old does not wait, started, terminal unknown, 1 min: offered | offered | offered',
+      `old does not wait, started, terminal unknown, 11 min: offered | ${stopped} | offered`,
+      'old does not wait, started in t100, 1 min: offered | offered | offered',
+      `old does not wait, started in t100, 11 min: offered | ${stopped} | offered`,
+      `old is gone, not started, 1 min: offered | ${lost} | offered`,
+      `old is gone, not started, 11 min: offered | ${lost} | offered`,
+      `old is gone, started, terminal unknown, 1 min: offered | ${lost} | offered`,
+      `old is gone, started, terminal unknown, 11 min: offered | ${lost} | offered`,
+      `old is gone, started in t100, 1 min: offered | ${lost} | offered`,
+      `old is gone, started in t100, 11 min: offered | ${lost} | offered`,
+    ]);
+  });
+
   it('gives each agent its place', async () => {
     const other = agentIn('t7');
     const desks: Record<string, () => Desk | Promise<Desk>> = {
