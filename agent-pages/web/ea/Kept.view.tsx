@@ -1,5 +1,7 @@
 import { blocks, clipboardTypes } from '../../message.mjs';
-import { AttachmentChips, CopyButton, elements, rich } from '../shared/ui.js';
+import { AttachmentChips } from '../shared/AttachmentChips.tsx';
+import { CopyButton } from '../shared/CopyButton.tsx';
+import { elements, rich } from '../shared/messages.tsx';
 import type { KeptCard } from './Kept.tsx';
 export function KeptView({
   card,
@@ -40,7 +42,11 @@ export function KeptView({
         <div className="message">
           <header>
             <span className="whose">Message, edited by you</span>
-            <CopyButton label="Copy" name="Copy the message" getTypes={() => clipboardTypes(message)} />
+            <CopyButton
+              label="Copy"
+              name="Copy the message"
+              getTypes={() => clipboardTypes(message)}
+            />
           </header>
           <div className="formatted">{elements(blocks(message))}</div>
         </div>

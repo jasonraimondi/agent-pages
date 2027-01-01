@@ -1,5 +1,5 @@
 import { enterInput } from '../../answer.mjs';
-import { insertMarker, removeMarker, uploadAttachment, uploadFailed } from '../shared/ui.js';
+import { insertMarker, removeMarker, uploadAttachment, uploadFailed } from '../shared/uploads.ts';
 import type { AttachmentView } from '../../attach.ts';
 import { draw } from './desk.ts';
 import { overall, changed, overallDraft } from './answers.ts';

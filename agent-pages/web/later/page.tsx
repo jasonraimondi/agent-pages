@@ -1,4 +1,4 @@
-import { render } from '../view.js';
+import { render } from '../shared/render.tsx';
 import { refreshAttention } from '../shell/blocked.ts';
 import { refreshPages } from '../shell/navigation.ts';
 import { connectEvents, type Status } from '../shared/events.ts';
@@ -55,8 +55,8 @@ draw();
 addEventListener('hashchange', returnToPlace);
 const refresh = () => {
   load(0);
-  refreshPages();
-  refreshAttention();
+  void refreshPages();
+  void refreshAttention();
 };
 connectEvents({
   channel: 'later',

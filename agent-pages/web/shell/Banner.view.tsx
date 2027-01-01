@@ -1,4 +1,5 @@
-import { AddressButton, GoButton } from '../shared/ui.js';
+import { AddressButton } from '../shared/AddressButton.tsx';
+import { GoButton } from '../shared/GoButton.tsx';
 import type { Blocked } from './blocked.ts';
 
 type Row = { alert: Blocked; headline: string; label: string; waited: string };
@@ -18,7 +19,12 @@ export function BannerView({ rows }: { rows: Row[] }) {
             {alert.agent}{' '}
             {alert.tenantName && (
               <span className="where">
-                in {alert.tenantHref ? <a href={alert.tenantHref}>{alert.tenantName}</a> : alert.tenantName}
+                in{' '}
+                {alert.tenantHref ? (
+                  <a href={alert.tenantHref}>{alert.tenantName}</a>
+                ) : (
+                  alert.tenantName
+                )}
               </span>
             )}
           </span>

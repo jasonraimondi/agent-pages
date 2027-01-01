@@ -20,8 +20,11 @@ export function Saved(talk: Talk, { open, onToggle }: Props) {
     const starting = Boolean(start && !start.refused);
     const own = start ?? talk.messages().find((m) => m.workstream === workstream && m.size);
     const what = start ? 'started' : 'asked for';
-    const problem = own?.refused ? `Not ${what}: ${own.refused}`
-      : own?.failed ? `Not ${what} yet: ${own.failed}. Trying again…` : '';
+    const problem = own?.refused
+      ? `Not ${what}: ${own.refused}`
+      : own?.failed
+        ? `Not ${what} yet: ${own.failed}. Trying again…`
+        : '';
     // Two devices that see the same idea make one request, also when he picked something else on each.
     const key = `ticket-${workstream}-${asks}`;
     const message = talk.messages().find((m) => m.key === key);
@@ -30,27 +33,52 @@ export function Saved(talk: Talk, { open, onToggle }: Props) {
     function make() {
       if (wish === 'card') location.hash = encodeURIComponent(workstream);
       else if (!wish && !asking && wanted) {
-        talk.post({ key, workstream, mode: 'ticket', size: wanted.size, place: wanted.place, text, attachments });
+        talk.post({
+          key,
+          workstream,
+          mode: 'ticket',
+          size: wanted.size,
+          place: wanted.place,
+          text,
+          attachments,
+        });
       }
     }
     return {
-      idea, starting, problem, retrying: Boolean(own?.failed && !own.refused),
+      idea,
+      starting,
+      problem,
+      retrying: Boolean(own?.failed && !own.refused),
       late: idea.state !== 'sent' && talk.isLate(idea),
       delivery: `${clockTime(idea.at)} · ${idea.state === 'sent' ? 'Saved' : talk.stateText(idea)}`,
       words: idea.words?.map((line) => deliveryOf(talk, line)),
       selected: wanted?.value,
       showChoices: !wish && !asking,
       makeDisabled: asking || wish === 'asked',
-      makeLabel: wish === 'card' ? 'Open its card' : wish ? 'Ticket asked for' : asking ? 'Asking…' : 'Make a ticket',
+      makeLabel:
+        wish === 'card'
+          ? 'Open its card'
+          : wish
+            ? 'Ticket asked for'
+            : asking
+              ? 'Asking…'
+              : 'Make a ticket',
       onPick: (value: string) => talk.pick(workstream, value),
       onMake: make,
       onStart: () => talk.post({ key: startKey, workstream, mode: 'auto', text, attachments }),
     };
   });
   // What a new ticket starts with, for each place that this repository can have one made in.
-  const howMade = view?.ticketPlaces?.map((place, _, { length }) => ({
-    linear: `A ticket ${length > 1 ? 'for Linear ' : ''}starts as a draft on this page. Nothing reaches Linear before you approve it.`,
-    local: 'Your EA makes a ticket on this Mac by itself, and you can change it later.',
-  }[place])).join(' ');
-  return <SavedView open={open} onToggle={onToggle} choices={choices} rows={rows} howMade={howMade} />;
+  const howMade = view?.ticketPlaces
+    ?.map(
+      (place, _, { length }) =>
+        ({
+          linear: `A ticket ${length > 1 ? 'for Linear ' : ''}starts as a draft on this page. Nothing reaches Linear before you approve it.`,
+          local: 'Your EA makes a ticket on this Mac by itself, and you can change it later.',
+        })[place],
+    )
+    .join(' ');
+  return (
+    <SavedView open={open} onToggle={onToggle} choices={choices} rows={rows} howMade={howMade} />
+  );
 }

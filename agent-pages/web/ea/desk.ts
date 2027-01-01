@@ -1,5 +1,7 @@
-import { drawer, drawHeader } from '../shell/pages.js';
-import { newKey, rememberPlace } from '../shared/ui.js';
+import { drawer } from '../shell/drawer.ts';
+import { drawHeader } from '../shell/navigation.ts';
+import { newKey } from '../shared/requests.ts';
+import { rememberPlace } from '../shared/place.ts';
 
 export const $ = (selector: string, root: ParentNode = document) =>
   root.querySelector<HTMLElement>(selector);

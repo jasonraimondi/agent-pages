@@ -1,14 +1,11 @@
 import { submitLabel } from '../../blank.mjs';
-import { NEW } from './conversation.ts';
-import {
-  AddressButton,
-  CancelUploads,
-  ConnectionBanner,
-  failedLine,
-  GoButton,
-  rich,
-  UnreadLine,
-} from '../shared/ui.js';
+import { NEW } from './conversation-types.ts';
+import { AddressButton } from '../shared/AddressButton.tsx';
+import { CancelUploads } from '../shared/CancelUploads.tsx';
+import { ConnectionBanner } from '../shared/ConnectionBanner.tsx';
+import { failedLine } from '../shared/failures.tsx';
+import { GoButton } from '../shared/GoButton.tsx';
+import { rich, UnreadLine } from '../shared/messages.tsx';
 import { plural } from './desk.ts';
 import { talk, linear } from './messages.ts';
 import { Kept } from './Kept.tsx';

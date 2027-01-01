@@ -1,4 +1,4 @@
-import { render } from '../view.js';
+import { render } from '../shared/render.tsx';
 import { ready, statusShown, waiting } from '../../answer.mjs';
 import { $ } from './desk.ts';
 import { answers, answersOf } from './answers.ts';

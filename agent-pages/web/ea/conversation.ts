@@ -1,12 +1,23 @@
 import { insertMarker, uploadAttachment } from '../shared/uploads.ts';
 import { createOutbox } from './conversation-outbox.ts';
 import { failure, isAttachment, isTyped, storage } from './conversation-storage.ts';
-import { fieldId, LONG_MS, modesFor, NEW, TICKET, ticketIn, WISHES, duration,
-  type BriefView, type ComposerDraft, type PendingMessage, type ShownLine, type Work } from './conversation-types.ts';
+import {
+  fieldId,
+  LONG_MS,
+  modesFor,
+  NEW,
+  TICKET,
+  ticketIn,
+  WISHES,
+  duration,
+  type BriefView,
+  type ComposerDraft,
+  type PendingMessage,
+  type ShownLine,
+  type Work,
+} from './conversation-types.ts';
 import { Conversation, Steer, NewRequest, TicketStart, DraftUpdate } from './ConversationParts.tsx';
 import { Saved } from './Saved.tsx';
-
-export { clockTime, duration, MODES, NEW } from './conversation-types.ts';
 
 type Options = {
   desk: string;
@@ -30,8 +41,18 @@ function conversationState({ desk, getView, draw, load, sent, showTickets, goTo 
 
   const store = storage(desk);
   const { save, saved, move } = store;
-  const blank = (id: string): ComposerDraft => ({ text: '', mode: modesFor(id)[0], attachments: [], open: false, error: '', lacksFile: false, uploading: 0, name: '' });
-  for (const [id, typed] of saved('typed', isTyped)) composers.set(id, { ...blank(id), ...typed, open: true });
+  const blank = (id: string): ComposerDraft => ({
+    text: '',
+    mode: modesFor(id)[0],
+    attachments: [],
+    open: false,
+    error: '',
+    lacksFile: false,
+    uploading: 0,
+    name: '',
+  });
+  for (const [id, typed] of saved('typed', isTyped))
+    composers.set(id, { ...blank(id), ...typed, open: true });
 
   function composer(id: string) {
     const own = composers.get(id) ?? blank(id);
@@ -54,7 +75,10 @@ function conversationState({ desk, getView, draw, load, sent, showTickets, goTo 
   const linkOf = () => getView()?.links.message;
   const box = createOutbox({ store, linkOf, draw, load, sent });
   const { flush, post, drop } = box;
-  const ticketWishes = () => (getView()?.ticketPlaces ?? []).flatMap((place) => WISHES[place].map((wish) => ({ ...wish, place, value: `${place}/${wish.size}` })));
+  const ticketWishes = () =>
+    (getView()?.ticketPlaces ?? []).flatMap((place) =>
+      WISHES[place].map((wish) => ({ ...wish, place, value: `${place}/${wish.size}` })),
+    );
 
   function send(id: string) {
     const { text: typed, mode, attachments, uploading } = composer(id);
@@ -63,12 +87,21 @@ function conversationState({ desk, getView, draw, load, sent, showTickets, goTo 
     const max = getView()?.maxMessage ?? Infinity;
     if (uploading) return change(id, { error: 'A file is still uploading.' });
     if (!text.trim()) return change(id, { error: 'Write a message first.' });
-    if (text.length > max) return change(id, { error: `This is ${(text.length - max).toLocaleString()} characters too long.` });
+    if (text.length > max)
+      return change(id, {
+        error: `This is ${(text.length - max).toLocaleString()} characters too long.`,
+      });
     // A mode counts for one message, so that no later one starts a build by accident.
     const isNew = id === NEW || Boolean(ticket);
     change(id, { text: '', mode: blank(id).mode, attachments: [], open: !isNew });
     if (isNew) close(id);
-    post({ workstream: isNew ? null : id, ticket, mode, text, attachments: attachments.filter((a) => text.includes(a.marker)) });
+    post({
+      workstream: isNew ? null : id,
+      ticket,
+      mode,
+      text,
+      attachments: attachments.filter((a) => text.includes(a.marker)),
+    });
   }
 
   async function upload(id: string, file: File) {
@@ -84,12 +117,23 @@ function conversationState({ desk, getView, draw, load, sent, showTickets, goTo 
       const attachment = await uploadAttachment(link, query, file);
       if (!isAttachment(attachment)) throw new Error('the answer of the server cannot be read');
       const field = document.getElementById(fieldId(id));
-      const text = field instanceof HTMLTextAreaElement ? insertMarker(field, attachment.marker) : `${own.text} ${attachment.marker} `.trimStart();
+      const text =
+        field instanceof HTMLTextAreaElement
+          ? insertMarker(field, attachment.marker)
+          : `${own.text} ${attachment.marker} `.trimStart();
       own.uploading -= 1;
-      change(id, { text, attachments: [...own.attachments, attachment], error: own.error, lacksFile: own.lacksFile });
+      change(id, {
+        text,
+        attachments: [...own.attachments, attachment],
+        error: own.error,
+        lacksFile: own.lacksFile,
+      });
     } catch (err) {
       own.uploading -= 1;
-      Object.assign(own, { error: `Upload failed (${file.name || 'file'}): ${failure(err).message}`, lacksFile: true });
+      Object.assign(own, {
+        error: `Upload failed (${file.name || 'file'}): ${failure(err).message}`,
+        lacksFile: true,
+      });
       draw();
     } finally {
       uploads -= 1;
@@ -115,9 +159,12 @@ function conversationState({ desk, getView, draw, load, sent, showTickets, goTo 
     if (state === 'acted') return 'Acted on';
     const waited = now() - (since ?? NaN);
     if (waited < LONG_MS) return state === 'sent' ? 'Sent' : 'Received';
-    return state === 'sent' ? `Sent, not received for ${duration(waited)}` : `Received ${duration(waited)} ago, no action yet`;
+    return state === 'sent'
+      ? `Sent, not received for ${duration(waited)}`
+      : `Received ${duration(waited)} ago, no action yet`;
   }
-  const isLate = ({ state, since }: Pick<ShownLine, 'state' | 'since'>) => (state === 'sent' || state === 'received') && now() - (since ?? NaN) >= LONG_MS;
+  const isLate = ({ state, since }: Pick<ShownLine, 'state' | 'since'>) =>
+    (state === 'sent' || state === 'received') && now() - (since ?? NaN) >= LONG_MS;
 
   function focusField(id: string) {
     const field = document.getElementById(fieldId(id));
@@ -131,11 +178,16 @@ function conversationState({ desk, getView, draw, load, sent, showTickets, goTo 
   }
 
   function edit({ key, text, mode, attachments, workstream, ticket }: PendingMessage) {
-    const id = ticket ? TICKET + ticket : workstream ?? NEW;
+    const id = ticket ? TICKET + ticket : (workstream ?? NEW);
     if (ticket) showTickets();
     const own = composer(id);
     drop(key);
-    change(id, { text: own.text.trim() ? `${text}\n\n${own.text}` : text, mode, attachments: [...attachments, ...own.attachments], open: true });
+    change(id, {
+      text: own.text.trim() ? `${text}\n\n${own.text}` : text,
+      mode,
+      attachments: [...attachments, ...own.attachments],
+      open: true,
+    });
     document.getElementById(fieldId(id))?.focus();
   }
 
@@ -146,18 +198,39 @@ function conversationState({ desk, getView, draw, load, sent, showTickets, goTo 
   }
 
   return {
-    getView, linkOf, composer, change, send, upload, close, goOn, open, edit, again, post, isLate,
-    messages: box.messages, landed: box.landed, ticketWishes,
-    pendingOf: (workstream: string | null) => box.messages().filter((m) => m.workstream === workstream && !m.size),
-    expand(id: string) { expanded = id; void load(); },
+    getView,
+    linkOf,
+    composer,
+    change,
+    send,
+    upload,
+    close,
+    goOn,
+    open,
+    edit,
+    again,
+    post,
+    isLate,
+    messages: box.messages,
+    landed: box.landed,
+    ticketWishes,
+    pendingOf: (workstream: string | null) =>
+      box.messages().filter((m) => m.workstream === workstream && !m.size),
+    expand(id: string) {
+      expanded = id;
+      void load();
+    },
     pickOf: (id: string) => picks.get(id),
-    pick(id: string, value: string) { picks.set(id, value); draw(); },
+    pick(id: string, value: string) {
+      picks.set(id, value);
+      draw();
+    },
     /** The numbers of the tickets whose form is open. */
     openTickets: () => [...composers].flatMap(([id, own]) => (own.open && ticketIn(id)) || []),
     /** What the page asks the server for: the whole of the conversation that the user opened, and the end of the others. */
     query: () => (expanded ? `?${new URLSearchParams({ all: expanded })}` : ''),
     /** Follows a new view. What the user typed moves with a conversation that goes on in another workstream. */
-    follow(view: BriefView) {
+    follow(this: void, view: BriefView) {
       skew = Date.now() - (view.now ?? Date.now());
       for (const [from, to] of Object.entries(view.folded ?? {})) {
         const typed = composers.get(from);
@@ -175,31 +248,48 @@ function conversationState({ desk, getView, draw, load, sent, showTickets, goTo 
       box.followView(view);
     },
     /** Workstreams that are gone from the view while a message to them is typed or on its way. */
-    orphans(ids: Set<string>) {
+    orphans(this: void, ids: Set<string>) {
       const wanted = new Map<string, string | undefined>([
-        ...[...composers].filter(([id, own]) => id !== NEW && !ticketIn(id) && own.text.trim()).map(([id, own]) => [id, own.name] satisfies [string, string]),
-        ...box.messages().flatMap(({ workstream, size, key }) =>
-          workstream !== null && !size && !key.startsWith('start-')
-            ? [[workstream, composers.get(workstream)?.name] satisfies [string, string | undefined]]
-            : []),
+        ...[...composers]
+          .filter(([id, own]) => id !== NEW && !ticketIn(id) && own.text.trim())
+          .map(([id, own]) => [id, own.name] satisfies [string, string]),
+        ...box
+          .messages()
+          .flatMap(({ workstream, size, key }) =>
+            workstream !== null && !size && !key.startsWith('start-')
+              ? [
+                  [workstream, composers.get(workstream)?.name] satisfies [
+                    string,
+                    string | undefined,
+                  ],
+                ]
+              : [],
+          ),
       ]);
-      return [...wanted].filter(([id]) => !ids.has(id)).map(([id, name]) => ({ id, name: name || id }));
+      return [...wanted]
+        .filter(([id]) => !ids.has(id))
+        .map(([id, name]) => ({ id, name: name || id }));
     },
     /** Takes what was typed and not yet sent along to the desk that the first message made. */
-    moveTo(id: string) {
+    moveTo(this: void, id: string) {
       move(id);
       box.clear();
     },
     /** The composers that hold a text which was not sent, by the id of their workstream. */
-    typed: () => [...composers].filter(([id, own]) => !ticketIn(id) && own.text.trim()).map(([id]) => id),
+    typed: () =>
+      [...composers].filter(([id, own]) => !ticketIn(id) && own.text.trim()).map(([id]) => id),
     late: (ws: Work) => ws.conversation?.lines.find(isLate),
     stateText,
     flush,
     /** Whether a reload would lose something, or take the caret out of a message. */
-    busy: () => box.messages().length > 0 || uploads > 0 ||
+    busy: () =>
+      box.messages().length > 0 ||
+      uploads > 0 ||
       [...composers].some(([id, own]) => {
         const field = document.getElementById(fieldId(id));
-        return Boolean(field && (own.lacksFile || (own.text.trim() && document.activeElement === field)));
+        return Boolean(
+          field && (own.lacksFile || (own.text.trim() && document.activeElement === field)),
+        );
       }),
     unsent: () => box.messages().length > 0,
   };

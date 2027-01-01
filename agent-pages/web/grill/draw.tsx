@@ -1,4 +1,4 @@
-import { render } from '../view.js';
+import { render } from '../shared/render.tsx';
 import { drawSessions } from './shelf.tsx';
 import { Session } from './Session.tsx';
 

@@ -1,4 +1,4 @@
-import { MODES } from '../ea/conversation.js';
+import { MODES } from '../ea/conversation-types.ts';
 import { failedLine } from '../shared/failures.tsx';
 import type { Repository } from '../../ea/server.ts';
 import { modesFor, type Draft } from './start-drafts.ts';

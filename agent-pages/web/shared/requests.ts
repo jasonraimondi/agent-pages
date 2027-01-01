@@ -30,6 +30,7 @@ export async function request(
     }
     const error = data && typeof data === 'object' && 'error' in data && data.error;
     throw Object.assign(
+      // oxlint-disable-next-line typescript/no-base-to-string -- Preserve the error text for non-string replies too.
       new Error((error ? String(error) : '') || text.trim() || `the server answered ${res.status}`),
       { status: res.status, ...(data ? { data } : {}) },
     );

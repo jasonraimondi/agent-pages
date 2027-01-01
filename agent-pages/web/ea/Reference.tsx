@@ -1,4 +1,4 @@
-import { clockTime, duration } from './conversation.ts';
+import { clockTime, duration } from './conversation-types.ts';
 import { openFolds } from './desk.ts';
 import { past, toggleFold, loadPast } from './folds.ts';
 import { view, viewAt } from './brief.ts';
@@ -57,7 +57,7 @@ export function PastAnswers({ ws }: { ws: Card }) {
   function onToggle(e: React.ToggleEvent<HTMLDetailsElement>) {
     if (e.target !== e.currentTarget) return;
     toggleFold(foldKey)(e);
-    if (e.currentTarget.open && ws.past) loadPast({ ...ws, past: ws.past });
+    if (e.currentTarget.open && ws.past) void loadPast({ ...ws, past: ws.past });
   }
   return (
     <PastAnswersView

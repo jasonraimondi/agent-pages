@@ -1,16 +1,12 @@
 import type { AttachmentView } from '../../attach.ts';
 import type { Item as BriefItem } from '../../ea/brief.ts';
 import type { Shown } from '../../excerpt.ts';
-import {
-  AttachmentChips,
-  CopyButton,
-  failedLine,
-  Figures,
-  PanelAnswers,
-  peerTags,
-  rich,
-  willExplain,
-} from '../shared/ui.js';
+import { AttachmentChips } from '../shared/AttachmentChips.tsx';
+import { CopyButton } from '../shared/CopyButton.tsx';
+import { failedLine } from '../shared/failures.tsx';
+import { Figures } from '../shared/Figures.tsx';
+import { PanelAnswers, peerTags, rich } from '../shared/messages.tsx';
+import { willExplain } from '../shared/uploads.ts';
 import { atEnd } from './atEnd.ts';
 import { ItemConflict } from './Conflicts.tsx';
 import { Message } from './Message.tsx';
@@ -98,14 +94,24 @@ export function ItemView({
 }: Props) {
   const { key, kind } = answer;
   return (
-    <details className="item" data-answer={key} open={answer.opened} data-state={state} onToggle={toggle}>
+    <details
+      className="item"
+      data-answer={key}
+      open={answer.opened}
+      data-state={state}
+      onToggle={toggle}
+    >
       <summary id={`${key}/summary`}>
         {'level' in item ? (
-          <span className={`tag ${item.level}`}>{item.level[0].toUpperCase() + item.level.slice(1)}</span>
+          <span className={`tag ${item.level}`}>
+            {item.level[0].toUpperCase() + item.level.slice(1)}
+          </span>
         ) : null}
         <h4>
           {rich(conflictName)}
-          {'question' in item && item.escalated ? <span className="tag escalated">Your call</span> : null}
+          {'question' in item && item.escalated ? (
+            <span className="tag escalated">Your call</span>
+          ) : null}
         </h4>
         <span className="state" title={state === 'sent' ? sent : ''}>
           {hasConflict ? (
@@ -126,7 +132,11 @@ export function ItemView({
         </span>
       </summary>
 
-      {'question' in item ? <p>{rich(item.question)}</p> : item.detail ? <p>{rich(item.detail)}</p> : null}
+      {'question' in item ? (
+        <p>{rich(item.question)}</p>
+      ) : item.detail ? (
+        <p>{rich(item.detail)}</p>
+      ) : null}
       <Figures item={key} contexts={contexts} />
       {'level' in item ? (
         <p className="proposal">
@@ -248,11 +258,17 @@ export function ItemView({
         notes={answer.notes}
         onRemove={isLocked ? undefined : removeAttachment}
       />
-      {!isLocked && answer.unclear ? <div className="unsent">{willExplain(answer.notes)}</div> : null}
+      {!isLocked && answer.unclear ? (
+        <div className="unsent">{willExplain(answer.notes)}</div>
+      ) : null}
       <div className={savedClass} aria-live="polite">
         {later.problem ? failedLine(later.problem) : saved}
       </div>
-      <ItemConflict answer={answer} name={conflictName} field={answer.editing ? `${key}/message` : notesId} />
+      <ItemConflict
+        answer={answer}
+        name={conflictName}
+        field={answer.editing ? `${key}/message` : notesId}
+      />
     </details>
   );
 }

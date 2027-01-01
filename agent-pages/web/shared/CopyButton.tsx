@@ -1,4 +1,4 @@
-import { copyText } from '../shell/pages.js';
+import { copyText } from '../shell/clipboard.ts';
 import { useEffect, useState, useRef, type Ref } from 'react';
 import { CopyButtonView } from './CopyButton.view.tsx';
 

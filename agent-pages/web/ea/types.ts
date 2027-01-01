@@ -91,7 +91,10 @@ type Target = {
   failed: { name: string }[];
   attachments: AttachmentView[];
 };
-export type Answer = Omit<ReturnType<typeof emptyAnswer>, 'item' | 'sent' | 'held' | 'attachments'> &
+export type Answer = Omit<
+  ReturnType<typeof emptyAnswer>,
+  'item' | 'sent' | 'held' | 'attachments'
+> &
   Target & {
     key: string;
     kind: Asked['kind'];

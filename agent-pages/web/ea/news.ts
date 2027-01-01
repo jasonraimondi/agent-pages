@@ -1,5 +1,5 @@
-import { announce } from '../shell/pages.js';
-import { notifyOnce } from '../shared/ui.js';
+import { announce } from '../shell/clipboard.ts';
+import { notifyOnce } from '../shared/notifications.ts';
 import { deskChannel, plural } from './desk.ts';
 import { current } from './navigation.ts';
 import { view } from './brief.ts';
@@ -10,7 +10,7 @@ export function notify(before: BriefView, fresh: Card[], count: number) {
   if (count === 0) return;
   // The server names the news after the brief that brought it, which a later one can have replaced before this page loads.
   const broughtBy = view!.newsIn! > before.n ? view!.newsIn : view!.n;
-  notifyOnce(
+  void notifyOnce(
     `brief:${deskChannel}:${broughtBy}`,
     `${view!.title}: waiting on you`,
     {
@@ -39,7 +39,7 @@ export function tellReplies(isUpdate: boolean) {
     lastReply = Math.max(lastReply, newest);
     if (!isUpdate || newest <= known) continue;
     announce(`Your EA replied in ${ws.name}`);
-    notifyOnce(
+    void notifyOnce(
       `reply:${deskChannel}:${newest}`,
       `${ws.name}: your EA replied`,
       { body: view!.title, tag: `reply:${deskChannel}:${ws.id}` },

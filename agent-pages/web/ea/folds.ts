@@ -1,4 +1,5 @@
-import { holdStill, request } from '../shared/ui.js';
+import { holdStill } from '../shared/place.ts';
+import { request } from '../shared/requests.ts';
 import type { PastAnswer } from '../../ea/log.ts';
 import { draw, openFolds } from './desk.ts';
 import { view } from './brief.ts';
@@ -65,7 +66,7 @@ export function refreshPast() {
       openFolds.has(`${ws.id}/past`) &&
       (shown?.count !== ws.past.count || shown?.missing !== (ws.past.unreadable ?? 0))
     ) {
-      loadPast({ ...ws, past: ws.past });
+      void loadPast({ ...ws, past: ws.past });
     }
   }
 }

@@ -1,5 +1,5 @@
 import { asksSame, conflicts, followInput, isSameItem, locked, unsaved } from '../../answer.mjs';
-import { holdCard, holdStill } from '../shared/ui.js';
+import { holdCard, holdStill } from '../shared/place.ts';
 import type { Conversation } from '../../ea/conversation.ts';
 import { $, draw, returnToPlace } from './desk.ts';
 import { unfold, refreshPast } from './folds.ts';
@@ -130,7 +130,7 @@ export function show(next: BriefView, asked: number) {
       freshCount += wsFresh;
     }
   }
-  for (const key of [...answers.keys()]) if (!keys.has(key)) letGo(key);
+  for (const key of Array.from(answers.keys())) if (!keys.has(key)) letGo(key);
   const beforeOverall = overall.input.notes;
   const hadConflict = conflicts(overall).length > 0;
   overall.unsure = followInput(
@@ -145,7 +145,7 @@ export function show(next: BriefView, asked: number) {
     if (overall.input.notes.trim()) markOutdated();
   }
   if (conflicts(overall).length) overallDraft.pause();
-  else if (hadConflict && overallDraft.pending()) overallDraft.save();
+  else if (hadConflict && overallDraft.pending()) void overallDraft.save();
   if (!overallDraft.unsaved() && conflicts(overall).length === 0) {
     overall.attachments = view.attachments ?? [];
   } else if (view.attachments?.length) {
@@ -166,7 +166,7 @@ export function show(next: BriefView, asked: number) {
     [...answers.values()].some((a) => a.unsure && !a.draft.unsaved()) ||
     (overall.unsure && !overallDraft.unsaved())
   ) {
-    load({ resend: false });
+    void load({ resend: false });
   }
 
   // A replaced answer has new elements, so the field the user was in is found again by its id.

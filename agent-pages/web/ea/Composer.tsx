@@ -5,9 +5,25 @@ import type { Talk } from './conversation.ts';
 import { fieldId, isMode, MODES, modesFor, ticketIn, type Work } from './conversation-types.ts';
 import { ComposerView } from './Composer.view.tsx';
 
-type Props = { talk: Talk; id: string; label: string; closable?: boolean; ws?: Work; cannot?: string; isLocal?: boolean };
+type Props = {
+  talk: Talk;
+  id: string;
+  label: string;
+  closable?: boolean;
+  ws?: Work;
+  cannot?: string;
+  isLocal?: boolean;
+};
 
-export function Composer({ talk, id, label, closable = false, ws, cannot = '', isLocal = false }: Props) {
+export function Composer({
+  talk,
+  id,
+  label,
+  closable = false,
+  ws,
+  cannot = '',
+  isLocal = false,
+}: Props) {
   const own = talk.composer(id);
   const field = fieldId(id);
   const picker = useRef<HTMLInputElement>(null);
@@ -33,24 +49,48 @@ export function Composer({ talk, id, label, closable = false, ws, cannot = '', i
     document.getElementById(field)?.focus();
   }
 
-  return <ComposerView
-    field={field} label={label} text={own.text} attachments={own.attachments} mode={own.mode} modes={modesFor(id)}
-    dropping={dropping} picker={picker} canAttach={canAttach} canClose={closable && !own.text}
-    showModes={!ws} disabled={Boolean(cannot && !ws)}
-    submitLabel={ws ? 'Go on there' : ticket ? `Start ${ticket}` : 'Send'}
-    hint={ws ? undefined : (isLocal && MODES[own.mode].localHint) || MODES[own.mode].hint}
-    error={own.error || (own.uploading ? 'Uploading…' : cannot)}
-    onSubmit={submit} onRemove={remove} onClose={() => talk.close(id)}
-    onInput={(e) => talk.change(id, { text: e.currentTarget.value })}
-    onMode={(e) => {
-      const mode = e.currentTarget.value;
-      if (isMode(mode)) talk.change(id, { mode });
-    }}
-    onPaste={(e) => takeFrom(e, e.clipboardData?.files)}
-    onDragOver={(e) => { if (canAttach) { e.preventDefault(); setDropping(true); } }}
-    onDragLeave={() => setDropping(false)}
-    onDrop={(e) => { setDropping(false); takeFrom(e, e.dataTransfer?.files); }}
-    onPick={() => picker.current?.click()}
-    onFiles={(e) => { take(e.currentTarget.files); e.currentTarget.value = ''; }}
-  />;
+  return (
+    <ComposerView
+      field={field}
+      label={label}
+      text={own.text}
+      attachments={own.attachments}
+      mode={own.mode}
+      modes={modesFor(id)}
+      dropping={dropping}
+      picker={picker}
+      canAttach={canAttach}
+      canClose={closable && !own.text}
+      showModes={!ws}
+      disabled={Boolean(cannot && !ws)}
+      submitLabel={ws ? 'Go on there' : ticket ? `Start ${ticket}` : 'Send'}
+      hint={ws ? undefined : (isLocal && MODES[own.mode].localHint) || MODES[own.mode].hint}
+      error={own.error || (own.uploading ? 'Uploading…' : cannot)}
+      onSubmit={submit}
+      onRemove={remove}
+      onClose={() => talk.close(id)}
+      onInput={(e) => talk.change(id, { text: e.currentTarget.value })}
+      onMode={(e) => {
+        const mode = e.currentTarget.value;
+        if (isMode(mode)) talk.change(id, { mode });
+      }}
+      onPaste={(e) => takeFrom(e, e.clipboardData?.files)}
+      onDragOver={(e) => {
+        if (canAttach) {
+          e.preventDefault();
+          setDropping(true);
+        }
+      }}
+      onDragLeave={() => setDropping(false)}
+      onDrop={(e) => {
+        setDropping(false);
+        takeFrom(e, e.dataTransfer?.files);
+      }}
+      onPick={() => picker.current?.click()}
+      onFiles={(e) => {
+        take(e.currentTarget.files);
+        e.currentTarget.value = '';
+      }}
+    />
+  );
 }
