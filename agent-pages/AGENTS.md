@@ -73,11 +73,11 @@ A push from newer code stops the running server before it starts its own, so a p
 
 They go the way of a picture: the same fields, the folder `pictures/` and the route `api/picture`. `media.ts` takes only what both Safari and Chrome play, and Safari plays a video only from a server that answers ranges (`sendMediaIn`).
 
-A push can give an item new elements while the user listens. `Player` in `ui.js` moves the old player into them within the same drawing, because a browser stops one only when it is still off the page afterwards. So give a player no other way onto the page, except in the viewer. It finds the old player by item and address, because two items can show the same file. A player that a fold hides pauses and keeps its place (`pauseHidden`). A tab that plays does not reload by itself.
+A push can give an item new elements while the user listens. `Player` in `web/shared/Player.tsx` moves the old player into them within the same drawing, because a browser stops one only when it is still off the page afterwards. So give a player no other way onto the page, except in the viewer. It finds the old player by item and address, because two items can show the same file. A player that a fold hides pauses and keeps its place (`pauseHidden`). A tab that plays does not reload by itself.
 
 ### The viewer
 
-A plain click on a picture, or on an attachment that is a picture, sound or video, opens it in the one `<dialog>` that `view` in `ui.js` makes. The link stays a link to the file, so a click with a key held opens a tab.
+A plain click on a picture, or on an attachment that is a picture, sound or video, opens it in the one `<dialog>` that `view` in `web/shared/dialog.ts` makes. The link stays a link to the file, so a click with a key held opens a tab.
 
 - The dialog stands in `body`, outside of what a page draws, so no update takes it away or starts its player over. Its player is not a `Player`, and it goes when the dialog closes.
 - The page behind must not scroll, and Chrome keeps no place on such a page. So whatever changes a page while it may be open goes through `holdStill`, and asks `seenNow` and `hasAnchoring` in place of `elementFromPoint` and `overflow-anchor`.
@@ -96,7 +96,7 @@ An HTML file is checked and copied like a picture (`html` in `pictures.ts`), but
 
 ### Scripts
 
-Edit the browser files in `web/`. A page draws from the root with React and htm through `web/view.js`. Keyed lists keep the field the user is typing in across a push.
+Edit the browser files in `web/`. A page draws from the root with React through `web/view.js`. The pages still use htm and import the shared TSX components through `web/shared/ui.js`. Keyed lists keep the field the user is typing in across a push.
 
 `build.ts` builds the HTML inputs in `entries` of `installed.ts`. Keep each at the depth of its served URL, with relative links so the token and tenant survive. Use `shell/root.js` for requests from shared code. Load all scripts up front. The server only serves hashed JS and CSS from the current and preceding builds. Keep the shared style before the page style and preserve native `light-dark()` for manual themes. When adding a shared module outside `web/` or a package for the browser, include it in `buildId` and the staged install.
 
@@ -128,7 +128,7 @@ The server tells open tabs of changed page files with the next keepalive or stre
 
 ## Notifications
 
-Each open Briefs, Grills, Slack or Later page tells the user of the news of every tenant. The settings and `/` have no stream, so they tell of nothing. A route that has news calls `Tabs.notify()`, whose `Notice` reaches each tab through the stream, and `connectEvents` passes it to `notifyOnce` of `ui.js`. That shows it in one tab of the browser, whichever takes the lock for its `id` first, and in none when a tab says that the user sees it there. So the other tabs wait a second. The only tab does not, because its news would be lost if it left its page meanwhile. Blocked agents come the same way from `attention.js`. The page of a brief also finds new items and replies by itself when it loads the brief, because a notice that is sent while it has no connection is lost: it makes the same `id` as the server, so change both together. A later brief can replace the one that brought the news before the page loads it, so the view names that one as `newsIn`.
+Each open Briefs, Grills, Slack or Later page tells the user of the news of every tenant. The settings and `/` have no stream, so they tell of nothing. A route that has news calls `Tabs.notify()`, whose `Notice` reaches each tab through the stream, and `connectEvents` passes it to `notifyOnce` of `web/shared/notifications.ts`. That shows it in one tab of the browser, whichever takes the lock for its `id` first, and in none when a tab says that the user sees it there. So the other tabs wait a second. The only tab does not, because its news would be lost if it left its page meanwhile. Blocked agents come the same way from `attention.js`. The page of a brief also finds new items and replies by itself when it loads the brief, because a notice that is sent while it has no connection is lost: it makes the same `id` as the server, so change both together. A later brief can replace the one that brought the news before the page loads it, so the view names that one as `newsIn`.
 
 ## Blocked and working agents
 
