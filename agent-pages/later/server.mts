@@ -12,10 +12,6 @@ export const laterPage: Page = {
   // Always 0, because what he put off waits on nobody.
   waiting: () => 0,
   aside: () => putOffItems('').reduce((sum, { items }) => sum + items.length, 0),
-  tenants: () => [],
-  tellLive() {},
-  related: () => [],
-  openItems: () => [],
   async handle({ req, res, path, tenant, site }) {
     if (tenant === null) return sendText(res, 404, 'not found');
     switch (`${req.method} ${path}`) {

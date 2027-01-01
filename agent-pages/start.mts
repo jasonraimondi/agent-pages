@@ -193,7 +193,7 @@ export function sendToStartPage(res: ServerResponse): void {
 
 /** The page at `/`: a link to each open brief and grill of every tenant, and nothing to answer. */
 export function sendStartPage(res: ServerResponse, pages: Page[], root: string, blockedIn: BlockedIn): void {
-  const tenants = groups(pages.flatMap((page) => page.openItems(root)), blockedIn);
+  const tenants = groups(pages.flatMap((page) => page.openItems?.(root) ?? []), blockedIn);
   const listed = new Set(tenants.flatMap(({ blocked }) => blocked));
   const elsewhere = blockedIn(null).filter((id) => !listed.has(id)).length;
   res.writeHead(200, HEADERS);
