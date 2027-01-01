@@ -1,24 +1,15 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { connect, createServer } from 'node:net';
+import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { promisify } from 'node:util';
 import { runInNewContext } from 'node:vm';
-import { guardScratch, questions as roundOf, startPages, terminal } from './page-harness.ts';
+import { freePort, guardScratch, questions as roundOf, startPages, terminal } from './page-harness.ts';
 
 const BROWSER = { accept: 'text/html,application/xhtml+xml,*/*;q=0.8' };
-
-async function freePort(): Promise<number> {
-  const holder = createServer();
-  await new Promise<void>((resolve) => holder.listen(0, '127.0.0.1', resolve));
-  const address = holder.address();
-  assert.ok(typeof address === 'object' && address);
-  await new Promise((resolve) => holder.close(resolve));
-  return address.port;
-}
 
 /** Agents of several tenants, a folder each, that push to a server of their own. */
 async function scratchAgents(t: TestContext) {
@@ -26,7 +17,7 @@ async function scratchAgents(t: TestContext) {
   const guarded = guardScratch(scratch);
   symlinkSync('/usr/bin/true', join(scratch, 'open'));
   symlinkSync('/usr/bin/false', join(scratch, 'hc'));
-  const port = await freePort();
+  const port = await freePort(20_000);
   const env = { ...process.env, AGENT_PAGES_HOME: join(scratch, 'home'), AGENT_PAGES_HOST: '127.0.0.1', AGENT_PAGES_URL: '', AGENT_PAGES_PORT: String(port), PATH: `${scratch}:${process.env.PATH}` };
   const run = async (tenant: string, page: string, ...args: string[]) => {
     const cwd = join(scratch, 'tenants', tenant);
