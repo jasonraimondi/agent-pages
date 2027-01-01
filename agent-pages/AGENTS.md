@@ -96,7 +96,7 @@ An HTML file is checked and copied like a picture (`html` in `pictures.ts`), but
 
 ### Scripts
 
-Edit the browser files in `web/`. A page draws from the root with React through `web/view.js`. `web/shared/` and `web/shell/` are TSX, and the pages still use htm and import them through `ui.js`, `pages.js` and `attention.js`. Keyed lists keep the field the user is typing in across a push.
+Edit the browser files in `web/`. A page draws from the root with React through `web/view.js`. Later, Slack and Settings draw TSX and import from `web/shared/` and `web/shell/`. Briefs and Grills still use htm and import through `ui.js`, `pages.js` and `attention.js`. Keyed lists keep the field the user is typing in across a push.
 
 `build.ts` builds the HTML inputs in `entries` of `installed.ts`. Keep each at the depth of its served URL, with relative links so the token and tenant survive. Use `shell/root.js` for requests from shared code. Load all scripts up front. The server only serves hashed JS and CSS from the current and preceding builds. Keep the shared style before the page style and preserve native `light-dark()` for manual themes. When adding a shared module outside `web/` or a package for the browser, include it in `buildId` and the staged install.
 
@@ -142,7 +142,7 @@ The same list says which terminals are live. The server adds an `address` to a s
 
 ## Conversations
 
-A message can carry a value that an open page of an older version does not know, and `conversation.js` cannot draw a mode without a label. So `conversationsOf` sends a new mode as a field of its own, as it does with `isPlan`.
+A message can carry a value that an open page of an older version does not know, and `web/ea/conversation-types.ts` cannot draw a mode without a label. So `conversationsOf` sends a new mode as a field of its own, as it does with `isPlan`.
 
 ## Starting and ending an EA (`src/launching/`)
 
@@ -223,7 +223,7 @@ Six rules hold there:
 
 ### Work on a thread
 
-On a thread of the list the user starts new work in a repository, or links the thread to an open card (`slack/start.js`). Both are messages with a `thread`, which `sendThread` in `ea/server.ts` stores on the newest desk of that repository. `threadLinks` of `ea/conversation.ts` reads the links back from the messages of the user, so a link follows a fold, and a brief has no field for it that an agent could drop. A message with `unlinked` takes a link back.
+On a thread of the list the user starts new work in a repository, or links the thread to an open card (`web/slack/start.tsx`). Both are messages with a `thread`, which `sendThread` in `ea/server.ts` stores on the newest desk of that repository. `threadLinks` of `ea/conversation.ts` reads the links back from the messages of the user, so a link follows a fold, and a brief has no field for it that an agent could drop. A message with `unlinked` takes a link back.
 
 - The page sends the `ref` of a thread, his words, the mode and where it goes. `findThread` in `slack/server.ts` takes the thread from the server's own list, and `threadRef` builds the id and the address from its numbers. Nothing else of Slack may reach a message, and the message route of a brief takes no thread.
 - A thread starts only while no card holds it, in any repository. A card holds it while it is open on the newest brief of its repository. The server checks this at the start alone: when an EA opens a finished card again, or pushes on an older desk, two open cards can have the thread, and the list shows the one that holds it and was linked last.
@@ -253,7 +253,7 @@ In a test, `AGENT_PAGES_SLACK_URL` names a fake Slack and `AGENT_PAGES_SLACK_SEC
 
 ## Linear tickets (`src/linear/`)
 
-`src/linear/` reads the open Linear tickets of the user for each tenant that has it on in `~/.cache/grill-page/linear.json`, and `ea/tickets.js` lists them on a brief. It only reads. The same read brings the state of the tickets that the briefs name (`tickets` of a workstream), whoever they belong to. `ea/ticket-state.mjs` says when work and ticket disagree, and the page asks it, so a new brief needs no new read. When Linear refuses the query with the named tickets, the server asks once more without them, so that the list goes on.
+`src/linear/` reads the open Linear tickets of the user for each tenant that has it on in `~/.cache/grill-page/linear.json`, and `web/ea/Tickets.tsx` lists them on a brief. It only reads. The same read brings the state of the tickets that the briefs name (`tickets` of a workstream), whoever they belong to. `ea/ticket-state.mjs` says when work and ticket disagree, and the page asks it, so a new brief needs no new read. When Linear refuses the query with the named tickets, the server asks once more without them, so that the list goes on.
 
 `linear.ts` in it keeps what was read and decides when to ask again, `problem.ts` has the table of what ends a problem, `api.ts` is the only file that holds the key and calls Linear, `tickets.ts` has the queries and reads the answers, and `choices.ts` is the file `linear.json`. The rest of the pages calls it through `agent-pages/linear.ts`.
 
