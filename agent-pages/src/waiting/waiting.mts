@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import * as Clock from 'effect/Clock';
 import * as Effect from 'effect/Effect';
 import { dirId, home, readJson } from '../../store.mts';
+import { shellQuote } from '../../unread.mts';
 import { onDisk, replaceFile, sweepDrafts } from '../files.mts';
 import { StartUnknown, WaitRuns } from './errors.mts';
 import { withLock } from './lock.mts';
@@ -12,6 +13,7 @@ import { afterEvent, isOpen, sentOn, type StopEvent, type Stopping } from './sto
 
 /** Linux works a start time out from the boot time, which can put it a second or so late. */
 const START_TOLERANCE_MS = 2_000;
+const LOCK_TIMEOUT_MS = 5_000;
 const LOOK_AGAIN_MS = 25;
 
 export type Options = { replace: boolean; target: Target };
@@ -122,7 +124,7 @@ export const acquire = <E, R>(
 ) => {
   const folder = folderOf(dir);
   return withLock(
-    folder,
+    { path: join(folder, 'waiter.lock'), name: 'waiter lock', timeoutMs: LOCK_TIMEOUT_MS },
     Effect.gen(function* () {
       const processes = yield* Processes;
       yield* sweepDrafts(folder, OWN_FILES, (pid) => processes.isAlive(pid));
@@ -137,7 +139,17 @@ export const acquire = <E, R>(
   );
 };
 
-/** A wait as a whole: its record is there while `use` runs, and goes however that ends. */
+function sayStopped(dir: string, target: Target): void {
+  const again = `${target === 'desk' ? 'ea-page next' : 'grill-page log'} ${shellQuote(dir)}`;
+  console.error(
+    `this wait was stopped. Unless you did that, another session can have this ${target} now. If it was printing an answer, run ${again} to find that again`,
+  );
+}
+
+/**
+ * A wait as a whole: its record is there while `use` runs, and goes however that ends.
+ * One that gets a SIGTERM in that time says so at once, before the command that it runs in can end the process.
+ */
 export const whileWaiting = <A, E, R>(
   dir: string,
   options: Options,
@@ -145,8 +157,14 @@ export const whileWaiting = <A, E, R>(
   use: Effect.Effect<A, E, R>,
 ) => {
   const folder = folderOf(dir);
-  return acquire(dir, options, remember(folder, own)).pipe(
+  const onStop = () => sayStopped(dir, options.target);
+  const record = Effect.andThen(
+    Effect.sync(() => process.prependOnceListener('SIGTERM', onStop)),
+    remember(folder, own),
+  );
+  return acquire(dir, options, record).pipe(
     Effect.andThen(use),
+    Effect.ensuring(Effect.sync(() => process.off('SIGTERM', onStop))),
     Effect.ensuring(forget(folder, process.pid)),
   );
 };

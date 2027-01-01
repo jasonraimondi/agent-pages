@@ -23,7 +23,7 @@ Each suite is named for what it covers, so run the one for your area alone while
 
 ## Pages and the server
 
-`agent-pages/` serves the local pages where agents put things in front of the user. The files at its root are shared: the server, HTTP and storage helpers, file excerpts and CLI plumbing. Each page is a subfolder (`grill/`, `ea/`, `slack/`, `later/`) with its own `server.mts` routes and `page.html`, and a `cli.mts` when agents push to it. The commands that wait for the user (`ea-page wait`, `grill-page wait`) need the folder of `home()` in `store.mts` on a disk with hard links, because the lock that lets only one of them wait is made with one. So do the folder of each grill and each desk, because a new round, a submission, a claim and the use of an approval are made with a link too.
+`agent-pages/` serves the local pages where agents put things in front of the user. The files at its root are shared: the server, HTTP and storage helpers, file excerpts and CLI plumbing. Each page is a subfolder (`grill/`, `ea/`, `slack/`, `later/`) with its own `server.mts` routes and `page.html`, and a `cli.mts` when agents push to it. The commands that wait for the user (`ea-page wait`, `grill-page wait`) and those that start the server need the folder of `home()` in `store.mts` on a disk with hard links, because the locks that let only one of them wait or start it are made with one (`withLock`). So do the folder of each grill and each desk, because a new round, a submission, a claim and the use of an approval are made with a link too.
 
 To add a page, export a `Page` from a new subfolder, list it in `agent-pages/serve.mts` before the grill page, and add its launcher to `bin/`. The page then appears in the switcher that every page loads from `pages.js`, and its `related()` puts links to it on the other pages, matched by the terminal of the agent session. A page that a tenant must never open on, although it stands before the grill page, sets `opensNoTenant`. One that holds things that wait on nobody counts them in `aside()`: its tab comes last and shows a plain number.
 
@@ -35,6 +35,7 @@ The server sends every link: a page follows the `links` of a response, and an ac
 - Submit writes the submission and then the desk. `submitted` in `desk.json` names the last submission whose answers are off the drafts, and `takeOffSent` finishes a Submit that was cut off by it. Code that builds a new desk, as `carryOver` does, has to take the field along: without it a desk counts as one from an older version, and its answers can go out twice.
 - The rounds and sessions of a grill are written only with `replaceFile` and `createFile` of `src/files.mts`, drafts included, never with `writeJson`: those sync to the disk, so a power loss cannot cut off a round with every answer in it, and no test can see a sync that is missing.
 - A submission that cannot be read ends no `wait` and is not claimed. `ea-page next` names it.
+- Whatever a `wait` takes, so that no other prints it, it takes and prints in one `tell` of `src/waiting/command.mts`, which no signal interrupts. Ask Herdr, sleep or wait for anything else before that, because a claim held meanwhile is lost to a second signal. Give each new kind of news a row in `NEWS` of `tests/agent-pages-wait-commands.test.mts`.
 
 ### Packages
 

@@ -8,7 +8,6 @@ import {
   hasFlag,
   openPage,
   parseTimeout,
-  poll,
   positional,
   printWarnings,
   pushFolder,
@@ -25,33 +24,28 @@ import { hasNotebook, readTickets, SAME, STATES } from '../local-tickets.mts';
 import { defaultPlace, type Place } from '../linear.mts';
 import { briefWarnings, parseBrief, unbegunTickets } from './brief.mts';
 import { readEntries } from './conversation.mts';
-import { Caller, claimHandover, claimInPlace, claimOutcome, nextOfHandover, placeOf, readHandover, refusalFor, takeDesk, takenOf, takerFrom } from './handover.mts';
-import { claimClose, recordPane } from './launch.mts';
+import { Caller, nextOfHandover, placeOf, readHandover, refusalFor, takerFrom } from './handover.mts';
 import { entryLog, submissionLog } from './log.mts';
-import { claudePid, recordEa, terminalId } from './memory.mts';
+import { claudePid } from './memory.mts';
 import { nextLines } from './next.mts';
-import { claimParallel, hasParallelNews, noteSaid } from './parallel.mts';
+import { noteSaid } from './parallel.mts';
 import {
   allSubmissions,
   approvalIn,
-  claimSubmission,
   deskFacts,
   deskPath,
   hasBrief,
-  hasUnclaimed,
   knownTenantOf,
   listDesks,
   newestDesk,
-  putOffIn,
   requireSubmission,
   takeApproval,
   tenantOfDesk,
-  ticketsInWork,
 } from './server.mts';
-import { claimClosedTickets, hasClosedTicketNews } from './closed-tickets.mts';
-import { claimStars, hasStarNews, noteStarsSaid } from './stars.mts';
+import { noteStarsSaid } from './stars.mts';
+import { waitOnDesk } from '../src/waiting/desk.mts';
 import { shellQuote } from '../unread.mts';
-import { acquireWaiter, liveWaiters, requireTerminal, stopWaiters } from '../waiter.mts';
+import { liveWaiters, stopWaiters } from '../waiter.mts';
 
 const USAGE = `usage:
   ea-page next [<dir>]
@@ -363,78 +357,11 @@ function approved(args: string[]): number {
   return 0;
 }
 
-/** How long the EA that lost the desk gets to print that and leave, before its `wait` is stopped. */
-const LEAVE_MS = 5_000;
-
-/** Whether the `wait` of the EA that handed the desk over still runs, after it had the time to end. */
-async function isOldWaitLeft(dir: string): Promise<boolean> {
-  const taken = takenOf(dir).at(-1);
-  if (!taken) return false;
-  const isLeft = () => liveWaiters(dir).some(({ agentPane, startedAt }) => agentPane?.id === taken.from.terminal && startedAt <= taken.at);
-  const deadline = Date.now() + LEAVE_MS;
-  while (isLeft()) {
-    if (Date.now() >= deadline) return true;
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-  return false;
-}
-
-async function wait(args: string[]): Promise<number> {
+function wait(args: string[]) {
   const replace = hasFlag(args, '--replace');
-  const timeout = parseTimeout(flag(args, '--timeout'));
+  const seconds = parseTimeout(flag(args, '--timeout'));
   const [dirArg] = positional(args, 1);
-  const dir = deskDir(dirArg);
-  const me = caller();
-  const print = (found: object) => {
-    console.log(JSON.stringify(found, null, 2));
-    return 0;
-  };
-  takeDesk(dir, me, terminalId());
-  const outcome = claimOutcome(dir, me);
-  if (outcome) return print(outcome);
-  const refusal = refusalFor(dir, me);
-  if (refusal && placeOf(dir, me) !== 'watching') throw new Error(refusal);
-  await acquireWaiter(dir, { replace: await isOldWaitLeft(dir) || replace, target: 'desk' });
-  const starredNow = () => {
-    try {
-      return deskFacts(dir).starred;
-    } catch {
-      // A brief that cannot be read must not end the wait.
-      return [];
-    }
-  };
-  const tenant = () => knownTenantOf(dir);
-  const inWork = () => ticketsInWork(dir);
-  const claimAnswers = () => {
-    const found = claimSubmission(dir);
-    if (!found) return null;
-    try {
-      const putOff = putOffIn(dir);
-      return { ...found, ...(putOff.length && { putOff }) };
-    } catch {
-      // The submission is claimed now, so it has to be printed.
-      return found;
-    }
-  };
-  /** To watch for the outcome of a handover is no act on the desk. */
-  const isActing = () => !refusalFor(dir, me);
-  if (isActing()) {
-    recordPane(dir, detectPane(process.env));
-    recordEa(dir);
-  }
-  try {
-    return await poll(timeout, 'nothing submitted yet', async () => {
-      const isNews = isActing() && (hasUnclaimed(dir) || hasParallelNews(dir, me) || hasStarNews(dir, me, starredNow) || hasClosedTicketNews(dir, me, tenant(), inWork));
-      if (isNews) await requireTerminal();
-      // Herdr can take seconds, in which the desk can go to another EA, so the place on it is checked after that.
-      const found = claimInPlace(dir, me, () =>
-        (isNews ? claimAnswers() ?? claimParallel(dir, me) ?? claimStars(dir, me, starredNow) ?? claimClosedTickets(dir, me, tenant(), inWork) : null) ?? claimHandover(dir, me) ?? claimClose(dir));
-      return found ? print(found) : undefined;
-    });
-  } finally {
-    // It can have waited for days, and its agent goes on from here.
-    if (isActing()) recordPane(dir, detectPane(process.env));
-  }
+  return waitOnDesk(deskDir(dirArg), caller(), { replace, seconds });
 }
 
 async function handover(args: string[]): Promise<number> {
