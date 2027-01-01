@@ -53,11 +53,10 @@ describe('answers in a browser', { concurrency: 4, skip: !chrome && !process.env
     const pages = await startPages(t);
     const page = await browser.page(t, await pages.round('fault', questions('a')));
     await page.eval(() => {
-      const real = window.fetch;
-      window.fetch = async (...args) => {
-        const res = await real(...args);
-        return !(window as any).isBroken ? res
-          : new Response((await res.text()).replaceAll('"related":', '"other":'), { status: res.status, headers: res.headers });
+      const real = document.createElement.bind(document);
+      document.createElement = (name: string) => {
+        if (name === 'textarea' && (window as any).isBroken) throw new Error('This part cannot be drawn.');
+        return real(name);
       };
     });
     await page.click('textarea');
