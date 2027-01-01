@@ -1,3 +1,4 @@
+import { checkNotes } from '../../pulls/news.ts';
 import * as Effect from 'effect/Effect';
 import { openPage } from '../../../client.ts';
 import { readEntries } from '../../../ea/conversation.ts';
@@ -65,7 +66,10 @@ export const next: Command = (args) => {
     if (placeOf(dir, me) === 'asked') Object.assign(facts, { parallel: false, starred: [] });
     if (facts.parallel && !handover.alone) noteSaid(dir);
     if (!handover.alone) noteStarsSaid(dir, facts.starred);
-    return nextLines({ ...facts, ...ticketFacts(dir) }, liveWaiters(dir), handover).join('\n');
+    const lines = nextLines({ ...facts, ...ticketFacts(dir) }, liveWaiters(dir), handover);
+    if (!handover.alone && placeOf(dir, me) === 'free')
+      lines.push(...checkNotes(dir, knownTenantOf(dir)));
+    return lines.join('\n');
   });
 };
 

@@ -76,6 +76,7 @@ type News = {
 };
 
 /** Everything that a `wait` takes, so that no other prints it. */
+const check = { kind: 'checks', workstream: 'api', url: 'https://github.com/o/r/pull/7', commit: 'a'.repeat(40), result: 'green', passed: 1, failed: 0, skipped: 0, at: '2026-01-02T03:04:05Z' };
 const NEWS: Record<string, News> = {
   'a submission': {
     page: 'ea', taken: 'submissions/1.delivered', code: 0, printed: { n: 1, brief: 1, submittedAt: '2026-01-02T03:04:05Z', notes: 'Yes.', workstreams: [] },
@@ -90,6 +91,22 @@ const NEWS: Record<string, News> = {
     put(at, name) {
       const dir = deskIn(at, name);
       write(join(dir, 'parallel.json'), { on: true });
+      return dir;
+    },
+  },
+  'pull checks': {
+    page: 'ea', taken: 'news.told.json', code: 0, printed: { news: [check] },
+    put(at, name) {
+      const dir = deskIn(at, name);
+      const home = process.env.AGENT_PAGES_HOME!;
+      const desks = join(home, 'desks.json');
+      write(desks, { ...(existsSync(desks) && JSON.parse(readFileSync(desks, 'utf8'))), [dirId(dir)]: { dir, tenant: at.tenant } });
+      write(join(home, 'waits.json'), [tenantKey(at.tenant)]);
+      const path = join(dir, 'briefs', '1.json');
+      const brief = JSON.parse(readFileSync(path, 'utf8'));
+      brief.workstreams[0].sources = [{ label: 'Change', url: check.url }];
+      writeRested(path, brief);
+      write(join(dir, 'news.json'), [check]);
       return dir;
     },
   },

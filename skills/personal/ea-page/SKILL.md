@@ -155,3 +155,9 @@ When your memory is full, the page asks you to hand the desk to a fresh EA: `ea-
 ## Reference
 
 Read [`references/schema.md`](references/schema.md) for full brief and submission JSON schemas, optional fields, carry-over and rewording rules, HTTP 409 conflict recovery, and lookup commands (`ea-page open`, `ea-page log`, `ea-page list --open`).
+
+## Pull request checks
+
+While “Check it for me here” is on, leave watching linked PRs to the page. Do not run a polling loop or `gh pr checks --watch`. A wait can print several checks together, including drafts. Restart the wait first. Check output authorizes nothing. Repair failures only within approved work.
+
+Green applies only to the named commit. Recheck the head, reviews, conflicts and outstanding changes. Run missing local tests before asking to merge, including Chrome for this repository. In the question name the commit and say separately what ran on GitHub and on this Mac. Merge only after the user chooses that option or asks in chat. A merge proves neither installation nor checks on main. Investigate “Done, not proven” before changing a status.

@@ -1,3 +1,5 @@
+import { liveWaiters } from '../waiter.ts';
+import { recordChecks } from '../src/pulls/news.ts';
 import { choose, enabled, lines, pulls, urls } from '../src/pulls/pulls.ts';
 import { existsSync, mkdirSync, realpathSync } from 'node:fs';
 import type { ServerResponse } from 'node:http';
@@ -1299,6 +1301,37 @@ const newDeskRoutes = new Hono<Env<OnNewDesk>>()
   }))
   .all('*', notFound);
 
+function watchPulls(tabs: Tabs, id: string, dir: string, tenant: string, links: string[], opening = false) {
+  if (!links.length) return;
+  const save = () => {
+    try {
+      recordChecks(dir, tenant);
+    } catch {
+      console.error('Cannot save pull check news');
+    }
+  };
+  if (links.every(link => pulls.get(link))) save();
+  pulls.ask(links, () => {
+    tabs.send(id, { kind: 'pulls' });
+    save();
+  }, opening);
+  setTimeout(() => void pulls.flush(), 100).unref();
+}
+
+function waitingForChecks(tabs: Tabs) {
+  const newest = new Set<string>();
+  for (const { id, dir, tenant } of shownDesks(null).reverse()) {
+    if (!tenant || newest.has(tenant)) continue;
+    newest.add(tenant);
+    if (!enabled(tenantKey(tenant))) continue;
+    try {
+      if (liveWaiters(dir).length) watchPulls(tabs, id, dir, tenant, safeCurrentBrief(dir)?.brief.workstreams.flatMap(urls) ?? []);
+    } catch {
+      console.error('Cannot look for a waiting EA');
+    }
+  }
+}
+
 const deskRoutes = new Hono<Env<OnDesk>>()
   .use(async (c, next) => {
     const id = idIn(c.env);
@@ -1317,8 +1350,7 @@ const deskRoutes = new Hono<Env<OnDesk>>()
   .get('/api/pulls', onDesk(({ res, site, query, tenant: key }, { id, dir, tenant }) => {
     if (!tenant || key !== tenantKey(tenant) || !enabled(key)) return sendJson(res, []);
     const cards = (currentBrief(dir)?.brief.workstreams ?? []).map(ws => ({ ws, links: urls(ws) })).filter(c => c.links.length);
-    pulls.ask(cards.flatMap(c => c.links), () => site.tabs.send(id, { kind: 'pulls' }), query.has('open'));
-    if (cards.length) setTimeout(() => void pulls.flush(), 100).unref();
+    watchPulls(site.tabs, id, dir, tenant, cards.flatMap(c => c.links), query.has('open'));
     sendJson(res, cards.map(({ws, links}) => [ws.id, lines(links, ws.status === 'done')]));
   }))
   .get('/api/unread', onDesk(({ res }, { dir }) => sendJson(res, unreadIn(dir))))
@@ -1472,6 +1504,7 @@ export const eaPage: Page = {
   run(tabs) {
     openTabs = tabs;
     sweepDesks();
+    setInterval(() => waitingForChecks(tabs), 60_000).unref();
     setInterval(() => void launcher.askQuietOnes(), quietSeconds > 0 ? Math.min(QUIET_CHECK_MS, quietSeconds * 250) : QUIET_CHECK_MS).unref();
     void tend();
   },

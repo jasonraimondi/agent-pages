@@ -26,6 +26,7 @@ import {
 } from '../../ea/server.ts';
 import { claimStars, hasStarNews } from '../../ea/stars.ts';
 import { detectPane } from '../../hosts.ts';
+import { claimChecks, hasChecks } from '../pulls/news.ts';
 import { attempt, type News, tell, untilNews } from './command.ts';
 import { ofThisMachine, Processes } from './processes.ts';
 import { ownRecord } from './record.ts';
@@ -82,12 +83,14 @@ function newsFromPage(dir: string, me: Caller) {
       hasUnclaimed(dir) ||
       hasParallelNews(dir, me) ||
       hasStarNews(dir, me, starredNow) ||
-      hasClosedTicketNews(dir, me, knownTenantOf(dir), inWork),
+      hasClosedTicketNews(dir, me, knownTenantOf(dir), inWork) ||
+      hasChecks(dir, knownTenantOf(dir), me),
     claim: () =>
       claimAnswers(dir) ??
       claimParallel(dir, me) ??
       claimStars(dir, me, starredNow) ??
-      claimClosedTickets(dir, me, knownTenantOf(dir), inWork),
+      claimClosedTickets(dir, me, knownTenantOf(dir), inWork) ??
+      claimChecks(dir, knownTenantOf(dir), me),
   };
 }
 
