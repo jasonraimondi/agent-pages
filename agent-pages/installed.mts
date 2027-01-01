@@ -29,24 +29,26 @@ function readLockfile(file: string): Lockfile {
   return top as Lockfile;
 }
 
-/** The packages that the pages need when they run, those that a package needs included. */
+/** The packages that the pages need when they run, those that a package needs included. One that is reached by several links comes once for each. */
 export function runtimePackages(): Package[] {
   const { importers, packages, snapshots } = readLockfile('pnpm-lock.yaml');
-  const found = new Map<string, Package>();
+  const found: Package[] = [];
+  const walked = new Set<string>();
   const add = (name: string, locked: string, folder: string) => {
     // A package under another name is locked with its own name.
     const key = locked in snapshots ? locked : `${name}@${locked}`;
-    if (found.has(key)) return;
     // What follows in brackets is how pnpm resolved the peers.
     const id = key.replace(/\(.*/, '');
     const path = `${folder}/${name}`;
-    found.set(key, { name, version: id.slice(id.lastIndexOf('@') + 1), id, resolution: packages[id].resolution, path });
+    found.push({ name, version: id.slice(id.lastIndexOf('@') + 1), id, resolution: packages[id].resolution, path });
+    if (walked.has(key)) return;
+    walked.add(key);
     // The path goes through the link of the package, beside which pnpm puts what the package needs.
     const beside = `${path}/${name.includes('/') ? '../..' : '..'}`;
     for (const [needed, version] of Object.entries(snapshots[key].dependencies ?? {})) add(needed, version, beside);
   };
   for (const [name, { version }] of Object.entries(importers['.'].dependencies ?? {})) add(name, version, 'node_modules');
-  return [...found.values()];
+  return found;
 }
 
 /** The list that pnpm writes can be newer than the files, so the version of the files counts too. */
@@ -68,10 +70,10 @@ function installedPackages(): Lockfile['packages'] {
 
 export function requireInstalled(): void {
   const installed = installedPackages();
-  const missing = runtimePackages().filter((needed) => !isInstalled(needed, installed)).map(({ name }) => name);
-  if (missing.length === 0) return;
+  const missing = new Set(runtimePackages().filter((needed) => !isInstalled(needed, installed)).map(({ name }) => name));
+  if (missing.size === 0) return;
   const installer = join(root, 'agent-pages/install.sh').replaceAll("'", "'\\''");
-  throw new Error(`the agent pages in ${root} need packages that are missing or of another version: ${missing.join(', ')}.
+  throw new Error(`the agent pages in ${root} need packages that are missing or of another version: ${[...missing].join(', ')}.
 Nothing was sent, and a running server goes on. Install them, then run the command again:
   bash '${installer}'`);
 }

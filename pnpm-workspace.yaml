@@ -4,6 +4,10 @@ minimumReleaseAge: 10080
 saveExact: true
 verifyDepsBeforeRun: error
 
+# The defaults, which a personal setting could change: installed.mts looks for the packages here.
+virtualStoreType: project
+virtualStoreDir: node_modules/.pnpm
+
 # vite-plus brings its own Vite and Vitest, and every other package has to use the same copies.
 overrides:
   vite@*: npm:@voidzero-dev/vite-plus-core@8.4.5000

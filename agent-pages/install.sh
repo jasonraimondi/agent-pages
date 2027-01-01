@@ -28,16 +28,19 @@ perl -MFcntl=:flock -e '
 ' <&9
 exit_unless_missing
 
-# The npm of that Node gets the exact pnpm, because a machine can have none.
-pnpm="$(npm exec --yes --ignore-scripts --no-update-notifier --package="$("$node" -p 'require("./package.json").packageManager')" \
-  -- sh -c 'command -v pnpm')"
-
 # pnpm changes node_modules while it installs, so it always starts in an empty
 # folder, and only a complete result takes the place of the old one.
 stage=node_modules.new
 trap 'rm -rf "$stage"' EXIT
 rm -rf "$stage"
 mkdir "$stage"
+
+# The npm of that Node gets the exact pnpm, because a machine can have none. Its
+# cache is in the stage too: a fetch that is cut off breaks the cache for every later one.
+echo "Fetching pnpm with npm" >&2
+pnpm="$(npm exec --yes --ignore-scripts --min-release-age=7 --no-update-notifier --cache="$PWD/$stage/npm" \
+  --package="$("$node" -p 'require("./package.json").packageManager')" -- sh -c 'command -v pnpm')"
+
 cp package.json pnpm-lock.yaml pnpm-workspace.yaml "$stage"
 (cd "$stage" && "$pnpm" install --prod --frozen-lockfile)
 if [ -e node_modules ]; then mv node_modules "$stage/old"; fi

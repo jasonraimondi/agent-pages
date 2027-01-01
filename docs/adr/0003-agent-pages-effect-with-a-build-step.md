@@ -6,7 +6,7 @@ Node runs the TypeScript of the server and the commands as it stands, so that pa
 
 What ADR 0002 decided about runtime packages stays. They stand under `dependencies` in the root `package.json`, each command compares the lockfile with `node_modules` before it does anything, and the code of a new server is loaded once before the old one stops. The installer fills a folder beside `node_modules` and swaps the two when it is complete, so a failed install keeps the packages that worked. A kill between the two renames of the swap leaves the checkout without packages, and its commands refused, until the next install.
 
-pnpm runs no install script of a package and takes no version that is younger than a week, as npm did here before. It also checks the age of every locked version at each install. `package.json` names its exact version, which the installer gets from the npm registry; npm checks it against the registry, not against the checksums in the lockfile.
+pnpm runs no install script of a package and takes no version that is younger than a week, as npm did here before. It also checks the age of every locked version at each install, so an install of the live pages needs the registry data of the development packages too. `package.json` names its exact version, which the installer gets from the npm registry under the same two rules; npm checks it against the registry, not against the checksums in the lockfile.
 
 ## Considered Options
 

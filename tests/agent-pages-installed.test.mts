@@ -34,7 +34,7 @@ function packPnpm(folder: string, tarball: string) {
   writeFileSync(join(folder, 'package/pnpm'), `#!/bin/sh\nexec '${pnpm}' "$@"\n`, { mode: 0o755 });
   const file = execFileSync('tar', ['czf', '-', '-C', folder, 'package'], { env: { ...process.env, COPYFILE_DISABLE: '1' } });
   const integrity = `sha512-${createHash('sha512').update(file).digest('base64')}`;
-  return { file, metadata: { name: 'pnpm', 'dist-tags': { latest: version }, versions: { [version]: { ...manifest, dist: { tarball, integrity } } } } };
+  return { file, metadata: { name: 'pnpm', 'dist-tags': { latest: version }, versions: { [version]: { ...manifest, dist: { tarball, integrity } } }, time: { [version]: '2026-01-01T00:00:00.000Z' } } };
 }
 
 /** Checkouts of the pages that need invented packages, a registry of this machine that has them, and one page server. */
@@ -160,6 +160,7 @@ async function setUp(t: TestContext) {
     scratch, bin, env, asked, run, lock, checkout, cli, serverPid,
     answerWith: (next: typeof answer) => { answer = next; },
     releaseAt: (time: Date) => { releasedAt = time.toISOString(); },
+    releasePnpmAt: (time: Date) => { for (const version in packedPnpm.metadata.time) packedPnpm.metadata.time[version] = time.toISOString(); },
     install: (root: string, extra = {}) => run('bash', [join(root, 'agent-pages/install.sh')], extra),
     pushArgs: (desk: string) => ['brief', join(scratch, desk), brief],
     push: (root: string, desk: string) => cli(root, 'brief', join(scratch, desk), brief),
@@ -347,6 +348,54 @@ test('the installer refuses a version that is younger than a week, and keeps the
   assert.notEqual(refused.code, 0);
   assert.match(refused.output, /minimumReleaseAge/i);
   assert.equal(installedVersion(root), '1.0.0');
+});
+
+test('the installer refuses a pnpm that is younger than a week', async (t) => {
+  const { checkout, install, releasePnpmAt } = await setUp(t);
+  const root = checkout('new', { [PARSER]: '1.0.0' });
+  releasePnpmAt(new Date(Date.now() - 6 * 24 * 60 * 60 * 1000));
+  const refused = await install(root);
+  assert.notEqual(refused.code, 0);
+  assert.match(refused.output, /No matching version found for pnpm@/);
+  assert.equal(existsSync(join(root, 'node_modules')), false);
+});
+
+test('a fetch of pnpm that was cut off does not stop the next install', async (t) => {
+  const { scratch, checkout, install } = await setUp(t);
+  // What a kill leaves where npm exec keeps its packages: the files, and no package.json above them.
+  const kept = createHash('sha512').update(packageManager).digest('hex').slice(0, 16);
+  const unpacked = join(scratch, 'cache/_npx', kept, 'node_modules/pnpm');
+  mkdirSync(unpacked, { recursive: true });
+  writeFileSync(join(unpacked, 'package.json'), JSON.stringify({ name: 'pnpm', version: packageManager.split('@')[1] }));
+  const { code, output } = await install(checkout('new', { [PARSER]: '1.0.0' }));
+  assert.equal(code, 0, output);
+});
+
+test('a personal setting of pnpm does not move the packages away from where the check looks', async (t) => {
+  const { scratch, checkout, install } = await setUp(t);
+  const settings = join(scratch, 'settings');
+  mkdirSync(join(settings, 'pnpm'), { recursive: true });
+  for (const [i, setting] of ['virtualStoreType: global', 'virtualStoreDir: node_modules/.elsewhere'].entries()) {
+    writeFileSync(join(settings, 'pnpm/config.yaml'), `${setting}\n`);
+    const { code, output } = await install(checkout(`new-${i}`, { [PARSER]: '1.0.0' }), { XDG_CONFIG_HOME: settings });
+    assert.equal(code, 0, `${setting}: ${output}`);
+  }
+});
+
+test('a lost link to a package that another package needs too is refused, and the installer repairs it', async (t) => {
+  const { checkout, cli, install } = await setUp(t);
+  const root = checkout('new', { [PARSER]: '1.0.0', [LINTER]: '1.0.0' });
+  const lockfile = join(root, 'pnpm-lock.yaml');
+  writeFileSync(lockfile, readFileSync(lockfile, 'utf8')
+    .replace(`${PARSER}@1.0.0: {}`, `${PARSER}@1.0.0:\n    dependencies:\n      ${LINTER}: 1.0.0`));
+  assert.equal((await install(root)).code, 0);
+  rmSync(join(root, 'node_modules', LINTER));
+  const refused = await cli(root, '--help');
+  assert.equal(refused.code, 78, refused.output);
+  assert.match(refused.output, /: invented-linter\./);
+  assert.equal((await install(root)).code, 0);
+  assert.equal(installedVersion(root, LINTER), '1.0.0');
+  assert.equal((await cli(root, '--help')).code, 0);
 });
 
 test('a package that only another package needs is checked and installed too', async (t) => {
