@@ -1,0 +1,49 @@
+import { constants } from 'node:os';
+import * as Cause from 'effect/Cause';
+import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
+
+/**
+ * Runs one command as the whole process, which ends with the number that the command gives.
+ * The first signal interrupts it, so that it gives back what it holds. The second of a kind ends the process at once.
+ */
+export function runCommand<E extends Error>(name: string, command: Effect.Effect<number, E>): void {
+  let stoppedBy: number | undefined;
+  // The command starts to run inside `runFork`, so a signal has to find its handler before that.
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
+    process.once(signal, () => {
+      stoppedBy = 128 + constants.signals[signal];
+      fiber.interruptUnsafe();
+    });
+  }
+  // Node ends a process that has nothing left to wait for, and would say 0 for a command that never finished.
+  process.exitCode = 1;
+  const fiber = Effect.runFork(command);
+  fiber.addObserver((exit) => {
+    if (stoppedBy !== undefined && !hasFailed(exit)) process.exit(stoppedBy);
+    if (Exit.isSuccess(exit)) return afterOutput(() => process.exit(exit.value));
+    console.error(`${name}: ${reasonOf(exit.cause)}`);
+    process.exit(1);
+  });
+}
+
+const hasFailed = (exit: Exit.Exit<number, Error>) =>
+  Exit.isFailure(exit) && !Cause.hasInterruptsOnly(exit.cause);
+
+/** An expected failure tells its message. Anything else is a fault in the code, and the stack says where. */
+function reasonOf(cause: Cause.Cause<Error>): string {
+  const error = Cause.squash(cause);
+  if (!(error instanceof Error)) return String(error);
+  return Cause.hasFails(cause) ? error.message : (error.stack ?? error.message);
+}
+
+/** Writes a line to stdout and goes on once the reader has it. A reader that left is no fault of the command. */
+export const print = (text: string): Effect.Effect<void> =>
+  Effect.callback((resume) => afterOutput(() => resume(Effect.void), `${text}\n`));
+
+function afterOutput(next: () => void, text = ''): void {
+  process.stdout.off('error', ignore).on('error', ignore);
+  process.stdout.write(text, next);
+}
+
+const ignore = () => {};
