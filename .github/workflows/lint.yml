@@ -1,0 +1,19 @@
+name: lint
+
+on: push
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Shellcheck
+        run: shellcheck --severity=warning bin/* claude/hooks/*.sh tests/*.sh
+
+      - name: Shell test
+        run: bash tests/agent-pages-attention-hook.test.sh

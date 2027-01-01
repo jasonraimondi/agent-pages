@@ -1,0 +1,6 @@
+.idea
+.serena
+.gitleaks.private.toml
+.claude/worktrees/
+node_modules/
+node_modules.new/
