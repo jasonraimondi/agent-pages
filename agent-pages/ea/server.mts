@@ -1,51 +1,37 @@
-import { createHash, randomUUID } from 'node:crypto';
-import {
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-  statSync,
-  writeFileSync,
-} from 'node:fs';
+import { existsSync, mkdirSync, realpathSync } from 'node:fs';
 import type { ServerResponse } from 'node:http';
 import { isAbsolute, join } from 'node:path';
-import { isDeepStrictEqual } from 'node:util';
-import { asksSame, draftText, editable, isEditOf, isSameItem, mayReplace, sameWords, sends, wordsAsked } from '../answer.mjs';
-import {
-  type Attachment,
-  type AttachmentView,
-  isAttachment,
-  readAttachmentBody,
-  storeAttachment,
-  usedAttachments,
-} from '../attach.mts';
+import * as Effect from 'effect/Effect';
+import { isSameItem, sameWords, sends, wordsAsked } from '../answer.mjs';
+import { readAttachmentBody, storeAttachment } from '../attach.mts';
 import { show } from '../excerpt.mts';
 import { type AgentPane, focusPane, parseAgentPane } from '../hosts.mts';
 import { fromPage, HttpError, InputError, isRecord, readJsonBody, readRegularFile, sendAsset, sendAttachmentIn, sendHandoff, sendJson, sendText } from '../http.mts';
 import { defaultPlace, hasTeams, isTicketNumber, type Place, ticketRef, type TicketRef, ticketWarning } from '../linear.mts';
 import { hasNotebook, hasTicket, hasTickets, isOpen, kindOf, type LocalTicket, makeTicket, minute, moveAsAgent, moveOnPage, readTickets, ticketFrom, ticketText, undoOf } from '../local-tickets.mts';
-import { hasHidden, isEdit } from '../message.mjs';
-import { offers, readTicket } from '../new-ticket.mjs';
 import { keepPictures, sendPicture } from '../pictures.mts';
-import { isLate, type Saves, withSave } from '../saves.mts';
 import type { Links, OpenItem, Page, Related, Request, Site, Tabs } from '../server.mts';
 import { THREAD_WARNING, type ThreadRef } from '../slack/thread.mts';
+import * as approvals from '../src/answers/approvals.mts';
+import { createsOf, mayBeInLinear } from '../src/answers/approvals.mts';
+import { answerView, attachmentView, type Saved, type SaveReply, withUpload } from '../src/answers/changes.mts';
+import { answerable, attachmentsFor, carryOver, type Desk, isPast, type Kept } from '../src/answers/desk.mts';
+import * as answers from '../src/answers/files.mts';
+import {
+  briefFor, currentBrief, draftSaved, hasTimeOfClaim, isClaimed, messagesIn, nextNumber, noteSaved, notHandled, numbered, readBrief, readDesk,
+  readSubmission, submissionPath, submissionsOf, submitKeys, unlessDamaged, wholeSubmission,
+} from '../src/answers/files.mts';
+import { answersIn, type ClaimedSubmission, type Submission } from '../src/answers/submission.mts';
 import { DamagedFile, dirId as deskId, home, readSaved, writeJson } from '../store.mts';
 import { compareTenantOrder, readTenantOrder } from '../tenant-order.mts';
 import { nameOfKey, requireOwner, shows, tenantKey, tenantName, tenantPath } from '../tenant.mts';
 import { shellQuote, type Unread, unreadAnswers } from '../unread.mts';
 import {
-  type Approval,
-  approvalOf,
   type Brief,
-  type Decision,
   decisionsOf,
-  DONE,
   figuresOf,
   type Item,
   itemsOf,
-  MAX_EDIT_LENGTH,
   parseBrief,
   picturesOf,
   settledKey,
@@ -53,7 +39,7 @@ import {
   type Workstream,
 } from './brief.mts';
 import {
-  appendEntry, type Conversations, conversationsOf, isMessage, type Line, MAX_TEXT, type Message, parseEntry, parseMessage,
+  appendEntry, type Conversations, conversationsOf, type Line, MAX_TEXT, type Message, parseEntry, parseMessage,
   readEntries, type SentMessage, titleOf,
 } from './conversation.mts';
 import { historyOf } from './history.mts';
@@ -67,63 +53,11 @@ import type { DeskFacts } from './next.mts';
 import { parallelOf, setParallel } from './parallel.mts';
 import { setStar, starsOf } from './stars.mts';
 
-/** The user's text for the message of an action or the draft for Linear. `newer` says that the agent changed its own after the edit. */
-type Edit = { text: string; newer: boolean };
-/**
- * What the user has entered for one item: the labels they picked, a note, their edit of a message or a comment, whether they
- * asked to explain it, and any attached files. A field that few answers have is left out of the others.
- */
-type Answer = { picked: string[]; notes: string; edit?: Edit; unclear?: true; attachments?: Attachment[] };
-/**
- * What the user typed on an item and had not sent when a push took the item off the brief, with the words of the item.
- * It is no answer: only the page shows it, and nothing sends it or tells an agent what it says. A text that changes
- * gets a new `id`, so nobody dismisses one that he has not seen.
- */
-type Kept = {
-  id: string; key: string; workstream: string; title: string; text: string; notes: string; message?: string; attachments?: Attachment[];
-};
-/** What the page keeps between submissions, keyed "workstream/item", or "workstream/settled/decision". */
-type Desk = {
-  notes: string;
-  drafts: Record<string, Answer>;
-  sent: Record<string, Answer & { at: string }>;
-  /** The edited messages that the user sent and then undid. The agent still has them. */
-  undone: Record<string, string>;
-  /** Next attachment marker number on this desk; never decreases or resets. */
-  nextAttachment?: number;
-  /** Files uploaded to this desk, keyed by item key or "" for the whole-submission note. */
-  uploads?: Record<string, Attachment[]>;
-  saves?: Saves;
-  kept?: Kept[];
-  /** The last submission whose answers are off the drafts. Desks from older versions lack it. */
-  submitted?: number;
-};
-export type SentWorkstream = {
-  id: string;
-  answers: {
-    id: string; escalated: boolean; selected: string[]; notes: string; skipped: false; unclear?: true; attachments?: Attachment[];
-    /** The final text of a comment for a ticket or of a new ticket, only when the user approved it. */
-    approved?: Approval;
-    /** His edit of such a text, only when he did not approve it. */
-    message?: string;
-  }[];
-  concerns: { id: string; response: string | null; notes: string; attachments?: Attachment[] }[];
-  /** `message` is the user's text, only when they edited the agent's. */
-  actions: { id: string; done: boolean; notes: string; message?: string; attachments?: Attachment[] }[];
-  /** Left out when there are none. */
-  vetoes?: { id: string; decision: string; reason: string }[];
-};
-export type Submission = {
-  submittedAt: string;
-  notes: string;
-  attachments?: Attachment[];
-  workstreams: SentWorkstream[];
-  /** What the user wrote in a conversation. Such a submission has no notes and answers no item. */
-  message?: Message;
-  /** Tells an agent whose skill does not know messages what one is. */
-  howToAnswer?: string;
-};
-export type ClaimedSubmission = { n: number; brief: number } & Submission;
+export { requireSubmission } from '../src/answers/approvals.mts';
+export { numbered } from '../src/answers/files.mts';
+export type { ClaimedSubmission, SentWorkstream, Submission } from '../src/answers/submission.mts';
+
+const run = Effect.runSync;
 
 const MOUNT = 'ea/';
 
@@ -133,15 +67,6 @@ export const deskPath = (dir: string) => deskHref('', deskId(dir), desks()[deskI
 const deskHref = (root: string, id: string, tenant: string | undefined) =>
   `${root}${tenantPath(tenant)}${MOUNT}${id}/`;
 
-/** The numbers of the files `1.json`, `2.json`, … in a folder, in order. */
-export function numbered(folder: string): number[] {
-  if (!existsSync(folder)) return [];
-  return readdirSync(folder)
-    .filter((f) => /^\d+\.json$/.test(f))
-    .map((f) => Number.parseInt(f, 10))
-    .sort((a, b) => a - b);
-}
-
 export const hasBrief = (dir: string) => {
   try {
     return numbered(join(dir, 'briefs')).length > 0;
@@ -150,172 +75,21 @@ export const hasBrief = (dir: string) => {
   }
 };
 
-function readBrief(dir: string, n: number): Brief {
-  const brief = JSON.parse(readFileSync(join(dir, 'briefs', `${n}.json`), 'utf8')) as Brief;
-  if (!isRecord(brief) || !Array.isArray(brief.workstreams)) throw new Error(`brief ${n} is damaged`);
-  // Briefs from older versions have no tasks.
-  for (const ws of brief.workstreams) ws.tasks ??= [];
-  return brief;
-}
-
-function currentBrief(dir: string): { n: number; brief: Brief } | null {
-  const n = numbered(join(dir, 'briefs')).at(-1);
-  return n === undefined ? null : { n, brief: readBrief(dir, n) };
-}
-
-const loggedDamage = new Set<string>();
-
-/** What `read` makes of the files of a desk, or null when one is damaged, because every page asks about all desks. */
-function unlessDamaged<T>(dir: string, read: () => T): T | null {
-  try {
-    return read();
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    const key = `${dir}:${message}`;
-    if (!loggedDamage.has(key)) {
-      loggedDamage.add(key);
-      console.error(`ea: ignoring damaged desk ${dir}: ${message}`);
-    }
-    return null;
-  }
-}
-
 const safeCurrentBrief = (dir: string) => unlessDamaged(dir, () => currentBrief(dir));
-
-function readDesk(dir: string): Desk {
-  const saved: Partial<Desk> | null = readSaved(join(dir, 'desk.json'), isRecord);
-  // Desks from older versions have no undone messages.
-  const desk: Desk = { notes: '', drafts: {}, sent: {}, undone: {}, ...saved };
-  return unlessDamaged(dir, () => takeOffSent(dir, desk)) ?? desk;
-}
-
-/** The desk once submission `n` took the answers `keys` and, with `hasNote`, the note of the whole brief. */
-function afterSubmit(
-  desk: Desk, brief: Brief, { n, at, keys, hasNote }: { n: number; at: string; keys: string[]; hasNote: boolean },
-): Desk {
-  const items = answerable(brief);
-  const [drafts, sent, undone] = [{ ...desk.drafts }, { ...desk.sent }, { ...desk.undone }];
-  for (const key of keys) {
-    const { kind } = items.get(key)!;
-    const { attachments: files, ...draft } = drafts[key];
-    const attachments = kind === 'decision' ? [] : attachmentsFor(desk, key, draft.notes, files);
-    sent[key] = { ...draft, picked: normalizeConcernPicked(kind, decided(draft)), ...(attachments.length && { attachments }), at };
-    delete drafts[key];
-    delete undone[key];
-  }
-  const { '': _sent, ...uploads } = desk.uploads ?? {};
-  return {
-    ...desk, drafts, sent, undone, submitted: n,
-    ...(hasNote && { notes: '', uploads: Object.keys(uploads).length ? uploads : undefined }),
-  };
-}
-
-/**
- * Submit writes the submission first and the desk second. A server that stopped in between left the sent answers on the
- * desk as drafts, which the next Submit would send again. Takes them off. What the user has changed since stays a draft.
- */
-function takeOffSent(dir: string, desk: Desk): Desk {
-  const { submitted } = desk;
-  // Nothing proves that an older server was cut off, and a guess could take away what he typed again.
-  if (submitted === undefined) return { ...desk, submitted: submissionsOf(dir).at(-1) ?? 0 };
-  for (const n of submissionsOf(dir).filter((n) => n > submitted).reverse()) {
-    const stored = wholeSubmission(dir, n);
-    if (!stored || stored.submission.message) continue;
-    const { brief: asked, submission } = stored;
-    const [brief, at] = [readBrief(dir, asked), submission.submittedAt];
-    const sentNow = new Map(submission.workstreams.flatMap(answersIn));
-    // Through JSON, which drops the fields that are undefined, as in the file.
-    const wouldSend = (JSON.parse(JSON.stringify(submissionOf(brief, desk, at))) as Submission).workstreams.flatMap(answersIn);
-    const keys = wouldSend.filter(([key, answer]) => isDeepStrictEqual(sentNow.get(key), answer)).map(([key]) => key);
-    return afterSubmit(desk, brief, { n, at, keys, hasNote: submission.notes !== '' && desk.notes === submission.notes });
-  }
-  return desk;
-}
 
 const draftsIn = (brief: Brief, desk: Desk) =>
   [...answerable(brief)].filter(([key, item]) => desk.drafts[key] && sends(item, desk.drafts[key])).length +
   (desk.notes.trim() ? 1 : 0);
 
-const writeDesk = (dir: string, desk: Desk) => writeJson(join(dir, 'desk.json'), desk);
+const writeDesk = (dir: string, desk: Desk): void => run(answers.writeDesk(dir, desk));
 
-/** The oldest submission that no `wait` has printed. One that cannot be read holds back no other, and `next` names it. */
-function unclaimed(dir: string): { n: number; brief: number; submission: Submission } | null {
-  const folder = join(dir, 'submissions');
-  for (const n of numbered(folder)) {
-    const stored = !existsSync(join(folder, `${n}.delivered`)) && wholeSubmission(dir, n);
-    if (stored) return { n, ...stored };
-  }
-  return null;
-}
+export const hasUnclaimed = (dir: string): boolean => answers.unclaimed(dir) !== null;
 
-export const hasUnclaimed = (dir: string): boolean => unclaimed(dir) !== null;
+/** Takes the oldest submission no `wait` has printed, which only one `wait` can. */
+export const claimSubmission = (dir: string): ClaimedSubmission | null => run(answers.claimSubmission(dir));
 
-/**
- * Takes the oldest submission no `wait` has printed. Creating the marker file lets only one `wait` win.
- * Older versions left the marker empty, and `deskFacts` tells their claims apart by that.
- */
-export function claimSubmission(dir: string): ClaimedSubmission | null {
-  for (let found = unclaimed(dir); found; found = unclaimed(dir)) {
-    const { n, brief, submission } = found;
-    try {
-      writeFileSync(join(dir, 'submissions', `${n}.delivered`), `${new Date().toISOString()}\n`, { flag: 'wx' });
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === 'EEXIST') continue;
-      throw err;
-    }
-    return { n, brief, ...submission };
-  }
-  return null;
-}
-
-const isStringList = (value: unknown): value is string[] =>
-  Array.isArray(value) && value.every((item) => typeof item === 'string');
-
-const isOptionalAttachments = (value: unknown) =>
-  value === undefined || (Array.isArray(value) && value.every(isAttachment));
-
-function validWorkstream(ws: unknown): ws is SentWorkstream {
-  if (
-    !isRecord(ws) || typeof ws.id !== 'string' ||
-    !Array.isArray(ws.actions) || !Array.isArray(ws.answers) || !Array.isArray(ws.concerns) ||
-    (ws.vetoes !== undefined && !Array.isArray(ws.vetoes))
-  ) return false;
-  return ws.actions.every((a) =>
-    isRecord(a) && typeof a.id === 'string' && typeof a.notes === 'string' &&
-    (a.message === undefined || typeof a.message === 'string') && isOptionalAttachments(a.attachments)
-  ) && ws.answers.every((a) =>
-    isRecord(a) && typeof a.id === 'string' && isStringList(a.selected) && typeof a.notes === 'string' &&
-    isOptionalAttachments(a.attachments)
-  ) && ws.concerns.every((a) =>
-    isRecord(a) && typeof a.id === 'string' && (a.response === null || typeof a.response === 'string') &&
-    typeof a.notes === 'string' && isOptionalAttachments(a.attachments)
-  ) && (ws.vetoes ?? []).every((a) =>
-    isRecord(a) && typeof a.id === 'string' && typeof a.reason === 'string'
-  );
-}
-
-function readSubmission(dir: string, n: number): { brief: number; key?: string; submission: Submission } {
-  const stored: unknown = JSON.parse(readFileSync(join(dir, 'submissions', `${n}.json`), 'utf8'));
-  if (
-    !isRecord(stored) || typeof stored.brief !== 'number' || !Number.isInteger(stored.brief) ||
-    !isRecord(stored.submission) || typeof stored.submission.submittedAt !== 'string' || !stored.submission.submittedAt ||
-    !isOptionalAttachments(stored.submission.attachments) ||
-    !Array.isArray(stored.submission.workstreams) || !stored.submission.workstreams.every(validWorkstream) ||
-    (stored.submission.message !== undefined && !isMessage(stored.submission.message))
-  ) {
-    throw new Error(`submission ${n} is damaged`);
-  }
-  return stored as { brief: number; key?: string; submission: Submission };
-}
-
-/** A submission, or null when it cannot be read, which the log names once. */
-const wholeSubmission = (dir: string, n: number) => unlessDamaged(dir, () => {
-  try {
-    return readSubmission(dir, n);
-  } catch (err) {
-    throw new DamagedFile(join(dir, 'submissions', `${n}.json`), (err as Error).message);
-  }
-});
+/** Marks submission `n` handled, auto-claiming it if no `wait` has claimed it yet. */
+export const markHandled = (dir: string, n: number): void => run(answers.markHandled(dir, n));
 
 function readAnswered(dir: string, n: number): Answered {
   const { brief, submission } = readSubmission(dir, n);
@@ -326,39 +100,6 @@ function readAnswered(dir: string, n: number): Answered {
 export const allSubmissions = (dir: string): Answered[] =>
   numbered(join(dir, 'submissions')).map((n) => readAnswered(dir, n));
 
-/** Whether an answer is past: the brief does not show it as sent, because the item went, changed or got a newer answer. */
-const isPast = (desk: Desk, key: string, { submittedAt }: Submission) =>
-  !desk.sent[key] || desk.sent[key].at !== submittedAt;
-
-/** Without the folder there is no past answer, and the page must still show the brief. */
-function submissionsOf(dir: string): number[] {
-  try {
-    return numbered(join(dir, 'submissions'));
-  } catch {
-    return [];
-  }
-}
-
-/** The messages of the user, in order. One that cannot be read is left out, and `pastCounts` counts it. */
-function messagesIn(dir: string): SentMessage[] {
-  return submissionsOf(dir).flatMap((n) => {
-    try {
-      const { key, submission: { submittedAt, message } } = readSubmission(dir, n);
-      if (!message) return [];
-      const marker = (kind: string) => join(dir, 'submissions', `${n}.${kind}`);
-      const claimed = statSync(marker('delivered'), { throwIfNoEntry: false });
-      return [{
-        n, at: submittedAt, key, message,
-        // An older `wait` leaves the file empty.
-        deliveredAt: claimed ? readFileSync(marker('delivered'), 'utf8').trim() || claimed.mtime.toISOString() : null,
-        handled: existsSync(marker('handled')),
-      }];
-    } catch {
-      return [];
-    }
-  });
-}
-
 /** What a ticket on this Mac says of the idea that it came from. */
 const ideaOf = (dir: string, workstream: string) => `${deskId(dir)}/${workstream}`;
 
@@ -366,12 +107,6 @@ function conversationsIn(dir: string, brief: Brief, all?: string | null): Conver
   const { names, started } = historyOf(dir, numbered(join(dir, 'briefs')));
   return conversationsOf(dir, { brief, messages: messagesIn(dir), names, started, all });
 }
-
-/** What a submission says on a workstream, by the key of each item. */
-const answersIn = (ws: SentWorkstream): [string, object][] => [
-  ...[...ws.actions, ...ws.answers, ...ws.concerns].map((answer): [string, object] => [`${ws.id}/${answer.id}`, answer]),
-  ...(ws.vetoes ?? []).map((decision): [string, object] => [settledKey(ws, decision), decision]),
-];
 
 /** The number of past answers by workstream, and how many submissions could not be read. It reads no brief, because each view asks for it. */
 function pastCounts(dir: string, desk: Desk): { counts: Map<string, number>; unreadable: number } {
@@ -389,11 +124,6 @@ function pastCounts(dir: string, desk: Desk): { counts: Map<string, number>; unr
   }
   return { counts, unreadable };
 }
-
-const attachmentView = (a: Attachment, at: string): AttachmentView => ({
-  ...a,
-  href: `${at}file?${new URLSearchParams({ path: a.path })}`,
-});
 
 /** The past answers of a workstream, newest first, and the submissions that a damaged or missing file hides. */
 function pastOf(dir: string, workstream: string, at: string): { answers: PastAnswer[]; unreadable: number[] } {
@@ -415,83 +145,14 @@ function pastOf(dir: string, workstream: string, at: string): { answers: PastAns
   return { answers, unreadable };
 }
 
-/** Throws unless submission `n` exists on this desk. */
-export function requireSubmission(dir: string, n: number): void {
-  if (!existsSync(join(dir, 'submissions', `${n}.json`))) {
-    throw new Error(`no submission ${n} in ${dir}`);
-  }
-}
+/** What the user approved in submission `n` for the item `key`, or throws because it does not stand now. */
+export const approvalIn = (dir: string, n: number, key: string) =>
+  approvals.approvalIn(dir, n, key, (workstream, approvedAt) => madeHere(dir, workstream, approvedAt));
 
-/** Marks submission `n` handled, auto-claiming it if no `wait` has claimed it yet. */
-export function markHandled(dir: string, n: number): void {
-  const folder = join(dir, 'submissions');
-  try {
-    writeFileSync(join(folder, `${n}.delivered`), `${new Date().toISOString()}\n`, { flag: 'wx' });
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
-  }
-  writeFileSync(join(folder, `${n}.handled`), '');
-}
-
-/** An id in the form that Linear takes (UUID v4). The same approval always gets the same one, so Linear can refuse a second post. */
-const commentId = (approval: string) =>
-  createHash('sha256').update(approval).digest('hex')
-    .replace(/^(.{8})(.{4}).(.{3}).(.{3})(.{12}).*$/, '$1-$2-4$3-8$4-$5');
-
-/**
- * What the user approved in submission `n` for the item `key`, or throws. The approval has to stand now: it ends when he
- * opens his answer again or gives another, when the brief no longer asks the same, and when the submission is handled.
- */
-export function approvalIn(dir: string, n: number, key: string): Approval & { id: string; note?: string; submissionNote?: string } {
-  requireSubmission(dir, n);
-  const { submission } = readSubmission(dir, n);
-  const [ws, id] = key.split('/');
-  const answer = submission.workstreams.find((w) => w.id === ws)?.answers.find((a) => a.id === id);
-  const approved = answer?.approved;
-  const isNew = approved !== undefined && 'title' in approved;
-  const refuse = (why: string) => new Error(`${why}. ${isNew ? 'Create' : 'Post'} nothing`);
-  if (!approved) throw refuse(`submission ${n} does not approve a comment or a new ticket on ${key}`);
-  const taken = isNew && (takenBefore(dir, n, key) ?? madeHere(dir, ws, submission.submittedAt));
-  if (taken) throw refuse(taken);
-  if (isHandled(dir, n)) {
-    throw refuse(`submission ${n} is handled. ${isNew
-      ? 'No create began on it, so ask again'
-      : `Whether its comment on ${approved.ticket} was posted is not known here: read the ticket, and ask again if it is not there`}`);
-  }
-  const desk = readDesk(dir);
-  if (desk.drafts[key]) throw refuse('the user opened this answer again and has not submitted it');
-  if (isPast(desk, key, submission)) throw refuse('a newer brief or a later answer has replaced this approval');
-  const { picked, edit } = desk.sent[key];
-  const item = answerable(currentBrief(dir)!.brief).get(key);
-  const shown = item?.kind === 'question' ? approvalOf(item.item, picked, edit?.text) : undefined;
-  if (!isDeepStrictEqual(shown, approved)) throw refuse('the page shows another text as sent than the submission holds');
-  return {
-    ...approved,
-    id: commentId([deskId(dir), submission.submittedAt, n, key].join()),
-    ...(answer.notes.trim() && { note: answer.notes }),
-    ...(submission.notes.trim() && { submissionNote: submission.notes }),
-  };
-}
-
-const isHandled = (dir: string, n: number) => existsSync(join(dir, 'submissions', `${n}.handled`));
-const takenPath = (dir: string, n: number, key: string) => join(dir, 'submissions', `${n}.${key.replace('/', '+')}.taken`);
-
-function askedIn(brief: Brief, key: string) {
-  const item = answerable(brief).get(key);
-  return item && wordsAsked(item.kind, item.item);
-}
-
-// The exact title and the creator, unlike a search, which reads an index that can be behind.
-const CREATED = 'query($title: String!) { viewer { createdIssues(filter: { title: { eq: $title } }, includeArchived: true) { nodes { identifier url createdAt } } } }';
-
-/** The approvals of a new ticket for a workstream on which a create began. */
-const createsOf = (dir: string, workstream: string) => readdirSync(join(dir, 'submissions'))
-  .map((name) => /^(\d+)\.(.+)\+(.+)\.taken$/.exec(name))
-  .filter((found) => found !== null && found[2] === workstream)
-  .map((found) => ({ m: Number(found![1]), item: `${found![2]}/${found![3]}` }));
-
-const mayBeInLinear = (dir: string, { m, item }: { m: number; item: string }) => `a create began already on the approval in submission ${m}, so the ticket can be in Linear. This lists the tickets with its exact title that the user created, in all teams:
-linear api --variable ${shellQuote(`title=@${takenPath(dir, m, item)}`)} ${shellQuote(CREATED)}`;
+/** Uses up the approval of a new ticket. Linear cannot tell a second create from the first, unlike a comment with an id. */
+export const takeApproval = (dir: string, n: number, key: string, title: string): void => {
+  run(approvals.takeApproval(dir, n, key, title));
+};
 
 /**
  * Why the ticket that an idea has on this Mac allows no create in Linear on an approval of `approvedAt`. One that is
@@ -511,54 +172,15 @@ function madeHere(dir: string, workstream: string, approvedAt: string): string |
   return Date.parse(made.history[0]?.at) > Date.parse(approvedAt) ? `${made.number} was made on this Mac after this approval, which ended it. Ask again in new words` : undefined;
 }
 
-/**
- * Why the approval of a new ticket in submission `n` allows no create, when one began before for the same workstream. An
- * earlier one counts until its submission is handled, and also after that while the user is asked in the same words,
- * because only new words tell him that the first try can have made the ticket.
- */
-function takenBefore(dir: string, n: number, key: string): string | undefined {
-  const asked = (m: number, key: string) => askedIn(readBrief(dir, readSubmission(dir, m).brief), key);
-  const taken = createsOf(dir, key.split('/')[0])
-    .find(({ m, item }) => m === n || (m < n && (!isHandled(dir, m) || isDeepStrictEqual(asked(m, item), asked(n, key)))));
-  return taken && `${mayBeInLinear(dir, taken)}
-Only a question in new words, after submission ${taken.m} is handled, allows another create`;
-}
-
-/** Uses up the approval of a new ticket. Linear cannot tell a second create from the first, unlike a comment with an id. */
-export function takeApproval(dir: string, n: number, key: string, title: string): void {
-  try {
-    // `linear api` reads a file as JSON when it parses, so a bare title such as "42" would not arrive as this text.
-    writeFileSync(takenPath(dir, n, key), JSON.stringify(title), { flag: 'wx' });
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
-    throw new Error('another run has just taken this approval. Create nothing');
-  }
-}
-
 /** An idea saved for later waits for no agent: the page lists it, and the next EA puts it in the backlog. */
 const needsReading = ({ message }: { message?: { mode: string } }) => message?.mode !== 'later';
-
-/** The submissions that no `wait` has claimed, and the claimed ones that are not handled. */
-function notHandled(dir: string): { unread: number[]; unhandled: number[] } {
-  const marker = (n: number, kind: 'delivered' | 'handled') => join(dir, 'submissions', `${n}.${kind}`);
-  const all = numbered(join(dir, 'submissions'));
-  const claimed = all.filter((n) => existsSync(marker(n, 'delivered')));
-  return {
-    unread: all.filter((n) => !claimed.includes(n)),
-    // A claim from before the handled marks says nothing about the work, so only the newest is asked about.
-    unhandled: claimed.filter((n) =>
-      !existsSync(marker(n, 'handled')) &&
-      (n === claimed.at(-1) || statSync(marker(n, 'delivered')).size > 0)
-    ),
-  };
-}
 
 /** When the user sent the oldest submission that is not handled, null when there is none, or undefined when that cannot be read. */
 function oldestIn(dir: string): string | null | undefined {
   try {
     const { unread, unhandled } = notHandled(dir);
     // An empty claim is from before the handled marks, so nobody knows whether that one is still open.
-    const claimed = unhandled.filter((n) => statSync(join(dir, 'submissions', `${n}.delivered`)).size > 0);
+    const claimed = unhandled.filter((n) => hasTimeOfClaim(dir, n));
     const sent = [...unread, ...claimed].map((n) => readSubmission(dir, n).submission);
     return sent.filter(needsReading).map(({ submittedAt }) => submittedAt).sort()[0] ?? null;
   } catch {
@@ -588,12 +210,11 @@ export function ticketsInWork(dir: string): string[] {
 }
 
 export function deskFacts(dir: string): DeskFacts {
-  const folder = join(dir, 'submissions');
   const { unread, unhandled } = notHandled(dir);
   const messages = new Map(messagesIn(dir).map((m) => [m.n, m.message]));
   const at = (n: number) => {
     const message = messages.get(n);
-    return { n, path: join(folder, `${n}.json`), ...(message && { message: { workstream: message.workstream, mode: message.mode } }) };
+    return { n, path: submissionPath(dir, n), ...(message && { message: { workstream: message.workstream, mode: message.mode } }) };
   };
   const desk = readDesk(dir);
   const { n, brief } = currentBrief(dir)!;
@@ -624,18 +245,16 @@ export function deskFacts(dir: string): DeskFacts {
  * A submission that cannot be read must not take the brief with it.
  */
 function unreadIn(dir: string): (Unread & { workstreams: string[] }) | null {
-  const folder = join(dir, 'submissions');
-  const path = (n: number) => join(folder, `${n}.json`);
   try {
     const valid = new Map<number, Submission>();
     const files: { n: number; path: string }[] = [];
-    for (const n of numbered(folder)) {
-      if (existsSync(join(folder, `${n}.delivered`))) continue;
+    for (const n of numbered(join(dir, 'submissions'))) {
+      if (isClaimed(dir, n)) continue;
       try {
         const { submission } = readSubmission(dir, n);
         if (!needsReading(submission)) continue;
         valid.set(n, submission);
-        files.push({ n, path: path(n) });
+        files.push({ n, path: submissionPath(dir, n) });
       } catch {
         // Skip damaged submissions so healthy ones still surface without alerting on unreadable files.
       }
@@ -647,173 +266,6 @@ function unreadIn(dir: string): (Unread & { workstreams: string[] }) | null {
   } catch {
     return null;
   }
-}
-
-/** All that the user can answer. */
-function answerable(brief: Brief): Map<string, Item | Decision> {
-  return new Map(
-    brief.workstreams.flatMap((ws): [string, Item | Decision][] => [
-      ...itemsOf(ws).map((i): [string, Item] => [`${ws.id}/${i.item.id}`, i]),
-      ...decisionsOf(ws).map((d): [string, Decision] => [settledKey(ws, d.item), d]),
-    ]),
-  );
-}
-
-const messageOf = (item: Item | Decision | undefined): string | undefined => editable(item?.item);
-
-/** Whether the only change to an action the user did is that its message is now the text they posted. */
-function tookOver(sent: Answer, before: Item | Decision | undefined, after: Item | Decision): boolean {
-  if (!sent.edit || !sent.picked.length || before?.kind !== 'action') return false;
-  const message = messageOf(after);
-  return !isEdit(message, sent.edit.text) &&
-    sameWords({ ...before.item, message }, after.item);
-}
-
-function editAfter(edit: Edit | undefined, before: Item | Decision | undefined, after: Item | Decision): Edit | undefined {
-  if (!edit || !isEditOf(after.item, edit.text)) return undefined;
-  return { text: edit.text, newer: edit.newer || messageOf(before) !== messageOf(after) };
-}
-
-/** Combines uploaded and previously saved attachments for an item, keeping only those still referenced in `notes`. */
-function attachmentsFor(desk: Desk, key: string, notes: string, extra?: readonly Attachment[]): Attachment[] {
-  const combined = [...(desk.uploads?.[key] ?? []), ...(extra ?? [])];
-  if (combined.length === 0) return [];
-  const unique = [...new Map(combined.map((a) => [a.marker, a])).values()];
-  return usedAttachments(unique, notes);
-}
-
-/** The text of an item of `brief` as the desk keeps it, or nothing when it is blank. */
-function keptText(
-  desk: Desk, brief: Brief, key: string, { notes, message }: { notes: string; message?: string }, files?: readonly Attachment[],
-): Kept[] {
-  if (notes.trim() === '' && message === undefined) return [];
-  const { kind, item } = answerable(brief).get(key)!;
-  const attachments = attachmentsFor(desk, key, notes, files);
-  return [{
-    id: randomUUID(),
-    key,
-    workstream: brief.workstreams.find((ws) => ws.id === key.split('/')[0])!.name,
-    ...wordsAsked(kind, item),
-    notes,
-    ...(message !== undefined && { message }),
-    ...(attachments.length && { attachments }),
-  }];
-}
-
-/** What the user typed and did not send on the items that the next brief drops. One that becomes another kind is another item. */
-function droppedTexts(desk: Desk, before: Brief, after: Brief): Kept[] {
-  const items = answerable(after);
-  return [...answerable(before)].flatMap(([key, item]) => {
-    const draft = desk.drafts[key];
-    if (!draft || isSameItem(items.get(key), item)) return [];
-    const sent = desk.sent[key];
-    return keptText(desk, before, key, {
-      notes: draft.notes === sent?.notes ? '' : draft.notes,
-      message: draft.edit?.text === sent?.edit?.text ? undefined : draft.edit?.text,
-    }, draft.attachments);
-  });
-}
-
-/**
- * Moves the desk to a new brief. A pick answers the exact words it was made on,
- * and "Explain this" is about them too, so only a note, its attachments, and an edit survive a change to their item.
- */
-function carryOver(desk: Desk, before: Brief, after: Brief): Desk {
-  const old = answerable(before);
-  const kept = [...(desk.kept ?? []), ...droppedTexts(desk, before, after)];
-  const next: Desk = {
-    notes: desk.notes,
-    drafts: {},
-    sent: {},
-    undone: {},
-    ...(desk.nextAttachment !== undefined && { nextAttachment: desk.nextAttachment }),
-    ...(desk.uploads && { uploads: desk.uploads }),
-    ...(desk.saves && { saves: desk.saves }),
-    ...(desk.submitted !== undefined && { submitted: desk.submitted }),
-    ...(kept.length && { kept }),
-  };
-  for (const [key, item] of answerable(after)) {
-    if (!isSameItem(old.get(key), item)) continue;
-    const same = sameWords(old.get(key)?.item, item.item);
-    const stands = asksSame(old.get(key)?.item, item.item);
-    const draft = desk.drafts[key];
-    const edit = editAfter(draft?.edit, old.get(key), item);
-    if (draft && (stands || draft.notes || edit)) {
-      const attachments = attachmentsFor(desk, key, draft.notes, draft.attachments);
-      next.drafts[key] = stands
-        ? draft
-        : { picked: [], notes: draft.notes, ...(edit && { edit }), ...(attachments.length && { attachments }) };
-    }
-    const undone = desk.undone[key];
-    if (undone !== undefined && messageOf(old.get(key)) === messageOf(item)) next.undone[key] = undone;
-    const sent = desk.sent[key];
-    if (sent && same) next.sent[key] = sent;
-    else if (sent && !draft && tookOver(sent, old.get(key), item)) {
-      next.sent[key] = {
-        picked: sent.picked,
-        notes: sent.notes,
-        ...(sent.attachments?.length && { attachments: sent.attachments }),
-        at: sent.at,
-      };
-    }
-  }
-  return next;
-}
-
-/** An agent could take a pick on a question that the user does not understand for an approval, so it gets none. */
-const decided = ({ picked, unclear }: Answer) => unclear ? [] : picked;
-
-/** Desks saved before the concern option was renamed may still hold "Do it" on concern items. */
-const normalizeConcernPicked = (kind: Item['kind'] | Decision['kind'] | undefined, picked: string[]): string[] =>
-  kind === 'concern' ? picked.map((p) => (p === 'Do it' ? 'Agree' : p)) : picked;
-
-function submissionOf(brief: Brief, desk: Desk, submittedAt: string): Submission {
-  const workstreams = brief.workstreams.map((ws): SentWorkstream => {
-    const sent: SentWorkstream = { id: ws.id, answers: [], concerns: [], actions: [] };
-    for (const answerable of itemsOf(ws)) {
-      const { kind, item } = answerable;
-      const key = `${ws.id}/${item.id}`;
-      const draft = desk.drafts[key];
-      if (!draft || !sends(answerable, draft)) continue;
-      const { picked, notes, edit, unclear } = draft;
-      const attachments = attachmentsFor(desk, key, notes, draft.attachments);
-      const withFiles = attachments.length ? { attachments } : {};
-      const { id } = item;
-      switch (kind) {
-        case 'question': {
-          const approved = approvalOf(item, decided(draft), edit?.text);
-          sent.answers.push({
-            id, escalated: item.escalated, selected: decided(draft), notes, skipped: false,
-            ...(unclear && { unclear }), ...(approved ? { approved } : edit && { message: edit.text }), ...withFiles,
-          });
-          break;
-        }
-        case 'concern':
-          sent.concerns.push({ id, response: normalizeConcernPicked('concern', picked)[0] ?? null, notes, ...withFiles });
-          break;
-        case 'action':
-          sent.actions.push({ id, done: picked.includes(DONE), notes, ...(edit && { message: edit.text }), ...withFiles });
-          break;
-        default: {
-          const _exhaustive: never = kind;
-        }
-      }
-    }
-    const vetoes = decisionsOf(ws).flatMap((d) => {
-      const draft = desk.drafts[settledKey(ws, d.item)];
-      return draft && sends(d, draft) ? [{ id: d.item.id, decision: d.item.decision, reason: draft.notes }] : [];
-    });
-    return { ...sent, ...(vetoes.length && { vetoes }) };
-  });
-  const overallAttachments = attachmentsFor(desk, '', desk.notes);
-  return {
-    submittedAt,
-    notes: desk.notes,
-    ...(overallAttachments.length && { attachments: overallAttachments }),
-    workstreams: workstreams.filter((w) =>
-      w.answers.length + w.concerns.length + w.actions.length + (w.vetoes?.length ?? 0) > 0
-    ),
-  };
 }
 
 const desksPath = () => join(home(), 'desks.json');
@@ -1085,174 +537,17 @@ const push = async (tabs: Tabs, req: Request['req']) => {
   };
 };
 
-/** Refuses a request made on a brief that a newer one has replaced. */
-const briefFor = (dir: string, body: Record<string, unknown>): Brief => {
-  const current = currentBrief(dir);
-  if (!current || current.n !== body.brief) {
-    throw new HttpError(409, 'a new brief has arrived');
-  }
-  return current.brief;
+/** Writes the desk that a save of the page makes, and gives what the reply says besides `ok`. */
+const keep = (dir: string, { desk, ...reply }: Saved): SaveReply => {
+  if (desk) writeDesk(dir, desk);
+  return reply;
 };
-
-function parseEdit(value: unknown, item: Item | Decision): Edit | undefined {
-  if (value === null) return undefined;
-  const isDraft = item.kind === 'question' && item.item.draft !== undefined;
-  if ((item.kind !== 'action' && !isDraft) || !isRecord(value) || typeof value.text !== 'string' || typeof value.newer !== 'boolean') {
-    throw new HttpError(400, '"edit" must be null, or the "text" of an action\'s message or of a draft, and whether there is a "newer" one');
-  }
-  const { text, newer } = value;
-  if (text.length > MAX_EDIT_LENGTH) {
-    throw new HttpError(400, `the message is over ${MAX_EDIT_LENGTH.toLocaleString('en')} characters`);
-  }
-  if (isDraft && !text.isWellFormed()) throw new HttpError(400, 'the text has a broken character');
-  if (isDraft && 'title' in item.item.draft! && !readTicket(text)) throw new HttpError(400, 'the text is no new ticket');
-  return isEditOf(item.item, text) ? { text, newer } : undefined;
-}
-
-function parseUnclear(value: unknown, item: Item | Decision): true | undefined {
-  if (typeof value !== 'boolean' || (value && item.kind !== 'question')) {
-    throw new HttpError(400, '"unclear" must be a boolean, and only a question can be unclear');
-  }
-  return value || undefined;
-}
-
-/** Whether a save sets a field. A page that shares its fields names the `changed` ones, and an older page sets all. */
-const sets = (body: Record<string, unknown>, field: string) =>
-  !Array.isArray(body.changed) || body.changed.includes(field);
-
-/** What the reply to a save says besides `ok`. `kept` is the id of the text that it left on the desk without its item. */
-type SaveReply = { late?: true; kept?: string };
-
-/**
- * Keeps the text of a save for an item that a push has dropped since. It takes the place of a kept text only when the
- * page knew that one. A page that saw the drop marks its save with a name of its own in `dropped`, because another
- * question can have the key by now. Returns nothing for any other save.
- */
-function keepLate(dir: string, body: Record<string, unknown>): SaveReply | undefined {
-  const { key, brief: n, base } = body;
-  const current = currentBrief(dir);
-  if (typeof key !== 'string' || !current || !numbered(join(dir, 'briefs')).some((known) => known === n)) return;
-  const brief = readBrief(dir, Number(n));
-  const item = answerable(brief).get(key);
-  if (!item) return;
-  const isDropped = !isSameItem(answerable(current.brief).get(key), item);
-  const isMarked = typeof body.dropped === 'string';
-  if (!isDropped && !isMarked) return;
-  const typed = {
-    ...(sets(body, 'notes') && typeof body.notes === 'string' && { notes: body.notes }),
-    ...(sets(body, 'edit') && body.edit !== undefined && { edit: parseEdit(body.edit, item)?.text ?? null }),
-  };
-  if (Object.keys(typed).length === 0) return;
-  const desk = readDesk(dir);
-  const kept = desk.kept ?? [];
-  const { title, text } = wordsAsked(item.kind, item.item);
-  const known = kept.findLast((k) => k.key === key && k.title === title && k.text === text && Object.entries(typed).every(([field, value]) => {
-    const replaces = isRecord(base) ? base[field] : undefined;
-    return mayReplace([value, ...(Array.isArray(replaces) ? replaces : [])], field === 'notes' ? k.notes : k.message ?? null);
-  }));
-  // The answer to the item that has the key now can have a higher number.
-  const field = isMarked ? `${key} ${body.dropped}` : key;
-  if (isLate(desk.saves, field, body)) return { late: true, ...(known && { kept: known.id }) };
-  const next = keptText(desk, brief, key, {
-    notes: typed.notes ?? known?.notes ?? '',
-    message: (typed.edit === undefined ? known?.message : typed.edit) ?? undefined,
-  }, known?.attachments);
-  if (!known && next.length === 0) return;
-  const { saves } = withSave(desk.saves, field, body);
-  writeDesk(dir, { ...desk, kept: [...kept.filter((k) => k !== known), ...next], ...(isDropped ? withSave(saves, key, body) : { saves }) });
-  return { late: true, ...(next[0] && { kept: next[0].id }) };
-}
 
 /** Forgets a kept text. Another device can have dismissed it first, and a page that missed the reply asks again. */
 const dismiss = (dir: string, { id }: Record<string, unknown>) => {
   if (typeof id !== 'string') throw new HttpError(400, '"id" must name a kept text');
   const desk = readDesk(dir);
   writeDesk(dir, { ...desk, kept: desk.kept?.filter((k) => k.id !== id) });
-};
-
-/** Returns what the reply says besides `ok`: a page whose save was `late` may show what is no longer so. */
-const saveDraft = (dir: string, body: Record<string, unknown>, at: string): SaveReply => {
-  const late = keepLate(dir, body);
-  if (late) return late;
-  if (body.dropped !== undefined) throw new HttpError(409, 'this text answers no item of the brief');
-  const { key } = body;
-  const item = typeof key === 'string' ? answerable(briefFor(dir, body)).get(key) : undefined;
-  if (typeof key !== 'string' || !item) throw new HttpError(404, `no item ${String(key)}`);
-  if (
-    (sets(body, 'picked') || body.picked !== undefined) &&
-    (!Array.isArray(body.picked) || !body.picked.every((p) => item.choices.includes(p)) ||
-      (!item.many && body.picked.length > 1))
-  ) {
-    throw new HttpError(400, '"picked" must list choices of the item');
-  }
-  if ((sets(body, 'notes') || body.notes !== undefined) && typeof body.notes !== 'string') {
-    throw new HttpError(400, '"notes" must be a string');
-  }
-  const desk = readDesk(dir);
-  if (isLate(desk.saves, key, body)) return { late: true };
-  const saved: Answer | undefined = desk.drafts[key] ?? desk.sent[key];
-  const currentValues = {
-    picked: normalizeConcernPicked(item.kind, saved?.picked ?? []),
-    notes: saved?.notes ?? '',
-    edit: saved?.edit?.text ?? null,
-    unclear: Boolean(saved?.unclear),
-  };
-  const base = body.base;
-  if (isRecord(base)) {
-    const conflict = Object.entries(currentValues).some(([field, value]) => {
-      const known = base[field];
-      return sets(body, field) && Array.isArray(known) && !mayReplace(known, value);
-    });
-    if (conflict) {
-      const currentAttachments = item.kind === 'decision'
-        ? []
-        : attachmentsFor(desk, key, currentValues.notes, saved?.attachments).map((a) => attachmentView(a, at));
-      throw new HttpError(409, 'another page has saved a newer answer', {
-        conflict: true,
-        current: {
-          picked: currentValues.picked,
-          notes: currentValues.notes,
-          edit: saved?.edit ?? null,
-          unclear: currentValues.unclear,
-          ...(currentAttachments.length && { attachments: currentAttachments }),
-        },
-        draft: desk.drafts[key] ? answerView(desk.drafts[key], at, item.kind) : null,
-        sent: desk.sent[key] ? answerView(desk.sent[key], at, item.kind) : null,
-      });
-    }
-  }
-  const picked = sets(body, 'picked') ? (body.picked as string[]) : currentValues.picked;
-  const notes = sets(body, 'notes') ? (body.notes as string) : currentValues.notes;
-  // A page that has not touched the edit or the mark, or is older than them, sends none.
-  const edit = sets(body, 'edit')
-    ? (body.edit === undefined ? saved?.edit : parseEdit(body.edit, item))
-    : saved?.edit;
-  const unclear = sets(body, 'unclear')
-    ? (body.unclear === undefined ? saved?.unclear : parseUnclear(body.unclear, item))
-    : saved?.unclear;
-  const attachments = item.kind === 'decision' ? [] : attachmentsFor(desk, key, notes, saved?.attachments);
-  const sent = desk.sent[key];
-  // The agent still holds a cleared pick or note, but the page must not offer an undone text to copy again.
-  if (sets(body, 'edit') && body.edit === null && sent?.edit && sent.at === body.reopened) {
-    desk.undone[key] = sent.edit.text;
-    delete sent.edit;
-    if (sent.picked.length === 0 && sent.notes.trim() === '') delete desk.sent[key];
-  }
-  const isBlank = picked.length === 0 && notes.trim() === '' && !edit && !unclear;
-  // An approval that he clears after he sent it ends, and the blank draft is what says so.
-  const takesBack = item.kind === 'question' && item.item.draft !== undefined && desk.sent[key] !== undefined;
-  if (isBlank && !takesBack) delete desk.drafts[key];
-  else {
-    desk.drafts[key] = {
-      picked,
-      notes,
-      ...(edit && { edit }),
-      ...(unclear && { unclear }),
-      ...(attachments.length && { attachments }),
-    };
-  }
-  writeDesk(dir, { ...desk, ...withSave(desk.saves, key, body) });
-  return {};
 };
 
 const parseKey = ({ key }: Record<string, unknown>): string => {
@@ -1283,20 +578,21 @@ const howToStart = ({ size, place, ticket, thread }: Message, isLink: boolean): 
 const howToReply = (dir: string, n: number, { workstream, mode }: Message) =>
   `To answer it there, write Markdown to a file and run ea-page reply ${shellQuote(dir)} ${workstream} <file> --handled ${n}. The ea-page skill says what each mode allows. If your copy of the skill does not have the mode ${mode}, read the skill again before you change anything.`;
 
-function storeMessage(dir: string, stored: { n: number; brief: number; key?: string }, message: Message, howToAnswer: string): void {
-  const { n, brief, key } = stored;
+/** Gives false when another server stored a submission of that number first. */
+function storeMessage(dir: string, { n, brief, key }: { n: number; brief: number; key?: string }, message: Message, howToAnswer: string): boolean {
   const submission: Submission = { submittedAt: new Date().toISOString(), notes: '', workstreams: [], message, howToAnswer };
-  writeJson(join(dir, 'submissions', `${n}.json`), { brief, ...(key && { key }), submission });
+  return run(answers.storeSubmission(dir, n, { brief, ...(key && { key }), submission }));
 }
-const nextNumber = (dir: string) => (numbered(join(dir, 'submissions')).at(-1) ?? 0) + 1;
 
 /**
  * Stores one message as a submission. A page that did not get the answer sends the same `key` again, and two devices
  * that start the same ticket or thread with the same words make one message. Other words are refused, so that they are not lost.
  */
-const sendMessage = (dir: string, body: Record<string, unknown>, starts: Starts) => {
+const sendMessage = (dir: string, body: Record<string, unknown>, starts: Starts): { n: number; workstream: string } => {
   const { tenant } = starts;
   const key = parseKey(body);
+  // Before anything is read, so that what another server stores after that read takes this number.
+  const n = nextNumber(dir);
   const messages = messagesIn(dir);
   const known = messages.find((m) => m.key === key);
   if (known) return { n: known.n, workstream: known.message.workstream };
@@ -1321,7 +617,6 @@ const sendMessage = (dir: string, body: Record<string, unknown>, starts: Starts)
   }
   const ticket = number ? starts.ticket!(number) : undefined;
   const thread = starts.thread?.find();
-  const n = nextNumber(dir);
   const message = parseMessage(dir, { ...body, workstream }, { n, known: ids, messages, ticket, thread, defaultPlace: tenant ? defaultPlace(tenantKey(tenant)) : undefined });
   if (message.size) {
     if (!placesFor(tenant).some((place) => place === message.place)) throw new HttpError(409, `this repository makes no tickets ${message.place === 'local' ? 'on this Mac' : 'in Linear'}`);
@@ -1329,25 +624,26 @@ const sendMessage = (dir: string, body: Record<string, unknown>, starts: Starts)
     if (!idea) throw new HttpError(409, 'this idea is no longer under Saved for later');
     if (idea.asked) return { n: idea.asked, workstream: message.workstream };
   }
-  storeMessage(dir, { n, brief: current.n, key }, message,
+  const isStored = storeMessage(dir, { n, brief: current.n, key }, message,
     `The user wrote this message on the brief page. It answers no item of the brief. ${howToStart(message, typeof workstream === 'string')}${howToReply(dir, n, message)}`);
-  return { n, workstream: message.workstream };
+  return isStored ? { n, workstream: message.workstream } : sendMessage(dir, body, starts);
 };
 
 /** Takes the link between a thread and a card back, and says whether there was one. Only the user can do it, so the EA hears of it as of any message. */
-function unlinkThread(dir: string, { workstream, thread }: Record<string, unknown>): boolean {
+function unlinkThread(dir: string, body: Record<string, unknown>): boolean {
+  const { workstream, thread } = body;
+  const n = nextNumber(dir);
   const current = currentBrief(dir)!;
   const { threadLinks, folded } = conversationsIn(dir, current.brief);
   const id = typeof workstream === 'string' ? folded[workstream] ?? workstream : undefined;
   const link = threadLinks.find((l) => l.id === thread && l.workstream === id);
   if (!link) return false;
-  const n = nextNumber(dir);
   const message: Message = {
     workstream: link.workstream, isNew: false, mode: 'auto', text: 'This Slack thread does not belong to this work. I took the link back.', unlinked: { id: link.id, url: link.url, linkedBy: link.n },
   };
-  storeMessage(dir, { n, brief: current.n }, message,
+  const isStored = storeMessage(dir, { n, brief: current.n }, message,
     `The user took the link to the Slack thread ${link.id} back: it does not belong to this work. Start nothing more that only that thread asked for, and tell him what you already did because of it. ${howToReply(dir, n, message)}`);
-  return true;
+  return isStored || unlinkThread(dir, body);
 }
 
 /** The tabs of the running server. A command that imports this file has none. */
@@ -1821,169 +1117,25 @@ const attach = async (dir: string, req: Request['req'], q: URLSearchParams, at: 
   // Other requests can change the brief or desk while the body arrives, so read both again.
   const { briefNumber, slot } = target();
   const desk = readDesk(dir);
-  const number = desk.nextAttachment ?? 1;
   const attachment = storeAttachment(dir, {
     prefix: `b${briefNumber}`,
-    number,
+    number: desk.nextAttachment ?? 1,
     name: q.get('name'),
     contentType: req.headers['content-type'],
     data,
   });
-  // The page sends the files of a message with it, so the desk keeps only the number.
-  const uploads = slot === null
-    ? desk.uploads
-    : { ...desk.uploads, [slot]: [...(desk.uploads?.[slot] ?? []), attachment] };
-  writeDesk(dir, { ...desk, nextAttachment: number + 1, ...(uploads && { uploads }) });
+  writeDesk(dir, withUpload(desk, slot, attachment));
   return attachmentView(attachment, at);
-};
-
-const saveNote = (dir: string, body: Record<string, unknown>, at: string): { late?: true } => {
-  if (typeof body.notes !== 'string') throw new HttpError(400, '"notes" must be a string');
-  const desk = readDesk(dir);
-  if (isLate(desk.saves, '', body)) return { late: true };
-  if (isRecord(body.base) && sets(body, 'notes') && Array.isArray(body.base.notes) && !mayReplace(body.base.notes, desk.notes)) {
-    const attachments = attachmentsFor(desk, '', desk.notes).map((a) => attachmentView(a, at));
-    throw new HttpError(409, 'another page has saved a newer answer', {
-      conflict: true,
-      current: {
-        notes: desk.notes,
-        ...(attachments.length && { attachments }),
-      },
-    });
-  }
-  writeDesk(dir, { ...desk, notes: body.notes, ...withSave(desk.saves, '', body) });
-  return {};
 };
 
 /** Tells the open pages of the desk what Submit now sends. `page` lets the one that saved it skip that. */
 const announceDraft = (tabs: Tabs, id: string, { page }: Record<string, unknown>) =>
   tabs.send(id, { kind: 'draft', page });
 
-/** Refuses a submit from a page that shows another message than it would send. An older page sends no `edits`. */
-const requireShown = (brief: Brief, desk: Desk, edits: unknown) => {
-  if (!isRecord(edits)) return;
-  for (const ws of brief.workstreams) {
-    for (const { id } of ws.actions) {
-      const key = `${ws.id}/${id}`;
-      if ((desk.drafts[key] ?? desk.sent[key])?.edit?.text !== edits[key]) {
-        throw new HttpError(409, `a message in ${ws.name} changed on another page. Check it, then submit again.`);
-      }
-    }
-  }
-};
-
-/** Refuses a submit from a page that does not show each comment that it approves. A page from before drafts shows none and sends no `approves`. */
-const requireShownDrafts = (brief: Brief, desk: Desk, approves: unknown) => {
-  for (const ws of brief.workstreams) {
-    for (const question of ws.questions) {
-      const key = `${ws.id}/${question.id}`;
-      const draft = desk.drafts[key];
-      const approval = draft && approvalOf(question, decided(draft), draft.edit?.text);
-      if (!approval) continue;
-      const name = 'title' in approval ? 'the new ticket' : `the comment for ${approval.ticket}`;
-      if (!(isRecord(approves) && approves[key] === draftText(approval))) {
-        throw new HttpError(409, `${name} is not the one that this page shows. Check it, then submit again. If it goes on, reload the page.`);
-      }
-      if (hasHidden(draftText(approval))) {
-        throw new HttpError(409, `${name} has characters that do not show. Press “Remove them” below it, then submit again.`);
-      }
-      if (!('title' in approval)) continue;
-      if (!approval.title) throw new HttpError(409, 'the new ticket has no title. Write one, then submit again.');
-      if (question.draft && 'teams' in question.draft && !offers(question.draft, approval)) {
-        throw new HttpError(409, 'the new ticket has a team, a state or a person that your EA no longer offers. Pick another one, then submit again.');
-      }
-    }
-  }
-};
-
-const draftSnapshot = (draft: Answer, kind?: Item['kind'] | Decision['kind']) => ({
-  picked: normalizeConcernPicked(kind, draft.picked),
-  notes: draft.notes,
-  edit: draft.edit?.text ?? null,
-  unclear: Boolean(draft.unclear),
-});
-
-function sameDraftSnapshot(actual: ReturnType<typeof draftSnapshot> | null, expected: unknown): boolean {
-  if (actual === null) return expected === null;
-  if (!isRecord(expected) || !isStringList(expected.picked)) return false;
-  const picked = expected.picked;
-  if (actual.picked.length !== picked.length || actual.picked.some((v, i) => v !== picked[i])) {
-    return false;
-  }
-  return actual.notes === expected.notes && actual.edit === expected.edit && actual.unclear === expected.unclear;
-}
-
-/** Refuses a submit whose `seen` snapshot disagrees with what the server would send. Older pages send no `seen`. */
-const requireSeenSubmit = (brief: Brief, desk: Desk, seen: unknown) => {
-  if (!isRecord(seen)) return;
-  if (typeof seen.notes === 'string' && seen.notes !== desk.notes) {
-    throw new HttpError(409, 'the submission note changed on another page. Check it, then submit again.');
-  }
-  if (!isRecord(seen.drafts)) return;
-  for (const ws of brief.workstreams) {
-    const entries: [string, Item | Decision][] = [
-      ...itemsOf(ws).map((i): [string, Item] => [`${ws.id}/${i.item.id}`, i]),
-      ...decisionsOf(ws).map((d): [string, Decision] => [settledKey(ws, d.item), d]),
-    ];
-    for (const [key, item] of entries) {
-      const draft = desk.drafts[key];
-      const actual = draft && sends(item, draft) ? draftSnapshot(draft, item.kind) : null;
-      const expected = seen.drafts[key] ?? null;
-      if (!sameDraftSnapshot(actual, expected)) {
-        throw new HttpError(409, `an answer in ${ws.name} changed on another page. Check it, then submit again.`);
-      }
-    }
-  }
-};
-
-const RECENT_SUBMISSIONS = 20;
-
-/** The keys of the last Submits, which tell a page that did not get the reply that its own arrived. */
-const submitKeys = (dir: string): string[] =>
-  submissionsOf(dir).slice(-RECENT_SUBMISSIONS).flatMap((n) => {
-    try {
-      const { key, submission } = readSubmission(dir, n);
-      return key && !submission.message ? [key] : [];
-    } catch {
-      return [];
-    }
-  });
-
 /** Stores what the user answered as a submission. A page that did not get the reply sends the same `key` again. */
-const submit = (dir: string, body: Record<string, unknown>) => {
+const submit = (dir: string, body: Record<string, unknown>): void => {
   // An older page sends none.
-  const key = body.key === undefined ? undefined : parseKey(body);
-  if (key && submitKeys(dir).includes(key)) return;
-  const brief = briefFor(dir, body);
-  const desk = readDesk(dir);
-  requireShown(brief, desk, body.edits);
-  requireShownDrafts(brief, desk, body.approves);
-  requireSeenSubmit(brief, desk, body.seen);
-  const at = new Date().toISOString();
-  const submission = submissionOf(brief, desk, at);
-  if (submission.workstreams.length === 0 && submission.notes.trim() === '') {
-    throw new HttpError(400, 'nothing to submit');
-  }
-  const items = [...answerable(brief)].filter(([key, item]) => desk.drafts[key] && sends(item, desk.drafts[key]));
-  // Before the submission is there: a `wait` that claims it at once must not hear that an answer in it is put off.
-  // A note alone does no action, so that one stays put off.
-  takeBack(dir, items.filter(([key, { kind }]) => kind !== 'action' || desk.drafts[key].picked.length).map(([key]) => key));
-  const folder = join(dir, 'submissions');
-  const n = (numbered(folder).at(-1) ?? 0) + 1;
-  writeJson(join(folder, `${n}.json`), { brief: body.brief, ...(key && { key }), submission });
-  writeDesk(dir, afterSubmit(desk, brief, { n, at, keys: items.map(([key]) => key), hasNote: true }));
-};
-
-const answerView = <T extends Answer>(
-  answer: T,
-  at: string,
-  kind?: Item['kind'] | Decision['kind'],
-): Omit<T, 'attachments'> & { attachments?: AttachmentView[] } => {
-  const { attachments, ...rest } = answer;
-  const normalized = { ...rest, picked: normalizeConcernPicked(kind, rest.picked) };
-  return attachments?.length
-    ? { ...normalized, attachments: attachments.map((a) => attachmentView(a, at)) }
-    : normalized;
+  run(answers.submit(dir, body, body.key === undefined ? undefined : parseKey(body)));
 };
 
 const view = (id: string, dir: string, site: Site, all: string | null) => {
@@ -2192,7 +1344,7 @@ async function route({ req, res, path, query, tenant, site }: Request): Promise<
     case 'POST api/draft': {
       const body = await readJsonBody(req);
       const before = waitingOn(dir);
-      const reply = saveDraft(dir, body, `${base}${MOUNT}${id}/api/`);
+      const reply = keep(dir, draftSaved(dir, body, at));
       announceDraft(tabs, id, body);
       if (waitingOn(dir) !== before) tabs.linksChanged();
       return sendJson(res, { ok: true, ...reply });
@@ -2232,7 +1384,7 @@ async function route({ req, res, path, query, tenant, site }: Request): Promise<
     }
     case 'POST api/note': {
       const body = await readJsonBody(req);
-      const reply = saveNote(dir, body, `${base}${MOUNT}${id}/api/`);
+      const reply = keep(dir, noteSaved(dir, body, at));
       announceDraft(tabs, id, body);
       return sendJson(res, { ok: true, ...reply });
     }
