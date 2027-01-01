@@ -96,7 +96,7 @@ An HTML file is checked and copied like a picture (`html` in `pictures.ts`), but
 
 ### Scripts
 
-Edit the browser files in `web/`. A page draws from the root with React through `web/view.js`. `web/shared/` and `web/shell/` are TSX, and the pages still use htm and import them through `ui.js`, `pages.js` and `attention.js`. Keyed lists keep the field the user is typing in across a push.
+Edit the browser files in `web/`. A page draws from the root with React through `web/view.js`. Later, Slack and Settings draw TSX and import from `web/shared/` and `web/shell/`. Briefs and Grills still use htm and import through `ui.js`, `pages.js` and `attention.js`. Keyed lists keep the field the user is typing in across a push.
 
 `build.ts` builds the HTML inputs in `entries` of `installed.ts`. Keep each at the depth of its served URL, with relative links so the token and tenant survive. Use `shell/root.js` for requests from shared code. Load all scripts up front. The server only serves hashed JS and CSS from the current and preceding builds. Keep the shared style before the page style and preserve native `light-dark()` for manual themes. When adding a shared module outside `web/` or a package for the browser, include it in `buildId` and the staged install.
 
@@ -223,7 +223,7 @@ Six rules hold there:
 
 ### Work on a thread
 
-On a thread of the list the user starts new work in a repository, or links the thread to an open card (`slack/start.js`). Both are messages with a `thread`, which `sendThread` in `ea/server.ts` stores on the newest desk of that repository. `threadLinks` of `ea/conversation.ts` reads the links back from the messages of the user, so a link follows a fold, and a brief has no field for it that an agent could drop. A message with `unlinked` takes a link back.
+On a thread of the list the user starts new work in a repository, or links the thread to an open card (`web/slack/start.tsx`). Both are messages with a `thread`, which `sendThread` in `ea/server.ts` stores on the newest desk of that repository. `threadLinks` of `ea/conversation.ts` reads the links back from the messages of the user, so a link follows a fold, and a brief has no field for it that an agent could drop. A message with `unlinked` takes a link back.
 
 - The page sends the `ref` of a thread, his words, the mode and where it goes. `findThread` in `slack/server.ts` takes the thread from the server's own list, and `threadRef` builds the id and the address from its numbers. Nothing else of Slack may reach a message, and the message route of a brief takes no thread.
 - A thread starts only while no card holds it, in any repository. A card holds it while it is open on the newest brief of its repository. The server checks this at the start alone: when an EA opens a finished card again, or pushes on an older desk, two open cards can have the thread, and the list shows the one that holds it and was linked last.
