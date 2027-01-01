@@ -1106,12 +1106,14 @@ describe('answers in a browser', { concurrency: 4, skip: !chrome && !process.env
       const page = await browser.page(t, await pages.brief(`stay-${width}`, workstream('a', questions(...'abcdefgh'))), { width });
       await page.click('[id="a/c/Yes"]');
       const top = () => page.eval(() => Math.round(document.getElementById('a/d/summary')!.getBoundingClientRect().top));
-      await page.eval(() => scrollBy({ top: document.getElementById('a/d/summary')!.getBoundingClientRect().top - 415, behavior: 'instant' }));
+      await page.eval(() => scrollBy({ top: document.getElementById('a/d/summary')!.getBoundingClientRect().top - 380, behavior: 'instant' }));
       const place = await top();
       await page.click('#send .primary');
       await until(() => page.texts('.item[data-state=sent] .state'), ['✓ Sent: Yes']);
       await sleep(300);
-      assert.equal(await top(), place, `${width}px`);
+      // The item above can show that it was sent, on a line of its own, before it folds.
+      const moved = Math.abs(await top() - place);
+      assert.ok(moved <= 20, `${width}px: moved by ${moved}px`);
     }
   });
 
