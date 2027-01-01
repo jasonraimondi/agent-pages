@@ -241,8 +241,8 @@ async function approvedTicket(t: TestContext) {
 
 test('a create that is stopped once it took the approval still prints what the agent needs for the ticket', async (t) => {
   const { pages, dir, out, create } = await approvedTicket(t);
-  // More than a pipe holds, so that the command still has some of it when it is stopped.
-  const notes = 'n'.repeat(300_000);
+  // Many times what the pipe and both ends hold, so that the command still has most of it when it is stopped.
+  const notes = 'n'.repeat(5_000_000);
   const path = join(dir, 'submissions', '1.json');
   const saved = pages.submission('desk');
   writeFileSync(path, JSON.stringify({ ...saved, submission: { ...saved.submission, notes } }));
@@ -289,6 +289,37 @@ test('a create uses its approval up only once both files are there, and leaves n
 
   assert.equal((await create().ended()).code, 0);
   assert.deepEqual([readdirSync(out).sort(), existsSync(taken)], [['1+pots+ticket.args.sh', '1+pots+ticket.md'], true]);
+});
+
+test('a second create on the same approval makes nothing, and leaves the files of the first', async (t) => {
+  const { dir, out, create } = await approvedTicket(t);
+  const second = join(dir, '..', 'second.json');
+  const hook = join(dir, '..', 'hook.mjs');
+  // The second run starts and ends while the first has its files and not yet the approval.
+  writeFileSync(hook, `
+    import { spawnSync } from 'node:child_process';
+    import fs from 'node:fs';
+    import { syncBuiltinESMExports } from 'node:module';
+    const write = fs.writeFileSync;
+    fs.writeFileSync = (path, text, ...rest) => {
+      write(path, text, ...rest);
+      if (!String(path).endsWith('.args.sh')) return;
+      const { status, stderr } = spawnSync(process.execPath, process.argv.slice(1), { env: { ...process.env, NODE_OPTIONS: '' }, encoding: 'utf8' });
+      write(${JSON.stringify(second)}, JSON.stringify({ status, stderr }));
+    };
+    syncBuiltinESMExports();
+  `);
+  const files = ['1+pots+ticket.args.sh', '1+pots+ticket.md'];
+  const first = await create({ NODE_OPTIONS: `--import=${hook}` }).ended();
+  assert.deepEqual([first.code, first.err, readdirSync(out).sort()], [0, '', files]);
+  const { status, stderr } = JSON.parse(readFileSync(second, 'utf8'));
+  assert.equal(status, 1);
+  assert.match(stderr, /create nothing/i);
+
+  const later = await create().ended();
+  assert.equal(later.code, 1);
+  assert.match(later.err, /create began already[^]*Create nothing/);
+  assert.deepEqual(readdirSync(out).sort(), files);
 });
 
 test('next and approved end with 1 when the file that takes their output refuses it', async (t) => {

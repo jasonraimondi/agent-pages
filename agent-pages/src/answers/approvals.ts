@@ -84,6 +84,9 @@ export function approvalIn(
 const takenPath = (dir: string, n: number, key: string) =>
   join(dir, 'submissions', `${n}.${key.replace('/', '+')}.taken`);
 
+/** Whether a create began on this approval. */
+export const isTaken = (dir: string, n: number, key: string) => existsSync(takenPath(dir, n, key));
+
 // The exact title and the creator, unlike a search, which reads an index that can be behind.
 const CREATED =
   'query($title: String!) { viewer { createdIssues(filter: { title: { eq: $title } }, includeArchived: true) { nodes { identifier url createdAt } } } }';

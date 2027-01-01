@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
+import { randomInt } from 'node:crypto';
 import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { type AddressInfo } from 'node:net';
@@ -31,6 +32,21 @@ export async function linkOnOtherSite(t: TestContext, href: string): Promise<str
   await new Promise<void>((done) => { site.listen(0, '127.0.0.1', done); });
   t.after(() => { site.close(); site.closeAllConnections(); });
   return `http://localhost:${(site.address() as AddressInfo).port}/`;
+}
+
+/**
+ * A free port that no system hands out by itself: macOS does that from 49152, and Linux from 32768.
+ * It is one of the 6000 from `first`, and each test file gives a `first` of its own, so that two at once never get the same one.
+ */
+export async function freePort(first: 20_000 | 26_000): Promise<number> {
+  const port = first + randomInt(6_000);
+  const holder = createServer();
+  const isFree = await new Promise<boolean>((done) => {
+    holder.once('error', () => done(false)).listen(port, '127.0.0.1', () => done(true));
+  });
+  if (!isFree) return freePort(first);
+  await new Promise((done) => holder.close(done));
+  return port;
 }
 
 /** The browser the tests drive, or undefined on a machine that has none. */

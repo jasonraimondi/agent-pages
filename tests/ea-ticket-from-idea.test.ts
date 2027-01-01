@@ -397,11 +397,15 @@ describe('a ticket from an idea', { concurrency: 4 }, () => {
     await submit(shownOf());
     const runs = await Promise.all([approved(2, '--create'), approved(2, '--create')]);
     assert.deepEqual(runs.map(({ code }) => code).sort(), [0, 1]);
+    assert.match(runs.find(({ code }) => code === 1)!.stderr, /create nothing/i);
+    const filesOf = (n: number) => readdirSync(out).filter((name) => name.startsWith(`${n}+`));
+    const made = filesOf(2);
+    assert.equal(made.length, 2);
     assert.throws(() => takeApproval(pages.folder('desk'), 2, KEY, 'x'), /another run has just taken this approval/);
     const refused = async (n: number) => {
       for (const flags of [[], ['--create']]) {
         const { code, stderr } = await approved(n, ...flags);
-        assert.deepEqual([code, readdirSync(out).filter((name) => name.startsWith(`${n}+`))], [1, []]);
+        assert.deepEqual([code, filesOf(n)], [1, n === 2 ? made : []]);
         assert.match(stderr, /create began already[^]*Create nothing/);
         assert.equal(titleAsked(stderr), TICKET.title, 'it says how to find the ticket');
       }

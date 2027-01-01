@@ -3,14 +3,13 @@ import { execFile, execFileSync, spawn } from 'node:child_process';
 import { EventEmitter, once } from 'node:events';
 import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { promisify } from 'node:util';
 import { entries as pageInputs } from '../agent-pages/installed.ts';
 import { Tabs } from '../agent-pages/server.ts';
-import { assertOutcome, guard, guardScratch, installIn, questions, startPages, terminal, until, workstream } from './page-harness.ts';
+import { assertOutcome, freePort, guard, guardScratch, installIn, questions, startPages, terminal, until, workstream } from './page-harness.ts';
 import { addWorktree, makeRepo } from './scratch-repo.ts';
 
 test('the list of tenants opens the brief of a tenant that has one, else its grills', async (t) => {
@@ -203,14 +202,6 @@ async function openTab(page: string) {
   return { ended, close: () => abort.abort() };
 }
 
-async function freePort(): Promise<number> {
-  const holder = createServer();
-  await new Promise<void>((resolve) => holder.listen(0, '127.0.0.1', resolve));
-  const { port } = holder.address() as { port: number };
-  await new Promise((resolve) => holder.close(resolve));
-  return port;
-}
-
 /** A copy of the pages whose code differs, so its server is one that a push replaces. */
 function olderPages(scratch: string): string {
   const older = join(scratch, 'older');
@@ -246,7 +237,7 @@ test('a push opens a tab only while no page of any tenant is open', async (t) =>
 });
 
 test('a push that replaces the server opens no tab when an open one connects again', async (t) => {
-  const { scratch, pushRound, pushBrief, opened } = scratchAgents(t, await freePort());
+  const { scratch, pushRound, pushBrief, opened } = scratchAgents(t, await freePort(26_000));
   const pages = olderPages(scratch);
   const grills = pageOf(await pushRound('first', { pages }));
   const serverPid = async () => (await (await fetch(`${grills}api/ping`)).json()).pid;
@@ -550,7 +541,7 @@ test('a server whose folder is gone goes on, and tells no tab of new page files'
 });
 
 test('version() detects edits to server-imported .mjs files and replaces the running server', async (t) => {
-  const { scratch, pushRound, pushBrief } = scratchAgents(t, await freePort());
+  const { scratch, pushRound, pushBrief } = scratchAgents(t, await freePort(26_000));
   const copy = join(scratch, 'mjs-edited');
   cpSync(currentPages, copy, { recursive: true });
   appendFileSync(join(copy, 'answer.mjs'), '\n// edited\n');
@@ -567,7 +558,7 @@ test('version() detects edits to server-imported .mjs files and replaces the run
 });
 
 test('an edit to a test beside the code keeps the running server, and one to the code replaces it', async (t) => {
-  const { scratch, pushRound } = scratchAgents(t, await freePort());
+  const { scratch, pushRound } = scratchAgents(t, await freePort(26_000));
   const copy = join(scratch, 'src-edited');
   cpSync(currentPages, copy, { recursive: true });
   mkdirSync(join(copy, 'src/invented'), { recursive: true });
@@ -594,7 +585,7 @@ test('the server offers to keep an idle connection longer than the 2 minutes for
 });
 
 test('POST api/stop rejects a mismatched pid with 409 and concurrent upgrades serialize cleanly', async (t) => {
-  const port = await freePort();
+  const port = await freePort(26_000);
   const { scratch, pushRound, pushBrief } = scratchAgents(t, port);
   const grills = pageOf(await pushRound('first', { pages: olderPages(scratch) }));
   const root = new URL('../..', grills).href;

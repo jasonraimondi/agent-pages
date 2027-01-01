@@ -1,10 +1,15 @@
 import { accessSync, closeSync, constants, openSync, rmSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
+import * as Effect from 'effect/Effect';
 import { refusalFor } from '../../../ea/handover.ts';
 import { approvalIn, takeApproval } from '../../../ea/server.ts';
 import { ME, NOBODY } from '../../../new-ticket.mjs';
+import { home } from '../../../store.ts';
 import { shellQuote } from '../../../unread.ts';
+import { isTaken } from '../../answers/approvals.ts';
 import { printTaken } from '../../run.ts';
+import { withLock } from '../../waiting/lock.ts';
+import { ofThisMachine, Processes } from '../../waiting/processes.ts';
 import { hasFlag, positional, UsageError } from '../arguments.ts';
 import type { Command } from '../cli.ts';
 import { caller, deskDir } from './desk.ts';
@@ -26,9 +31,11 @@ export const approved: Command = (args) => {
   };
   const makeArgs = (linearArgs: string[], setup = '') =>
     make(argsFile, `${setup}args=(${linearArgs.map(shellQuote).join(' ')})\n`);
-  return printTaken(() => {
-    // Before any check, so that no refusal leaves a text that he took back.
-    for (const old of [file, argsFile]) rmSync(old, { force: true });
+  const run = printTaken(() => {
+    // Before any check, so that no refusal leaves a text that he took back. Files of a used approval belong to its create.
+    if (!isTaken(resolve(dirArg), Number(number), key)) {
+      for (const old of [file, argsFile]) rmSync(old, { force: true });
+    }
     const dir = deskDir(dirArg);
     const refusal = refusalFor(dir, caller());
     if (refusal) throw new Error(refusal);
@@ -74,4 +81,11 @@ export const approved: Command = (args) => {
     if (update.to) makeArgs([`--state=${update.to}`]);
     return JSON.stringify({ file, ...(update.to && { argsFile }), ...update }, null, 2);
   });
+  const lock = join(home(), 'approved', `${basename(file)}.lock`);
+  return withLock({ path: lock, name: 'another run on this approval', timeoutMs: 2_000 }, run).pipe(
+    Effect.catchTag('LockBusy', ({ message }) =>
+      Effect.fail(new Error(`${message}. Post or create nothing, and run this again`)),
+    ),
+    Effect.provideService(Processes, ofThisMachine),
+  );
 };
