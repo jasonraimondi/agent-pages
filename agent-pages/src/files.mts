@@ -57,17 +57,21 @@ function withDraft<A>(path: string, text: string, { mode }: Access, use: (draft:
 
 /** Without this, a power loss can take back the new name of a file whose content is on the disk. */
 function syncFolderOf(path: string): void {
-  const fd = openSync(dirname(path), 'r');
   try {
-    fsyncSync(fd);
-  } finally {
-    closeSync(fd);
+    const fd = openSync(dirname(path), 'r');
+    try {
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+  } catch {
+    // The file is in place. A caller that heard of a failure would write it again, or never print what it claimed.
   }
 }
 
 /**
  * Puts `text` in the place of what is at `path`. A crash leaves the old file or the new one, each whole.
- * Once this is done, the new one also survives a power loss.
+ * Once this is done, the new one also survives a power loss, unless the disk refused to sync the folder.
  */
 export const replaceFile = (
   path: string,

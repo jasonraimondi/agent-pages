@@ -7,13 +7,18 @@ import { vi } from 'vite-plus/test';
 import { createFile, replaceFile, sweepDrafts } from './files.mts';
 
 // The name of each file that is synced, in order. No test can cut the power.
-const { synced } = vi.hoisted(() => ({ synced: [] as number[] }));
+const { synced, disk } = vi.hoisted(() => ({
+  synced: [] as number[],
+  disk: { syncs: (_isFolder: boolean): boolean => true },
+}));
 vi.mock('node:fs', async (load) => {
   const fs = await load<typeof import('node:fs')>();
   return {
     ...fs,
     fsyncSync: (fd: number) => {
-      synced.push(fs.fstatSync(fd).ino);
+      const file = fs.fstatSync(fd);
+      if (!disk.syncs(file.isDirectory())) throw new Error('EINVAL: invalid argument, fsync');
+      synced.push(file.ino);
       fs.fsyncSync(fd);
     },
   };
@@ -28,6 +33,7 @@ function folder(): string {
 }
 
 afterEach(() => {
+  disk.syncs = () => true;
   for (const made of folders.splice(0)) rmSync(made, { recursive: true });
 });
 
@@ -65,6 +71,29 @@ describe('a whole write', () => {
         assert.deepStrictEqual(synced, [statSync(path).ino, statSync(dir).ino], name);
       }
     }),
+  );
+
+  it.effect(
+    'is done when only the sync of the folder fails, and not when that of the file does',
+    () =>
+      Effect.gen(function* () {
+        for (const [write, answer] of [
+          [replaceFile, undefined],
+          [createFile, true],
+        ] as const) {
+          const dir = folder();
+          const path = join(dir, 'desk.json');
+          disk.syncs = (isFolder) => isFolder;
+          const refused = yield* Effect.flip(write(path, 'text'));
+          assert.strictEqual(refused.message, 'EINVAL: invalid argument, fsync');
+          assert.deepStrictEqual(readdirSync(dir), []);
+          disk.syncs = (isFolder) => !isFolder;
+          const done: unknown = yield* write(path, 'text');
+          assert.strictEqual(done, answer);
+          assert.strictEqual(readFileSync(path, 'utf8'), 'text');
+          assert.deepStrictEqual(readdirSync(dir), ['desk.json']);
+        }
+      }),
   );
 
   it.effect('goes past the draft that a killed process with the same pid left', () =>

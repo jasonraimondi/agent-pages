@@ -147,9 +147,9 @@ Herdr's unique name `ea-<desk id>` is what keeps a second server from starting a
 
 The page also shows none while the terminal that waited last is not the one whose state it tells and the last one that worked on the desk, because a new EA can start before the one before it ends.
 
-## Handover (`ea/handover.mts`)
+## Handover (`src/handover/`)
 
-`ea/handover.mts` hands the desk of an EA with 250,000 tokens or more in its memory to a fresh one (`EA_HANDOVER_TOKENS` sets another limit for a trial). `Launcher.tendHandovers()` moves it on every 30 seconds, from the files in the desk alone.
+`src/handover/` hands the desk of an EA with 250,000 tokens or more in its memory to a fresh one (`EA_HANDOVER_TOKENS` sets another limit for a trial). `stages.mts` has the table of its stages, `record.mts` its files, `place.mts` what an agent may do on the desk, `desk.mts` what the commands do, and `texts.mts` what agents read. The rest of the pages calls it through `ea/handover.mts`. `Launcher.tendHandovers()` moves it on every 30 seconds, from the files in the desk alone.
 
 Three rules hold there:
 

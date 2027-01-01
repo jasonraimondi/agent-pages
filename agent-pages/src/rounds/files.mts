@@ -4,7 +4,7 @@ import * as Clock from 'effect/Clock';
 import * as Effect from 'effect/Effect';
 import { HttpError, isRecord } from '../../http.mts';
 import { DamagedFile } from '../../store.mts';
-import { createFile, type DiskRefused, onDisk, replaceFile, sweepDrafts } from '../files.mts';
+import { createFile, onDisk, replaceFile, sweepDrafts } from '../files.mts';
 import { ofThisMachine } from '../waiting/processes.mts';
 import type { Asked } from './asked.mts';
 import { claimable, type Round } from './round.mts';
@@ -17,26 +17,9 @@ const OWN_FILES = /^\d+\.(json|delivered)$/;
 /** Whether a folder holds a grill. */
 export const hasRound = (dir: string) => existsSync(roundPath(dir, 1));
 
-/**
- * The sync of a folder can fail once the file is in place. To report that would show a saved answer as unsent, or keep
- * a claimed one from being printed.
- */
-const unlessThere = (path: string, text: string, write: Effect.Effect<boolean, DiskRefused>) =>
-  Effect.catchTag(write, 'DiskRefused', (refused) =>
-    onDisk(() => readFileSync(path, 'utf8') === text).pipe(
-      Effect.orElseSucceed(() => false),
-      Effect.flatMap((isThere) => (isThere ? Effect.succeed(true) : Effect.fail(refused))),
-    ),
-  );
-
 const textOf = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
 
-export function replaceJson(path: string, value: unknown) {
-  const text = textOf(value);
-  return Effect.asVoid(unlessThere(path, text, Effect.as(replaceFile(path, text), true)));
-}
-
-const createSaved = (path: string, text: string) => unlessThere(path, text, createFile(path, text));
+export const replaceJson = (path: string, value: unknown) => replaceFile(path, textOf(value));
 
 /** Fills fields that rounds written by older versions lack. */
 export const readRound = (dir: string, n: number): Effect.Effect<Round, DamagedFile> => {
@@ -98,7 +81,7 @@ export const writeAsked = Effect.fnUntraced(function* (dir: string, { round, app
   const path = roundPath(dir, round.n);
   yield* onDisk(() => mkdirSync(dirname(path), { recursive: true }));
   yield* sweepDrafts(dirname(path), OWN_FILES, (pid) => ofThisMachine.isAlive(pid));
-  return yield* createSaved(path, textOf(round));
+  return yield* createFile(path, textOf(round));
 });
 
 const isDelivered = (dir: string) => (round: Round) =>
@@ -117,7 +100,7 @@ export const claimableRounds = (dir: string) =>
 export const claimRound = Effect.fnUntraced(function* (dir: string) {
   for (const round of yield* claimableRounds(dir)) {
     const at = new Date(yield* Clock.currentTimeMillis).toISOString();
-    if (!(yield* createSaved(markerPath(dir, round.n), `${at}\n`))) continue;
+    if (!(yield* createFile(markerPath(dir, round.n), `${at}\n`))) continue;
     // The claim is made, so a failure here must not keep the answers from being printed.
     yield* Effect.ignore(writeRound(dir, { ...round, delivered: true }));
     return round;
