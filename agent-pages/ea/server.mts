@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, realpathSync } from 'node:fs';
 import type { ServerResponse } from 'node:http';
 import { isAbsolute, join } from 'node:path';
 import * as Effect from 'effect/Effect';
+import { Hono } from 'hono';
 import { isSameItem, sameWords, sends, wordsAsked } from '../answer.mjs';
 import { readAttachmentBody, storeAttachment } from '../attach.mts';
 import { show } from '../excerpt.mts';
@@ -21,6 +22,7 @@ import {
   briefFor, currentBrief, draftSaved, hasTimeOfClaim, isClaimed, messagesIn, nextNumber, noteSaved, notHandled, numbered, readBrief, readDesk,
   readSubmission, submissionPath, submissionsOf, submitKeys, unlessDamaged, wholeSubmission,
 } from '../src/answers/files.mts';
+import { mounted, notFound, pageOnly, type PageEnv, refuseHead, sent } from '../src/http/routes.mts';
 import { answersIn, type ClaimedSubmission, type Submission } from '../src/answers/submission.mts';
 import { DamagedFile, dirId as deskId, home, readSaved, writeJson } from '../store.mts';
 import { compareTenantOrder, readTenantOrder } from '../tenant-order.mts';
@@ -555,6 +557,11 @@ const parseKey = ({ key }: Record<string, unknown>): string => {
   return key;
 };
 
+const parseOn = ({ on }: Record<string, unknown>): boolean => {
+  if (typeof on !== 'boolean') throw new InputError('on is not true or false');
+  return on;
+};
+
 /** Gives a ticket of the list that the server has, or throws. */
 type FindTicket = (number: string) => TicketRef;
 
@@ -692,6 +699,12 @@ async function withMemory(id: string, dir: string, at: string, { terminal, ...st
 /** The page of a tenant without a brief has this in place of the id of a desk. */
 const NEW_DESK = 'new-';
 const canBegin = (tenant: string) => unfit(tenant) === null;
+
+/** Where the page of a tenant without a brief leads once there is one. */
+function movedTo({ root }: Site, tenant: string): string | undefined {
+  const newest = shownDesks(tenantKey(tenant)).at(-1);
+  return newest && deskHref(root, newest.id, tenant);
+}
 
 /** Makes a desk for a tenant that has none, with a brief that only says so, because everything on a desk belongs to a brief. */
 function makeDesk(tenant: string): string {
@@ -843,52 +856,6 @@ export function sendThread(site: Site, req: Request['req'], body: Record<string,
   return { href: cardHref(site.root, sent.id, tenant, sent.workstream) };
 }
 
-/** Answers for the page of a tenant that has no brief yet. Its first message makes the desk. */
-async function handleNewDesk({ req, res, query, site }: Request, id: string, path: string): Promise<void> {
-  const key = id.slice(NEW_DESK.length);
-  const tenant = site.tenants().find((t) => tenantKey(t) === key);
-  if (!tenant || !canBegin(tenant)) return sendText(res, 404, 'no such desk');
-  const at = `${site.root}${tenantPath(tenant)}${MOUNT}${id}/`;
-  const existing = shownDesks(key).at(-1);
-  const moved = existing && deskHref(site.root, existing.id, tenant);
-  switch (`${req.method} ${path}`) {
-    case 'GET ':
-      if (!moved) return sendAsset(res, 'html', join(import.meta.dirname, 'page.html'));
-      res.writeHead(302, { location: moved, 'cache-control': 'no-store' });
-      res.end();
-      return;
-    case 'GET events':
-      return site.tabs.open(req, res, id);
-    case 'GET api/view':
-      return sendJson(res, moved ? { moved } : {
-        n: 0, title: nameOfKey(key), summary: 'There is no brief for this repository yet. Your first message makes one.',
-        workstreams: [], notes: '', drafts: {}, sent: {}, undone: {}, contexts: {}, offBrief: [], saved: [], folded: {},
-        maxMessage: MAX_TEXT, now: Date.now(), unread: null, related: {},
-        ...ticketPlaces(tenant),
-        links: { message: { href: `${at}api/message`, method: 'POST' }, ...ticketsLink(tenant, `${at}api/`) } satisfies Links,
-      });
-    case 'GET api/tickets':
-      return sendTickets(res, site, tenant, id, `${at}api/`);
-    case 'POST api/tickets/refresh':
-      return sendTickets(res, site, tenant, id, `${at}api/`, { refresh: true });
-    case 'GET api/ticket':
-      return sendTicket(res, tenant, query.get('number'));
-    case 'POST api/close-ticket':
-      return closeTicket(site, req, res, tenant, `${at}api/`);
-    case 'GET api/closing':
-      return sendClosing(res, tenant, query.get('number'), `${at}api/`);
-    case 'POST api/message': {
-      const body = await readJsonBody(req);
-      parseKey(body);
-      const { n, workstream } = sendToTenant(site, req, tenant, { ...body, workstream: undefined, attachments: undefined },
-        { ticket: (number) => findTicket(site, tenant, id, number) });
-      return sendJson(res, { n, workstream });
-    }
-    default:
-      return sendText(res, 404, 'not found');
-  }
-}
-
 /** Where he can have the ticket of an idea made, the place of the settings first. */
 function placesFor(tenant: string | undefined): Place[] {
   if (!tenant) return [];
@@ -1007,6 +974,13 @@ function deskOf(body: Record<string, unknown>) {
   return { id, dir, current };
 }
 
+/** The id of the desk that an agent names, or throws. */
+function knownId(dir: unknown): string {
+  const id = typeof dir === 'string' && existsSync(dir) ? deskId(dir) : '';
+  if (!desks()[id]) throw new HttpError(404, 'no such desk');
+  return id;
+}
+
 function tellOfTickets({ tabs }: Site, key: string): void {
   for (const id of [...shownDesks(key).map((desk) => desk.id), NEW_DESK + key]) tabs.send(id, { kind: 'tickets' });
 }
@@ -1025,7 +999,6 @@ function sendClosing(res: ServerResponse, tenant: string | undefined, number: st
 
 /** Closes a ticket on this Mac for the user, or takes that back. */
 async function closeTicket(site: Site, req: Request['req'], res: ServerResponse, tenant: string | undefined, at: string): Promise<void> {
-  if (!fromPage(req)) throw new HttpError(403, 'only the page may close a ticket for the user');
   const { number, state, was, closedAt } = await readJsonBody(req);
   if (!tenant) throw new HttpError(409, 'this desk belongs to no repository, so it has no tickets');
   const key = tenantKey(tenant);
@@ -1255,181 +1228,216 @@ const sendSource = (res: ServerResponse, dir: string, query: URLSearchParams) =>
 const handoffOf = (dir: string, workstream: string | null) =>
   currentBrief(dir)?.brief.workstreams.find((ws) => ws.id === workstream)?.handoff;
 
-async function handle(request: Request): Promise<void> {
-  try {
-    // Without the list every desk looks gone, so each request on one says what is wrong instead.
-    desks();
-    await route(request);
-  } catch (err) {
-    // The page repeats what fails with 500 as if the server were gone, and shows the words of a refusal.
-    throw err instanceof DamagedFile ? new HttpError(409, err.message) : err;
-  }
-}
+/** What the routes of a desk know of it. `at` is where its API is. */
+type OnDesk = { id: string; at: string; tenant?: string; dir: string };
+/** The same for the page of a tenant without a desk. */
+type OnNewDesk = { id: string; at: string; tenant: string };
+type OnEither = Omit<OnDesk, 'dir'> & { dir?: string };
+type Env<Variables extends object> = PageEnv & { Variables: Variables };
 
-async function route({ req, res, path, query, tenant, site }: Request): Promise<void> {
-  const { tabs, base } = site;
-  if (req.method === 'POST' && path === 'api/push') {
-    return sendJson(res, { ok: true, ...await push(tabs, req) });
-  }
-  if (req.method === 'POST' && path === 'api/entry') {
-    await writeEntry(site, req);
-    return sendJson(res, { ok: true });
-  }
-  if (req.method === 'POST' && path === 'api/ticket') return sendJson(res, await writeTicket(site, req));
-  if (req.method === 'POST' && path === 'api/close') {
-    const { dir, terminal } = await readJsonBody(req);
-    const known = typeof dir === 'string' && existsSync(dir) ? deskId(dir) : '';
-    if (!desks()[known]) throw new HttpError(404, 'no such desk');
-    await launcher.close(known, terminal);
-    return sendJson(res, { ok: true });
-  }
-  if (req.method === 'POST' && path === 'api/handover') {
-    const { dir, ...offer } = await readJsonBody(req);
-    const known = typeof dir === 'string' && existsSync(dir) ? deskId(dir) : '';
-    if (!desks()[known]) throw new HttpError(404, 'no such desk');
-    await launcher.offer(known, offer);
-    return sendJson(res, { ok: true });
-  }
-  if (path === 'api/close-old') {
-    if (req.method === 'POST') {
-      if (!fromPage(req)) throw new HttpError(403, 'only the page may set this');
-      const { on } = await readJsonBody(req);
-      if (typeof on !== 'boolean') throw new InputError('on is not true or false');
-      setClosesOld(on);
-    }
-    return sendJson(res, { on: closesOld(), links: { choose: { href: `${base}${MOUNT}api/close-old`, method: 'POST' } } satisfies Links });
-  }
-  if (req.method === 'GET' && path === '') {
-    const newest = shownDesks(tenant).at(-1);
-    res.writeHead(302, { location: `${base}${MOUNT}${newest?.id ?? NEW_DESK + tenant}/`, 'cache-control': 'no-store' });
+const onDesk = sent<OnDesk>;
+const onNewDesk = sent<OnNewDesk>;
+const onEither = sent<OnEither>;
+
+const sendPage = (res: ServerResponse) => sendAsset(res, 'html', join(import.meta.dirname, 'page.html'));
+const noSuchDesk = sent(({ res }) => sendText(res, 404, 'no such desk'));
+/** The id as the address has it, because Hono decodes a parameter. */
+const idIn = ({ path }: Request) => path.split('/', 1)[0];
+
+const ticketRoutes = new Hono<Env<OnEither>>()
+  .get('/api/tickets', onEither(({ res, site }, { tenant, id, at, dir }) => sendTickets(res, site, tenant, id, at, { linked: dir ? ticketsIn(dir) : undefined })))
+  .post('/api/tickets/refresh', onEither(({ res, site }, { tenant, id, at, dir }) =>
+    sendTickets(res, site, tenant, id, at, { refresh: true, linked: dir ? ticketsIn(dir) : undefined })))
+  .get('/api/ticket', onEither(({ res, query }, { tenant }) => sendTicket(res, tenant, query.get('number'))))
+  .post('/api/close-ticket', pageOnly('close a ticket for the user'), onEither(({ req, res, site }, { tenant, at }) => closeTicket(site, req, res, tenant, at)))
+  .get('/api/closing', onEither(({ res, query }, { tenant, at }) => sendClosing(res, tenant, query.get('number'), at)));
+
+/** The page of a tenant that has no brief yet. Its first message makes the desk. */
+const newDeskRoutes = new Hono<Env<OnNewDesk>>()
+  .use(async (c, next) => {
+    const { site } = c.env;
+    const id = idIn(c.env);
+    const tenant = site.tenants().find((t) => tenantKey(t) === id.slice(NEW_DESK.length));
+    if (!tenant || !canBegin(tenant)) return noSuchDesk(c);
+    c.set('id', id);
+    c.set('tenant', tenant);
+    c.set('at', `${site.root}${tenantPath(tenant)}${MOUNT}${id}/api/`);
+    await next();
+  })
+  .get('/', onNewDesk(({ res, site }, { tenant }) => {
+    const moved = movedTo(site, tenant);
+    if (!moved) return sendPage(res);
+    res.writeHead(302, { location: moved, 'cache-control': 'no-store' });
     res.end();
-    return;
-  }
-  const [id, ...rest] = path.split('/');
-  if (id.startsWith(NEW_DESK) && rest.length) return handleNewDesk({ req, res, path, query, tenant, site }, id, rest.join('/'));
-  const dir = desks()[id]?.dir;
-  if (!dir || rest.length === 0) return sendText(res, 404, 'no such desk');
-  const at = `${base}${MOUNT}${id}/api/`;
-  switch (`${req.method} ${rest.join('/')}`) {
-    case 'GET ':
-      return sendAsset(res, 'html', join(import.meta.dirname, 'page.html'));
-    case 'GET events':
-      return tabs.open(req, res, id);
-    case 'GET api/view':
-      return sendJson(res, view(id, dir, site, query.get('all')));
-    case 'GET api/tickets':
-      return sendTickets(res, site, desks()[id].tenant, id, `${base}${MOUNT}${id}/api/`, { linked: ticketsIn(dir) });
-    case 'POST api/tickets/refresh':
-      return sendTickets(res, site, desks()[id].tenant, id, `${base}${MOUNT}${id}/api/`, { refresh: true, linked: ticketsIn(dir) });
-    case 'GET api/ticket':
-      return sendTicket(res, desks()[id].tenant, query.get('number'));
-    case 'POST api/close-ticket':
-      return closeTicket(site, req, res, desks()[id].tenant, at);
-    case 'GET api/closing':
-      return sendClosing(res, desks()[id].tenant, query.get('number'), at);
-    case 'GET api/unread':
-      return sendJson(res, unreadIn(dir));
-    case 'GET api/source':
-      return sendSource(res, dir, query);
-    case 'GET api/handoff':
-      return sendHandoff(res, handoffOf(dir, query.get('workstream')));
-    case 'GET api/past':
-      return sendJson(res, pastOf(dir, query.get('workstream') ?? '', `${base}${MOUNT}${id}/api/`));
-    case 'GET api/file':
-      return sendAttachmentIn(req, res, join(dir, 'attachments'), query.get('path') ?? '');
-    case 'GET api/picture':
-      return sendPicture(req, res, dir, query.get('name'));
-    case 'POST api/attach':
-      return sendJson(res, await attach(dir, req, query, `${base}${MOUNT}${id}/api/`));
-    case 'POST api/draft': {
-      const body = await readJsonBody(req);
-      const before = waitingOn(dir);
-      const reply = keep(dir, draftSaved(dir, body, at));
-      announceDraft(tabs, id, body);
-      if (waitingOn(dir) !== before) tabs.linksChanged();
-      return sendJson(res, { ok: true, ...reply });
-    }
-    case 'POST api/dismiss':
-      dismiss(dir, await readJsonBody(req));
-      announceDraft(tabs, id, {});
-      return sendJson(res, { ok: true });
-    case 'POST api/parallel':
-    case 'POST api/star': {
-      if (!fromPage(req)) throw new HttpError(403, 'only the page may set this');
-      const { on, workstream } = await readJsonBody(req);
-      if (typeof on !== 'boolean') throw new InputError('on is not true or false');
-      if (rest.at(-1) === 'parallel') setParallel(dir, on);
-      else {
-        const { brief } = currentBrief(dir)!;
-        if (typeof workstream !== 'string' || !conversationsIn(dir, brief).ids.has(workstream)) throw new HttpError(404, 'this desk has no such workstream');
-        setStar(dir, workstream, on);
-      }
-      announceDraft(tabs, id, {});
-      return sendJson(res, { ok: true });
-    }
-    case 'POST api/later': {
-      if (!fromPage(req)) throw new HttpError(403, 'only the page may set this');
-      const body = await readJsonBody(req);
-      const { key, on } = body;
-      const item = answerable(briefFor(dir, body)).get(String(key));
-      if (typeof key !== 'string' || !item || item.kind === 'decision') throw new HttpError(404, `no item ${String(key)}`);
-      if (typeof on !== 'boolean') throw new InputError('on is not true or false');
-      if (!on) takeBack(dir, [key]);
-      // An approval that he sent would stay in force under Later, and an answer of another device would be out of sight.
-      else if (isUnanswered(item.kind, key, readDesk(dir))) setLater(dir, key, item);
-      else throw new HttpError(409, 'this item has an answer');
-      announceDraft(tabs, id, {});
-      tabs.linksChanged();
-      return sendJson(res, { ok: true });
-    }
-    case 'POST api/note': {
-      const body = await readJsonBody(req);
-      const reply = keep(dir, noteSaved(dir, body, at));
-      announceDraft(tabs, id, body);
-      return sendJson(res, { ok: true, ...reply });
-    }
-    case 'POST api/message': {
-      const body = await readJsonBody(req);
-      const { tenant: owner } = desks()[id];
-      const sent = sendMessage(dir, body, { ticket: (number) => findTicket(site, owner, id, number), tenant: owner });
+  }))
+  .get('/events', onNewDesk(({ req, res, site }, { id }) => site.tabs.open(req, res, id)))
+  .get('/api/view', onNewDesk(({ res, site }, { tenant, at }) => {
+    const moved = movedTo(site, tenant);
+    sendJson(res, moved ? { moved } : {
+      n: 0, title: nameOfKey(tenantKey(tenant)), summary: 'There is no brief for this repository yet. Your first message makes one.',
+      workstreams: [], notes: '', drafts: {}, sent: {}, undone: {}, contexts: {}, offBrief: [], saved: [], folded: {},
+      maxMessage: MAX_TEXT, now: Date.now(), unread: null, related: {},
+      ...ticketPlaces(tenant),
+      links: { message: { href: `${at}message`, method: 'POST' }, ...ticketsLink(tenant, at) } satisfies Links,
+    });
+  }))
+  .route('/', ticketRoutes)
+  .post('/api/message', onNewDesk(async ({ req, res, site }, { id, tenant }) => {
+    const body = await readJsonBody(req);
+    parseKey(body);
+    const { n, workstream } = sendToTenant(site, req, tenant, { ...body, workstream: undefined, attachments: undefined },
+      { ticket: (number) => findTicket(site, tenant, id, number) });
+    sendJson(res, { n, workstream });
+  }))
+  .all('*', notFound);
+
+const deskRoutes = new Hono<Env<OnDesk>>()
+  .use(async (c, next) => {
+    const id = idIn(c.env);
+    const desk = desks()[id];
+    if (!desk?.dir) return noSuchDesk(c);
+    c.set('id', id);
+    c.set('dir', desk.dir);
+    c.set('tenant', desk.tenant);
+    c.set('at', `${c.env.site.base}${MOUNT}${id}/api/`);
+    await next();
+  })
+  .get('/', sent(({ res }) => sendPage(res)))
+  .get('/events', onDesk(({ req, res, site }, { id }) => site.tabs.open(req, res, id)))
+  .get('/api/view', onDesk(({ res, query, site }, { id, dir }) => sendJson(res, view(id, dir, site, query.get('all')))))
+  .route('/', ticketRoutes)
+  .get('/api/unread', onDesk(({ res }, { dir }) => sendJson(res, unreadIn(dir))))
+  .get('/api/source', onDesk(({ res, query }, { dir }) => sendSource(res, dir, query)))
+  .get('/api/handoff', onDesk(({ res, query }, { dir }) => sendHandoff(res, handoffOf(dir, query.get('workstream')))))
+  .get('/api/past', onDesk(({ res, query }, { dir, at }) => sendJson(res, pastOf(dir, query.get('workstream') ?? '', at))))
+  .get('/api/file', onDesk(({ req, res, query }, { dir }) => sendAttachmentIn(req, res, join(dir, 'attachments'), query.get('path') ?? '')))
+  .get('/api/picture', onDesk(({ req, res, query }, { dir }) => sendPicture(req, res, dir, query.get('name'))))
+  .post('/api/attach', onDesk(async ({ req, res, query }, { dir, at }) => sendJson(res, await attach(dir, req, query, at))))
+  .post('/api/draft', onDesk(async ({ req, res, site: { tabs } }, { id, dir, at }) => {
+    const body = await readJsonBody(req);
+    const before = waitingOn(dir);
+    const reply = keep(dir, draftSaved(dir, body, at));
+    announceDraft(tabs, id, body);
+    if (waitingOn(dir) !== before) tabs.linksChanged();
+    sendJson(res, { ok: true, ...reply });
+  }))
+  .post('/api/dismiss', onDesk(async ({ req, res, site }, { id, dir }) => {
+    dismiss(dir, await readJsonBody(req));
+    announceDraft(site.tabs, id, {});
+    sendJson(res, { ok: true });
+  }))
+  .post('/api/parallel', pageOnly('set this'), onDesk(async ({ req, res, site }, { id, dir }) => {
+    setParallel(dir, parseOn(await readJsonBody(req)));
+    announceDraft(site.tabs, id, {});
+    sendJson(res, { ok: true });
+  }))
+  .post('/api/star', pageOnly('set this'), onDesk(async ({ req, res, site }, { id, dir }) => {
+    const body = await readJsonBody(req);
+    const { workstream } = body;
+    const on = parseOn(body);
+    const { brief } = currentBrief(dir)!;
+    if (typeof workstream !== 'string' || !conversationsIn(dir, brief).ids.has(workstream)) throw new HttpError(404, 'this desk has no such workstream');
+    setStar(dir, workstream, on);
+    announceDraft(site.tabs, id, {});
+    sendJson(res, { ok: true });
+  }))
+  .post('/api/later', pageOnly('set this'), onDesk(async ({ req, res, site: { tabs } }, { id, dir }) => {
+    const body = await readJsonBody(req);
+    const { key } = body;
+    const item = answerable(briefFor(dir, body)).get(String(key));
+    if (typeof key !== 'string' || !item || item.kind === 'decision') throw new HttpError(404, `no item ${String(key)}`);
+    if (!parseOn(body)) takeBack(dir, [key]);
+    // An approval that he sent would stay in force under Later, and an answer of another device would be out of sight.
+    else if (isUnanswered(item.kind, key, readDesk(dir))) setLater(dir, key, item);
+    else throw new HttpError(409, 'this item has an answer');
+    announceDraft(tabs, id, {});
+    tabs.linksChanged();
+    sendJson(res, { ok: true });
+  }))
+  .post('/api/note', onDesk(async ({ req, res, site }, { id, dir, at }) => {
+    const body = await readJsonBody(req);
+    const reply = keep(dir, noteSaved(dir, body, at));
+    announceDraft(site.tabs, id, body);
+    sendJson(res, { ok: true, ...reply });
+  }))
+  .post('/api/message', onDesk(async ({ req, res, site }, { id, dir }) => {
+    const body = await readJsonBody(req);
+    const { tenant } = desks()[id];
+    const message = sendMessage(dir, body, { ticket: (number) => findTicket(site, tenant, id, number), tenant });
+    site.tabs.send(id, { kind: 'conversation' });
+    startFor(id, req, body);
+    sendJson(res, message);
+  }))
+  .post('/api/unlink', pageOnly('take a link back'), onDesk(async ({ req, res, site: { tabs } }, { id, dir }) => {
+    if (unlinkThread(dir, await readJsonBody(req))) {
       tabs.send(id, { kind: 'conversation' });
-      startFor(id, req, body);
-      return sendJson(res, sent);
-    }
-    case 'POST api/unlink': {
-      if (!fromPage(req)) throw new HttpError(403, 'only the page may take a link back');
-      if (unlinkThread(dir, await readJsonBody(req))) {
-        tabs.send(id, { kind: 'conversation' });
-        tabs.linksChanged();
-        // An EA on a desk that was left would take up its old tasks again.
-        if (newestDesks().some((desk) => desk.id === id)) startFor(id, req);
-      }
-      return sendJson(res, { ok: true });
-    }
-    case 'GET api/ea':
-      return sendJson(res, await withMemory(id, dir, at, await launcher.look(id)));
-    case 'POST api/start':
-      if (!fromPage(req)) throw new HttpError(403, 'only the page may start an EA');
-      return sendJson(res, await withMemory(id, dir, at, await launcher.start(id)));
-    case 'POST api/close-old':
-      if (!fromPage(req)) throw new HttpError(403, 'only the page may close a session');
-      await launcher.closeOld(id, Number(query.get('handover')));
-      return sendJson(res, await withMemory(id, dir, at, await launcher.look(id)));
-    case 'POST api/focus': {
-      const pane = desks()[id]?.agentPane;
-      if (!pane) throw new HttpError(404, 'this desk has no agent pane');
-      return sendJson(res, { result: await focusPane(pane) });
-    }
-    case 'POST api/submit':
-      submit(dir, await readJsonBody(req));
-      tabs.send(id, { kind: 'submitted' });
       tabs.linksChanged();
-      startFor(id, req);
-      return sendJson(res, { ok: true });
-    default:
-      return sendText(res, 404, 'not found');
-  }
-}
+      // An EA on a desk that was left would take up its old tasks again.
+      if (newestDesks().some((desk) => desk.id === id)) startFor(id, req);
+    }
+    sendJson(res, { ok: true });
+  }))
+  .get('/api/ea', onDesk(async ({ res }, { id, dir, at }) => sendJson(res, await withMemory(id, dir, at, await launcher.look(id)))))
+  .post('/api/start', pageOnly('start an EA'), onDesk(async ({ res }, { id, dir, at }) =>
+    sendJson(res, await withMemory(id, dir, at, await launcher.start(id)))))
+  .post('/api/close-old', pageOnly('close a session'), onDesk(async ({ res, query }, { id, dir, at }) => {
+    await launcher.closeOld(id, Number(query.get('handover')));
+    sendJson(res, await withMemory(id, dir, at, await launcher.look(id)));
+  }))
+  .post('/api/focus', onDesk(async ({ res }, { id }) => {
+    const pane = desks()[id]?.agentPane;
+    if (!pane) throw new HttpError(404, 'this desk has no agent pane');
+    sendJson(res, { result: await focusPane(pane) });
+  }))
+  .post('/api/submit', onDesk(async ({ req, res, site: { tabs } }, { id, dir }) => {
+    submit(dir, await readJsonBody(req));
+    tabs.send(id, { kind: 'submitted' });
+    tabs.linksChanged();
+    startFor(id, req);
+    sendJson(res, { ok: true });
+  }))
+  .all('*', notFound);
+
+const routes = new Hono<PageEnv>()
+  // The page repeats what fails with 500 as if the server were gone, and shows the words of a refusal.
+  .onError((err) => { throw err instanceof DamagedFile ? new HttpError(409, err.message) : err; })
+  // Without the list every desk looks gone, so each request on one says what is wrong instead.
+  .use(async (_, next) => {
+    desks();
+    await next();
+  })
+  .post('/api/push', sent(async ({ req, res, site }) => sendJson(res, { ok: true, ...await push(site.tabs, req) })))
+  .post('/api/entry', sent(async ({ req, res, site }) => {
+    await writeEntry(site, req);
+    sendJson(res, { ok: true });
+  }))
+  .post('/api/ticket', sent(async ({ req, res, site }) => sendJson(res, await writeTicket(site, req))))
+  .post('/api/close', sent(async ({ req, res }) => {
+    const { dir, terminal } = await readJsonBody(req);
+    await launcher.close(knownId(dir), terminal);
+    sendJson(res, { ok: true });
+  }))
+  .post('/api/handover', sent(async ({ req, res }) => {
+    const { dir, ...offer } = await readJsonBody(req);
+    await launcher.offer(knownId(dir), offer);
+    sendJson(res, { ok: true });
+  }))
+  .post('/api/close-old', pageOnly('set this'), async (c, next) => {
+    setClosesOld(parseOn(await readJsonBody(c.env.req)));
+    await next();
+  })
+  .all('/api/close-old', sent(({ res, site }) =>
+    sendJson(res, { on: closesOld(), links: { choose: { href: `${site.base}${MOUNT}api/close-old`, method: 'POST' } } satisfies Links })))
+  .use(refuseHead)
+  .get('/', sent(({ res, tenant, site }) => {
+    const newest = shownDesks(tenant).at(-1);
+    res.writeHead(302, { location: `${site.base}${MOUNT}${newest?.id ?? NEW_DESK + tenant}/`, 'cache-control': 'no-store' });
+    res.end();
+  }))
+  .all('/:id', noSuchDesk)
+  .route(`/:id{${NEW_DESK}[^/]*}/`, newDeskRoutes)
+  .route('/:id/', deskRoutes)
+  .all('*', noSuchDesk);
 
 export const eaPage: Page = {
   name: 'Briefs',
@@ -1448,5 +1456,5 @@ export const eaPage: Page = {
   related,
   folderOf: (id) => knownDesks()[id]?.dir,
   openItems,
-  handle,
+  ...mounted(routes),
 };

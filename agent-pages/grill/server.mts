@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, realpathSync, statSync } from 'node:fs';
 import { basename, isAbsolute, join } from 'node:path';
 import * as Effect from 'effect/Effect';
+import { Hono } from 'hono';
 import { type Attachment, readAttachmentBody, storeAttachment } from '../attach.mts';
 import { show } from '../excerpt.mts';
 import {
@@ -11,11 +12,11 @@ import {
   sendAttachmentIn,
   sendHandoff,
   sendJson,
-  sendText,
 } from '../http.mts';
 import { focusPane, parseAgentPane } from '../hosts.mts';
 import { isMedia, keepPictures, sendPicture } from '../pictures.mts';
 import type { Links, OpenItem, Page, Related, Request, Site, Tabs } from '../server.mts';
+import { mounted, type PageEnv, refuseHead, sent } from '../src/http/routes.mts';
 import { incomingFrom, withAsked } from '../src/rounds/asked.mts';
 import { type Change, questionIn, withAttachment, withDraft, withEnd, withNote, withVeto } from '../src/rounds/changes.mts';
 import * as files from '../src/rounds/files.mts';
@@ -226,6 +227,11 @@ const close = (tabs: Tabs, body: Record<string, unknown>, end: End) => {
   announce(tabs, session, { kind: round.status });
 };
 
+const ends = (end: End) => sent(async ({ req, res, site }) => {
+  close(site.tabs, await readJsonBody(req), end);
+  sendJson(res, { ok: true });
+});
+
 const push = async (tabs: Tabs, req: Request['req']) => {
   const body = await readJsonBody(req);
   if (typeof body.dir !== 'string' || !isAbsolute(body.dir)) {
@@ -288,6 +294,8 @@ const save = async (tabs: Tabs, req: Request['req'], change: Change): Promise<{ 
   if (unansweredIn(changed) !== unansweredIn(round)) tabs.linksChanged();
   return {};
 };
+
+const saves = (change: Change) => sent(async ({ req, res, site }) => sendJson(res, { ok: true, ...await save(site.tabs, req, change) }));
 
 const attach = async (req: Request['req'], q: URLSearchParams, base: string) => {
   const target = () => {
@@ -373,70 +381,52 @@ const sessionView = (id: string | null, { base, htmlHref, related, addressOf }: 
   };
 };
 
-async function handle({ req, res, path, query, tenant, site }: Request): Promise<void> {
-  const { tabs, base } = site;
-  switch (`${req.method} ${path}`) {
-    case 'GET ':
-      return sendAsset(res, 'html', join(import.meta.dirname, 'page.html'));
-    case 'GET events':
-      return tabs.open(req, res, `grill:${tenant}`);
-    case 'GET api/sessions':
-      return sendJson(res, summaries(tenant, readSessions()).map((s) => ({
-        ...s,
-        unread: unreadIn(s),
-        links: sessionLinks(s, base),
-      })));
-    case 'GET api/session':
-      return sendJson(res, sessionView(query.get('id'), site));
-    case 'GET api/file':
-      return sendAttachmentIn(req, res, join(sessionById(query.get('session')).dir, 'attachments'), query.get('path') ?? '');
-    case 'GET api/picture':
-      return sendPicture(req, res, sessionById(query.get('session')).dir, query.get('name'));
-    case 'GET api/handoff':
-      return sendHandoff(res, sessionById(query.get('session')).done?.handoff);
-    case 'POST api/push':
-      return sendJson(res, await push(tabs, req));
-    case 'POST api/draft':
-      return sendJson(res, { ok: true, ...await save(tabs, req, withDraft) });
-    case 'POST api/round-note':
-      return sendJson(res, { ok: true, ...await save(tabs, req, withNote) });
-    case 'POST api/veto':
-      return sendJson(res, { ok: true, ...await save(tabs, req, withVeto) });
-    case 'POST api/attach':
-      return sendJson(res, await attach(req, query, base));
-    case 'POST api/submit':
-      close(tabs, await readJsonBody(req), 'submit');
-      return sendJson(res, { ok: true });
-    case 'POST api/abort':
-      close(tabs, await readJsonBody(req), 'abort');
-      return sendJson(res, { ok: true });
-    case 'POST api/close':
-      close(tabs, await readJsonBody(req), 'close');
-      return sendJson(res, { ok: true });
-    case 'POST api/done':
-      await finish(tabs, req);
-      return sendJson(res, { ok: true });
-    case 'POST api/move':
-      await move(tabs, req);
-      return sendJson(res, { ok: true });
-    case 'POST api/focus': {
-      const session = sessionById((await readJsonBody(req)).session);
-      if (!session.agentPane) throw new HttpError(404, 'this session has no agent pane');
-      return sendJson(res, { result: await focusPane(session.agentPane) });
+const routes = new Hono<PageEnv>()
+  .use(refuseHead)
+  .get('/', sent(({ res }) => sendAsset(res, 'html', join(import.meta.dirname, 'page.html'))))
+  .get('/events', sent(({ req, res, tenant, site }) => site.tabs.open(req, res, `grill:${tenant}`)))
+  .get('/api/sessions', sent(({ res, tenant, site: { base } }) =>
+    sendJson(res, summaries(tenant, readSessions()).map((s) => ({
+      ...s,
+      unread: unreadIn(s),
+      links: sessionLinks(s, base),
+    })))))
+  .get('/api/session', sent(({ res, query, site }) => sendJson(res, sessionView(query.get('id'), site))))
+  .get('/api/file', sent(({ req, res, query }) =>
+    sendAttachmentIn(req, res, join(sessionById(query.get('session')).dir, 'attachments'), query.get('path') ?? '')))
+  .get('/api/picture', sent(({ req, res, query }) =>
+    sendPicture(req, res, sessionById(query.get('session')).dir, query.get('name'))))
+  .get('/api/handoff', sent(({ res, query }) => sendHandoff(res, sessionById(query.get('session')).done?.handoff)))
+  .post('/api/push', sent(async ({ req, res, site }) => sendJson(res, await push(site.tabs, req))))
+  .post('/api/draft', saves(withDraft))
+  .post('/api/round-note', saves(withNote))
+  .post('/api/veto', saves(withVeto))
+  .post('/api/attach', sent(async ({ req, res, query, site }) => sendJson(res, await attach(req, query, site.base))))
+  .post('/api/submit', ends('submit'))
+  .post('/api/abort', ends('abort'))
+  .post('/api/close', ends('close'))
+  .post('/api/done', sent(async ({ req, res, site }) => {
+    await finish(site.tabs, req);
+    sendJson(res, { ok: true });
+  }))
+  .post('/api/move', sent(async ({ req, res, site }) => {
+    await move(site.tabs, req);
+    sendJson(res, { ok: true });
+  }))
+  .post('/api/focus', sent(async ({ req, res }) => {
+    const session = sessionById((await readJsonBody(req)).session);
+    if (!session.agentPane) throw new HttpError(404, 'this session has no agent pane');
+    sendJson(res, { result: await focusPane(session.agentPane) });
+  }))
+  .post('/api/dismiss', sent(async ({ req, res, site }) => {
+    const session = sessionById((await readJsonBody(req)).session);
+    if (groupOf(session, safeLatestRound(session.dir)?.status === 'open') !== 'done') {
+      throw new HttpError(409, 'only a done session can be removed');
     }
-    case 'POST api/dismiss': {
-      const session = sessionById((await readJsonBody(req)).session);
-      if (groupOf(session, safeLatestRound(session.dir)?.status === 'open') !== 'done') {
-        throw new HttpError(409, 'only a done session can be removed');
-      }
-      run(changeSessions((all) => all.filter((s) => s.id !== session.id)));
-      announce(tabs, session, { kind: 'dismissed' });
-      return sendJson(res, { ok: true });
-    }
-    default:
-      return sendText(res, 404, 'not found');
-  }
-}
+    run(changeSessions((all) => all.filter((s) => s.id !== session.id)));
+    announce(site.tabs, session, { kind: 'dismissed' });
+    sendJson(res, { ok: true });
+  }));
 
 export const grillPage: Page = {
   name: 'Grills',
@@ -448,5 +438,5 @@ export const grillPage: Page = {
   related,
   folderOf: (id) => knownSessions().find((s) => s.id === id)?.dir,
   openItems,
-  handle,
+  ...mounted(routes),
 };

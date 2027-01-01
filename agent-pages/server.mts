@@ -194,6 +194,8 @@ export type Site = {
 export type Request = {
   req: IncomingMessage;
   res: ServerResponse;
+  /** The same request as Hono reads it. Only a test that calls a page without the server leaves it out. */
+  web?: globalThis.Request;
   /** The path below the page's own mount. */
   path: string;
   query: URLSearchParams;
@@ -223,16 +225,19 @@ export type Page = {
   /** Whether the user can begin something here for a tenant that the page holds nothing of. */
   canBegin?(tenant: string): boolean;
   /** The tenants that own something the page holds. */
-  tenants(): string[];
+  tenants?(): string[];
   /** Tells the tabs that show the agent session in one of these terminals, which started or ended, and no other tab. */
-  tellLive(tabs: Tabs, terminals: ReadonlySet<string>): void;
+  tellLive?(tabs: Tabs, terminals: ReadonlySet<string>): void;
   /** Each link starts at `root` and goes to the tenant of what it shows. */
-  related(terminal: string, root: string): Related[];
+  related?(terminal: string, root: string): Related[];
   /** The folder of the desk or session with this id, for a page that agents push files to. */
   folderOf?(id: string): string | undefined;
   /** What the user can enter now, for every tenant, with links like those of `related`. */
-  openItems(root: string): OpenItem[];
-  handle(request: Request): Promise<void>;
+  openItems?(root: string): OpenItem[];
+  /** The routes of a page that has a Hono app. It gets these and `handle` from `mounted` in `src/http/routes.mts`. */
+  routes?: readonly { method: string; path: string }[];
+  /** Answers on `res`, or gives the response to send. */
+  handle(request: Request): Promise<Response | void>;
 };
 
 /** The scripts a page may load. A request gets no other file of this folder, whatever path it names. */
@@ -273,7 +278,7 @@ export async function serve(pages: Page[]): Promise<void> {
   };
   const attention = new Attention({
     onChange: () => tabs.linksChanged(),
-    onLive: (terminals) => { for (const page of pages) page.tellLive(tabs, terminals); },
+    onLive: (terminals) => { for (const page of pages) page.tellLive?.(tabs, terminals); },
     lists: (tenant) => allTenants().includes(tenant),
   });
   const tabs = new Tabs(saved ? Date.now() + RECONNECT_MS : 0, currentAssets, (open) => attention.tabsOpen(open));
@@ -281,7 +286,7 @@ export async function serve(pages: Page[]): Promise<void> {
   const linear = new Linear((channel) => tabs.send(channel, { kind: 'tickets' }));
   const prefix = `/${token}/`;
 
-  const allTenants = () => [...new Set(pages.flatMap((p) => p.tenants()))];
+  const allTenants = () => [...new Set(pages.flatMap((p) => p.tenants?.() ?? []))];
   // A tenant opens on the first page that has something to show: its brief, else its grills.
   const landing = (key: string) => pages.find((p) => !p.opensNoTenant && p.waiting(key) !== null)?.mount ?? '';
   /**
@@ -292,7 +297,7 @@ export async function serve(pages: Page[]): Promise<void> {
     const alerts = attention.alerts();
     const links = new Map<string, string[]>();
     const linksOf = (terminal: string) => {
-      const known = links.get(terminal) ?? pages.flatMap((p) => p.related(terminal, prefix).map((r) => r.href));
+      const known = links.get(terminal) ?? pages.flatMap((p) => (p.related?.(terminal, prefix) ?? []).map((r) => r.href));
       links.set(terminal, known);
       return known;
     };
@@ -301,7 +306,7 @@ export async function serve(pages: Page[]): Promise<void> {
       (terminal !== null && linksOf(terminal).some((href) => href.startsWith(prefix + keyPath(key)))));
   };
 
-  const handle = async (req: IncomingMessage, res: ServerResponse) => {
+  const handle = async (req: IncomingMessage, res: ServerResponse, web: globalThis.Request): Promise<Response | void> => {
     const url = URL.parse(req.url ?? '/', 'http://127.0.0.1');
     if (!url?.pathname.startsWith(prefix)) {
       // The one path that the cookie opens.
@@ -502,15 +507,15 @@ export async function serve(pages: Page[]): Promise<void> {
     const related: Site['related'] = (terminal) =>
       terminal === undefined ? [] : pages
         .filter((p) => p !== page)
-        .flatMap((p) => p.related(terminal, prefix).map((r) => ({ page: p.name, ...r })));
+        .flatMap((p) => (p.related?.(terminal, prefix) ?? []).map((r) => ({ page: p.name, ...r })));
     const htmlHref: Site['htmlHref'] = (id, name) => shownHref(token, id, name);
     const site = { tabs, root: prefix, base, htmlHref, related, addressOf, tenants: allTenants, linear };
     rememberDevice(req, res, token);
-    await page.handle({ req, res, path, query: url.searchParams, tenant, site });
+    return page.handle({ req, res, web, path, query: url.searchParams, tenant, site });
   };
 
-  const sendError = (req: IncomingMessage, res: ServerResponse, err: unknown) => {
-    if (res.headersSent) return res.end();
+  const sendError = (req: IncomingMessage, res: ServerResponse, err: unknown): void => {
+    if (res.headersSent) return void res.end();
     if (err instanceof HttpError) {
       if (err.status === 413) res.setHeader('connection', 'close');
       if (err.data) sendJson(res, { error: err.message, ...err.data }, undefined, err.status);
@@ -522,9 +527,9 @@ export async function serve(pages: Page[]): Promise<void> {
     sendText(res, 500, (err as Error).message);
   };
   const app = new Hono<{ Bindings: HttpBindings }>();
-  app.all('*', async ({ env: { incoming, outgoing } }) => {
-    await handle(incoming, outgoing).catch((err: unknown) => sendError(incoming, outgoing, err));
-    return RESPONSE_ALREADY_SENT;
+  app.all('*', async ({ req, env: { incoming, outgoing } }) => {
+    const answer = await handle(incoming, outgoing, req.raw).catch((err: unknown) => sendError(incoming, outgoing, err));
+    return answer ?? RESPONSE_ALREADY_SENT;
   });
   // The handler reads the raw request, so Hono must not drain or close what the handler leaves of it.
   const listener = getRequestListener(app.fetch, { overrideGlobalObjects: false, autoCleanupIncoming: false });
