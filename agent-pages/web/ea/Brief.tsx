@@ -208,7 +208,7 @@ export function Parallel() {
         if (isSaving) e.preventDefault();
       }}
       onChange={(e) => {
-        if (!e.nativeEvent.defaultPrevented) setParallel(e.currentTarget.checked);
+        if (!e.nativeEvent.defaultPrevented) void setParallel(e.currentTarget.checked);
       }}
     />
   );

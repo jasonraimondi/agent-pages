@@ -1,5 +1,6 @@
 import { blocks, type clipboardTypes } from '../../message.mjs';
-import { CopyButton, elements } from '../shared/ui.js';
+import { CopyButton } from '../shared/CopyButton.tsx';
+import { elements } from '../shared/messages.tsx';
 import { asWritten } from './asWritten.tsx';
 import { atEnd } from './atEnd.ts';
 import { linear } from './messages.ts';
@@ -147,10 +148,16 @@ export function MessageView({
         </>
       ) : (
         <div key="text" className="formatted">
-          {ticket && !ticket.text ? <p className="notes">No text</p> : show(ticket ? ticket.text : text)}
+          {ticket && !ticket.text ? (
+            <p className="notes">No text</p>
+          ) : (
+            show(ticket ? ticket.text : text)
+          )}
         </div>
       )}
-      {mentions.length ? <p className="about">{`Can notify ${mentions.join(', ')} in Linear`}</p> : null}
+      {mentions.length ? (
+        <p className="about">{`Can notify ${mentions.join(', ')} in Linear`}</p>
+      ) : null}
       {hiddenChars ? (
         <p className="about">
           Your text has characters that do not show.{' '}

@@ -42,7 +42,13 @@ export function SettledView({
         <span className="veto">Vetoed</span>
       ) : (
         <label className="veto">
-          <input type="checkbox" id={box} aria-describedby={words} checked={vetoed} onChange={toggle} />
+          <input
+            type="checkbox"
+            id={box}
+            aria-describedby={words}
+            checked={vetoed}
+            onChange={toggle}
+          />
           Veto
         </label>
       )}
@@ -71,7 +77,9 @@ export function SettledView({
           </div>
         ) : null}
         {kept ? (
-          <div className="sent">Your sent veto stays. To take it back, write a note to your EA below.</div>
+          <div className="sent">
+            Your sent veto stays. To take it back, write a note to your EA below.
+          </div>
         ) : null}
         {!vetoed && !kept && notes.trim() ? (
           <div className="sent">Not vetoed, so Submit does not send your reason.</div>

@@ -1,4 +1,4 @@
-import { rootUrl } from '../shell/root.js';
+import { rootUrl } from '../shell/root.ts';
 import { STREAM_LOCK, STREAM_PATH, notifyPage } from './notifications.ts';
 import { playing } from './players.ts';
 import { viewer } from './dialog.ts';

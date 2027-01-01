@@ -97,12 +97,12 @@ addEventListener('storage', draw);
 // The user can come back from the browser's settings, or from another tab.
 addEventListener('focus', () => {
   draw();
-  loadCloseOld();
-  loadSlack();
-  loadLinear();
+  void loadCloseOld();
+  void loadSlack();
+  void loadLinear();
 });
 draw();
-loadCloseOld();
-loadSlack();
+void loadCloseOld();
+void loadSlack();
 drawLinear();
-loadLinear();
+void loadLinear();

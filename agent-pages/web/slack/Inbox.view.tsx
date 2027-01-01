@@ -1,7 +1,7 @@
 import type { ComponentType, ReactNode, ToggleEvent } from 'react';
 import type { Thread } from '../../slack/look.ts';
 import type { FaultKind } from '../../src/slack/fault.ts';
-import { duration } from '../ea/conversation.js';
+import { duration } from '../ea/conversation-types.ts';
 import { ConnectionBanner } from '../shared/ConnectionBanner.tsx';
 import type { Status } from '../shared/events.ts';
 

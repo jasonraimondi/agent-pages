@@ -1,4 +1,4 @@
-import { clockTime, duration } from './conversation.ts';
+import { clockTime, duration } from './conversation-types.ts';
 import { plural } from './desk.ts';
 import { viewAt } from './brief.ts';
 import { ea } from './loading.ts';

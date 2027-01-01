@@ -1,4 +1,5 @@
-import { failedLine, rich } from '../shared/ui.js';
+import { failedLine } from '../shared/failures.tsx';
+import { rich } from '../shared/messages.tsx';
 import { plural } from './desk.ts';
 import { Item } from './Item.tsx';
 import type { Answer } from './types.ts';

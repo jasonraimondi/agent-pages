@@ -28,5 +28,7 @@ function circle(tenant: Tenant) {
 }
 export type Circle = ReturnType<typeof circle>;
 export function Circles({ tenants, canReorder, draggedKey }: Props) {
-  return <CirclesView circles={tenants.map(circle)} canReorder={canReorder} draggedKey={draggedKey} />;
+  return (
+    <CirclesView circles={tenants.map(circle)} canReorder={canReorder} draggedKey={draggedKey} />
+  );
 }

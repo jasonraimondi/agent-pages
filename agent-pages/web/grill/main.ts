@@ -60,14 +60,14 @@ connectEvents({
     state.refused !== null ||
     allCards().some((c) => c.uploads.size > 0 || c.failed.length > 0),
   onOpen: () => {
-    refresh();
-    refreshPages();
-    refreshAttention();
+    void refresh();
+    void refreshPages();
+    void refreshAttention();
   },
   onLinks: () => {
-    refresh();
-    refreshPages();
-    refreshAttention();
+    void refresh();
+    void refreshPages();
+    void refreshAttention();
   },
   onMessage: async (message) => {
     if (!message || typeof message !== 'object' || !('session' in message)) {
@@ -85,9 +85,9 @@ connectEvents({
     else draw();
   },
   onWake: () => {
-    refresh();
-    refreshPages();
-    refreshAttention();
+    void refresh();
+    void refreshPages();
+    void refreshAttention();
   },
   onStatus: (next) => {
     state.connectionStatus = next;

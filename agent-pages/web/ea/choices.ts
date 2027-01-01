@@ -57,7 +57,7 @@ export function moveLater(
   // Later comes to the place of Clear, where the second tap of a double tap lands.
   if (later.isSaving || (detail > 0 && performance.now() - answer.clearedAt! < DOUBLE_TAP_MS))
     return;
-  putOff(answer, !answer.later);
+  void putOff(answer, !answer.later);
 }
 export function toggleVeto(answer: Answer, field: string, e: { currentTarget: HTMLInputElement }) {
   const picked = e.currentTarget.checked ? ['Veto'] : [];

@@ -1,6 +1,6 @@
 import type { MouseEvent } from 'react';
 import { createElement } from 'react';
-import { render } from '../view.js';
+import { render } from './render.tsx';
 import { playing } from './players.ts';
 import { Viewer, type Kind } from './Viewer.tsx';
 

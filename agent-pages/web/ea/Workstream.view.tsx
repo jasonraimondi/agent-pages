@@ -1,5 +1,7 @@
 import { Fragment } from 'react';
-import { failedLine, Figures, Handoff, rich } from '../shared/ui.js';
+import { failedLine } from '../shared/failures.tsx';
+import { Figures } from '../shared/Figures.tsx';
+import { Handoff, rich } from '../shared/messages.tsx';
 import { talk, linear } from './messages.ts';
 import { STATUS } from './labels.ts';
 import { Item } from './Item.tsx';

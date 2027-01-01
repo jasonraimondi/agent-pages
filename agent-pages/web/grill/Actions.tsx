@@ -100,7 +100,7 @@ export function Actions({ round, answered, isAllBlank, blankHint, hint }: Props)
     };
     draw();
     // The session can show that one without an answer arrived. It can take long, so nothing waits for it.
-    if (failedAt) loadSession();
+    if (failedAt) void loadSession();
   }
   function stopAsking() {
     clearTimeout(asked.current.timer);

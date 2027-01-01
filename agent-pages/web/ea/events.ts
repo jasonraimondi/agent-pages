@@ -1,8 +1,8 @@
 import type { Status } from '../shared/events.ts';
-import { refreshAttention } from '../shell/attention.js';
-import { refreshPages } from '../shell/pages.js';
+import { refreshAttention } from '../shell/blocked.ts';
+import { refreshPages } from '../shell/navigation.ts';
 import { conflicts } from '../../answer.mjs';
-import { connectEvents } from '../shared/ui.js';
+import { connectEvents } from '../shared/events.ts';
 import { PAGE, deskChannel, draw, prepare, openDesk } from './desk.ts';
 import { talk, linear } from './messages.ts';
 import { answers, overall, overallDraft } from './answers.ts';
@@ -61,27 +61,27 @@ export function startDesk(redraw: () => void) {
       uploadTargets().some((a) => a.uploads.size > 0 || a.failed.length > 0) ||
       talk.busy(),
     onOpen: () => {
-      load({ resend: true }).then(talk.flush);
-      refreshPages();
-      refreshAttention();
+      void load({ resend: true }).then(talk.flush);
+      void refreshPages();
+      void refreshAttention();
     },
     // Another page may just have saved a newer answer, which a failed save sent again now would replace.
     onLinks: () => {
-      load({ resend: false });
-      refreshPages();
-      refreshAttention();
+      void load({ resend: false });
+      void refreshPages();
+      void refreshAttention();
     },
     onMessage: (message) => {
       const { kind, page } = message as { kind: string; page?: string };
       if (kind === 'ea') return askEaLater(0);
       // The first ticket of a repository brings the link to the list.
       if (kind === 'tickets') return view?.links.tickets ? linear.ask() : load({ resend: false });
-      if (page !== PAGE) load({ resend: !['draft', 'conversation', 'live'].includes(kind) });
+      if (page !== PAGE) void load({ resend: !['draft', 'conversation', 'live'].includes(kind) });
     },
     onWake: ({ online }) => {
-      load({ resend: online }).then(talk.flush);
-      refreshPages();
-      refreshAttention();
+      void load({ resend: online }).then(talk.flush);
+      void refreshPages();
+      void refreshAttention();
     },
     onStatus: (next) => {
       connectionStatus = next;

@@ -7,6 +7,10 @@ const ignorePatterns = [
   '!/agent-pages',
   '/agent-pages/*',
   '!/agent-pages/src',
+  '!/agent-pages/web',
+  '/agent-pages/web/**/*.*',
+  '!/agent-pages/web/**/*.ts',
+  '!/agent-pages/web/**/*.tsx',
 ];
 
 export default defineConfig({

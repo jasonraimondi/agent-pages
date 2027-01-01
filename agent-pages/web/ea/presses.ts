@@ -1,5 +1,5 @@
 import { lostConnection, unanswered } from '../../answer.mjs';
-import { ANSWER_MS, follow } from '../shared/ui.js';
+import { ANSWER_MS, follow } from '../shared/requests.ts';
 import type { Link } from '../../server.ts';
 import { $, tick, draw } from './desk.ts';
 import { answers } from './answers.ts';
@@ -101,7 +101,7 @@ export function toggleStar(
   // A key goes with the focus to the right card, so only a finger or a mouse can hit one that just moved there.
   if (isSaving || (detail > 0 && (isDouble || at - movedAt < DOUBLE_TAP_MS))) return;
   starTap = { at, id: ws.id };
-  press(`star/${ws.id}`, !isOn, {
+  void press(`star/${ws.id}`, !isOn, {
     link: view!.links.star,
     body: { workstream: ws.id },
     isOn: () => isStarred(ws),

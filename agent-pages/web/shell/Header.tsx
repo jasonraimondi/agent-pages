@@ -1,8 +1,12 @@
 import { HeaderView } from './Header.view.tsx';
-import { rootUrl } from './root.js';
+import { rootUrl } from './root.ts';
 import type { Tenant, PageTab } from './tenant.ts';
 
-export type HeaderProps = { tenant: Pick<Tenant, 'name' | 'links'>; pages: PageTab[]; current?: PageTab };
+export type HeaderProps = {
+  tenant: Pick<Tenant, 'name' | 'links'>;
+  pages: PageTab[];
+  current?: PageTab;
+};
 const EXTERNAL = {
   repository: {
     name: 'Repository',

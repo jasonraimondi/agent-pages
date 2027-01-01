@@ -1,5 +1,5 @@
 import type { Notice } from '../../server.ts';
-import { rootUrl } from '../shell/root.js';
+import { rootUrl } from '../shell/root.ts';
 import { notificationState } from '../../settings.mjs';
 
 /** Focuses the page on click. */
@@ -49,7 +49,7 @@ export async function notifyOnce(
     await new Promise((done) => {
       setTimeout(done, SEEN_MS);
     });
-  navigator.locks.request(`agent-pages-notify:${event}`, { ifAvailable: true }, (lock) => {
+  void navigator.locks.request(`agent-pages-notify:${event}`, { ifAvailable: true }, (lock) => {
     if (!lock) return;
     if (localStorage.getItem(NOTIFIED + event)) return;
     for (const key of Object.keys(localStorage)) {
@@ -88,7 +88,7 @@ export function notifyPage(message: unknown, streamUrl: string, current?: () => 
   if (!isNotice(message)) return;
   const { id, title, body, tag, path, parts } = message;
   const page = new URL(path, streamUrl);
-  notifyOnce(
+  void notifyOnce(
     id,
     title,
     { body, tag },

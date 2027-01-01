@@ -1,10 +1,10 @@
 import type { ToggleEvent } from 'react';
-import { render } from '../view.js';
+import { render } from '../shared/render.tsx';
 import { refreshAttention } from '../shell/blocked.ts';
 import { refreshPages } from '../shell/navigation.ts';
 import { connectEvents, type Status } from '../shared/events.ts';
 import { ANSWER_MS, askLater, follow, request } from '../shared/requests.ts';
-import { clockTime, duration } from '../ea/conversation.js';
+import { clockTime, duration } from '../ea/conversation-types.ts';
 import { GroupsView, InboxView, type Message } from './Inbox.view.tsx';
 import { starts } from './start.tsx';
 import { inboxFrom, type InboxView as View } from './view-data.ts';
@@ -208,8 +208,8 @@ setInterval(() => {
 draw();
 const refresh = () => {
   loadLater(0);
-  refreshPages();
-  refreshAttention();
+  void refreshPages();
+  void refreshAttention();
 };
 connectEvents({
   channel: 'slack',

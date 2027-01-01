@@ -14,7 +14,8 @@ type Props = {
 /** The parts of a new ticket. He changes the team, the state and the person right here, and the title and the text while `editing`. */
 export function NewTicket({ field, teams, ticket, editing, canChange, change, leave }: Props) {
   const team = teams.find(({ key }) => key === ticket.team);
-  const put = (values: Partial<Ticket>, delay = 0) => change(writeTicket({ ...ticket, ...values }), delay);
+  const put = (values: Partial<Ticket>, delay = 0) =>
+    change(writeTicket({ ...ticket, ...values }), delay);
   function pickTeam(key: string) {
     const next = teams.find((one) => one.key === key);
     if (!next) return;
@@ -35,7 +36,14 @@ export function NewTicket({ field, teams, ticket, editing, canChange, change, le
     // A newer draft can lack what he picked, and Submit then asks him to pick again.
     const found = choices.find(([key]) => key === value);
     const shown = found?.[1] ?? `${value} (no longer offered)`;
-    return { name, label, value, shown, choices: found ? choices : [[value, shown], ...choices], onPick };
+    return {
+      name,
+      label,
+      value,
+      shown,
+      choices: found ? choices : [[value, shown], ...choices],
+      onPick,
+    };
   };
   const plain = (names: string[]): [string, string][] => names.map((name) => [name, name]);
   const fields = [

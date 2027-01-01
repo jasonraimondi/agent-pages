@@ -22,6 +22,18 @@ export const RESPONSES = [
 
 export const PARTS = {
   question: { todo: 'To answer', across: false },
-  concern: { todo: 'To answer', across: true, legend: 'Your response', choices: RESPONSES, many: false },
-  action: { todo: 'To do', across: false, legend: undefined, choices: [{ label: 'Done' }], many: true },
+  concern: {
+    todo: 'To answer',
+    across: true,
+    legend: 'Your response',
+    choices: RESPONSES,
+    many: false,
+  },
+  action: {
+    todo: 'To do',
+    across: false,
+    legend: undefined,
+    choices: [{ label: 'Done' }],
+    many: true,
+  },
 };

@@ -18,7 +18,14 @@ export function HeaderView({ name, links, settings, tabs }: Props) {
       </p>
       <div id="header-icons">
         {links.map(({ rel, href, label, icon }) => (
-          <a key={rel} href={href} target="_blank" rel="noreferrer" aria-label={label} title={label}>
+          <a
+            key={rel}
+            href={href}
+            target="_blank"
+            rel="noreferrer"
+            aria-label={label}
+            title={label}
+          >
             <Icon d={icon} />
           </a>
         ))}

@@ -1,5 +1,5 @@
 import { edited, emptyAnswer, mayReplace, wordsAsked } from '../../answer.mjs';
-import { follow, newKey } from '../shared/ui.js';
+import { follow, newKey } from '../shared/requests.ts';
 import type { Kept } from '../../src/answers/desk.ts';
 import { $, draw } from './desk.ts';
 import { view } from './brief.ts';

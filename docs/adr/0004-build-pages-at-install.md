@@ -1,6 +1,6 @@
 # Build the browser pages at install
 
-The installer runs Vite+ on the user's machine. This starts the build step of ADR 0003. The five pages use React and htm. The server, commands and start page need no compiler. We keep the output out of git so reviews show the changes to the sources.
+The installer runs Vite+ on the user's machine. This starts the build step of ADR 0003. The five pages use React with TSX. The server, commands and start page need no compiler. We keep the output out of git so reviews show the changes to the sources.
 
 A build id covers the sources, build settings and locked browser and build packages. With the locked runtime packages in place, the installer first looks for a complete build of that id. After reverting a page edit, run the installer again to switch back to the retained build. If the build is missing and the locked development packages are present, the installer builds locally. Neither path needs the registry or changes `node_modules`.
 

@@ -6,7 +6,8 @@ import {
   releaseInput,
   takeTheirs,
 } from '../../answer.mjs';
-import { failedLine, uploadingLine } from '../shared/ui.js';
+import { failedLine } from '../shared/failures.tsx';
+import { uploadingLine } from '../shared/uploads.ts';
 import { draw } from './desk.ts';
 import { answers, overall, overallDraft } from './answers.ts';
 import { clearRefusal } from './submit.ts';
@@ -29,7 +30,7 @@ export const savedLine = (target: Answer | Note, field = 'notes') => {
 export const leaveField =
   (target: Answer | Note, draft: Draft = target.draft!, release = releaseAnswer) =>
   () => {
-    if (conflicts(target).length === 0) draft.save();
+    if (conflicts(target).length === 0) void draft.save();
     if (target.held && Object.keys(target.held).length > 0) {
       release(target);
       target.saved = '';
