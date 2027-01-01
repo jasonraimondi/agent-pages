@@ -10,7 +10,7 @@ import {
   isRecord,
   readJsonBody,
   sendAsset,
-  sendFileIn,
+  sendAttachmentIn,
   sendHandoff,
   sendJson,
   sendText,
@@ -810,7 +810,7 @@ async function handle({ req, res, path, query, tenant, site }: Request): Promise
     case 'GET api/session':
       return sendJson(res, sessionView(query.get('id'), site));
     case 'GET api/file':
-      return sendFileIn(res, join(sessionById(query.get('session')).dir, 'attachments'), query.get('path') ?? '');
+      return sendAttachmentIn(req, res, join(sessionById(query.get('session')).dir, 'attachments'), query.get('path') ?? '');
     case 'GET api/picture':
       return sendPicture(req, res, sessionById(query.get('session')).dir, query.get('name'));
     case 'GET api/handoff':

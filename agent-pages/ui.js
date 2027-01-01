@@ -1,5 +1,5 @@
 // What the pages share to draw themselves with Preact.
-import { h } from 'preact';
+import { h, render } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import htm from 'htm';
 import { lostConnection } from './answer.mjs';
@@ -388,12 +388,18 @@ export function askLater(ask) {
   return plan;
 }
 
+/** What is in the middle of the page. The viewer covers it, so while that is open it is the link that opened it. */
+export const seenNow = () => viewer?.opener ?? document.elementFromPoint(innerWidth / 2, innerHeight / 2);
+
+/** Whether the browser keeps the place by itself. Chrome stops doing so for a page that the viewer keeps from scrolling. */
+export const hasAnchoring = () => !viewer && CSS.supports('overflow-anchor', 'auto');
+
 /** Keeps what the user looks at in place while `change` alters the page above it. Most browsers do so by themselves. */
 export function holdStill(change) {
-  const seen = document.elementFromPoint(innerWidth / 2, innerHeight / 2);
+  const seen = seenNow();
   const top = seen?.getBoundingClientRect().top;
   change();
-  if (seen?.isConnected && !CSS.supports('overflow-anchor', 'auto')) scrollBy(0, seen.getBoundingClientRect().top - top);
+  if (seen?.isConnected && !hasAnchoring()) scrollBy(0, seen.getBoundingClientRect().top - top);
 }
 
 const SIGNS = { added: '+', removed: '-', '': ' ' };
@@ -452,6 +458,62 @@ function Player({ item, kind, file, label }) {
 
 const isPlaying = () => [...document.querySelectorAll('audio, video')].some((player) => !player.paused);
 
+/** The open viewer: the link that opened it, and its dialog. */
+let viewer = null;
+
+/** One picture, video or sound over the whole page. Its `thumbnail` tells the size of a picture before the file is here. */
+function Viewer({ kind, href, label, thumbnail }) {
+  const [size, setSize] = useState(thumbnail);
+  const [isBroken, setBroken] = useState(false);
+  const fail = () => setBroken(true);
+  const closeBeside = (e) => { if (e.target === e.currentTarget) viewer.dialog.close(); };
+  return html`
+    <div class="bar">
+      <p>${label}</p>
+      <a href=${href} target="_blank" rel="noreferrer">Open the raw file</a>
+      <button type="button" autofocus onClick=${() => viewer.dialog.close()}>Close</button>
+    </div>
+    <div class="stage" tabindex=${kind === 'image' ? 0 : null} onClick=${closeBeside}>
+      ${isBroken ? html`<p role="alert">This file did not load.</p>`
+        : kind === 'image' ? html`
+          <img src=${href} alt=${label} style=${size?.naturalWidth ? { '--w': size.naturalWidth, '--h': size.naturalHeight } : {}}
+            onLoad=${({ currentTarget: { naturalWidth, naturalHeight } }) => setSize({ naturalWidth, naturalHeight })} onError=${fail} />
+        `
+        : h(kind, { src: href, controls: true, preload: 'metadata', playsInline: true, 'aria-label': label, onError: fail })}
+    </div>
+  `;
+}
+
+/** Gives the focus back to what opened the viewer, or to the link to the same file that an update put in its place. */
+function focusBack({ opener }) {
+  const same = [...document.querySelectorAll('main a')].filter((a) => a.href === opener.href);
+  for (const place of [opener, ...same, document.querySelector('main')]) {
+    place.focus({ preventScroll: true });
+    if (document.activeElement === place) return;
+  }
+}
+
+/** Opens the file of a link in the viewer. A click that asks for a tab or window is left to the browser. */
+function view(e, kind, label) {
+  if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  e.preventDefault();
+  const opener = e.currentTarget;
+  // Outside of what the page draws, so that no update can take it away.
+  const dialog = document.createElement('dialog');
+  dialog.className = 'viewer';
+  dialog.ariaLabel = label;
+  viewer = { opener, dialog };
+  render(html`<${Viewer} kind=${kind} href=${opener.href} label=${label} thumbnail=${opener.querySelector('img')} />`, dialog);
+  dialog.addEventListener('close', () => {
+    const closed = viewer;
+    viewer = null;
+    dialog.remove();
+    focusBack(closed);
+  });
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
 const isTall = ({ picture }) => Boolean(picture) && picture.height > picture.width;
 
 function Figure({ item, context }) {
@@ -470,7 +532,7 @@ function Figure({ item, context }) {
     return html`
       <figure class=${isTall(context) ? 'picture tall' : 'picture'}>
         <figcaption>${caption}</figcaption>
-        <a href=${picture.href} target="_blank" rel="noreferrer">
+        <a href=${picture.href} target="_blank" rel="noreferrer" onClick=${(e) => view(e, 'image', caption)}>
           <img key=${picture.href} src=${picture.href} alt=${caption} width=${picture.width} height=${picture.height} />
         </a>
       </figure>
@@ -624,6 +686,10 @@ export function removeMarker(notes, marker) {
   return text;
 }
 
+/** How the viewer shows an attachment, or undefined for a file that opens in a tab. */
+const viewerKind = ({ kind, name }) =>
+  kind === 'image' ? 'image' : /\.(mp4|mov)$/i.test(name) ? 'video' : /\.(wav|mp3|m4a)$/i.test(name) ? 'audio' : undefined;
+
 /** Renders chips for attachments whose markers remain in `notes`, with optional remove buttons. */
 export function AttachmentChips({ attachments, notes, onRemove }) {
   const shown = (attachments ?? []).filter((a) => notes.includes(a.marker));
@@ -632,7 +698,7 @@ export function AttachmentChips({ attachments, notes, onRemove }) {
     <div class="chips">
       ${shown.map((a) => html`
         <span class="chip" key=${a.marker}>
-          <a href=${a.href} target="_blank" rel="noreferrer">
+          <a href=${a.href} target="_blank" rel="noreferrer" onClick=${viewerKind(a) && ((e) => view(e, viewerKind(a), a.marker))}>
             ${a.kind === 'image' ? html`<img alt="" src=${a.href} />` : null}
             <span>${a.marker}</span>
           </a>
@@ -854,7 +920,7 @@ export function connectEvents({ channel, current, onOpen, onLinks, onMessage, on
     }
     // Once the page offers the update, the reload is the user's: it would come while he reads, or while the server is away.
     if (assets === initialAssets || updateShown) return;
-    if (!isDirty?.() && !isTyping() && !isPicking && !isPlaying()) {
+    if (!isDirty?.() && !isTyping() && !isPicking && !isPlaying() && !viewer) {
       location.reload();
     } else {
       updateShown = true;

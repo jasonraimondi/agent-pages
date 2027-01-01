@@ -22,7 +22,7 @@ import {
 } from '../attach.mts';
 import { show } from '../excerpt.mts';
 import { type AgentPane, focusPane, parseAgentPane } from '../hosts.mts';
-import { fromPage, HttpError, InputError, isRecord, readJsonBody, readRegularFile, sendAsset, sendFileIn, sendHandoff, sendJson, sendText } from '../http.mts';
+import { fromPage, HttpError, InputError, isRecord, readJsonBody, readRegularFile, sendAsset, sendAttachmentIn, sendHandoff, sendJson, sendText } from '../http.mts';
 import { defaultPlace, hasTeams, isTicketNumber, type Place, ticketRef, type TicketRef, ticketWarning } from '../linear.mts';
 import { hasNotebook, hasTicket, hasTickets, isOpen, kindOf, type LocalTicket, makeTicket, minute, moveAsAgent, moveOnPage, readTickets, ticketFrom, ticketText, undoOf } from '../local-tickets.mts';
 import { hasHidden, isEdit } from '../message.mjs';
@@ -2132,7 +2132,7 @@ async function handle({ req, res, path, query, tenant, site }: Request): Promise
     case 'GET api/past':
       return sendJson(res, pastOf(dir, query.get('workstream') ?? '', `${base}${MOUNT}${id}/api/`));
     case 'GET api/file':
-      return sendFileIn(res, join(dir, 'attachments'), query.get('path') ?? '');
+      return sendAttachmentIn(req, res, join(dir, 'attachments'), query.get('path') ?? '');
     case 'GET api/picture':
       return sendPicture(req, res, dir, query.get('name'));
     case 'POST api/attach':

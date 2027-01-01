@@ -2206,8 +2206,9 @@ test('a sound is served only from the folder of its desk, and a file that the us
   mkdirSync(join(dir, 'attachments'), { recursive: true });
   const attached = join(dir, 'attachments', 'song.wav');
   writeFileSync(attached, wav(1));
-  const { headers } = await fetch(`${url}api/file?${new URLSearchParams({ path: attached })}`);
-  assert.deepEqual([headers.get('content-type'), headers.get('content-disposition')], ['application/octet-stream', 'attachment']);
+  const { status, headers } = await fetch(`${url}api/file?${new URLSearchParams({ path: attached })}`, { headers: { range: 'bytes=0-1' } });
+  assert.deepEqual([status, headers.get('content-type'), headers.get('content-disposition')], [206, 'audio/wav', 'attachment']);
+  assert.equal((await fetch(`${url}api/file?${new URLSearchParams({ path: other })}`, { headers: { range: 'bytes=0-1' } })).status, 404);
 });
 
 test('a new take of a sound keeps the answer, and log names what he could hear and watch', async () => {
