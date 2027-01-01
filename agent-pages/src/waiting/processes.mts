@@ -13,6 +13,20 @@ export class Processes extends Context.Service<
   }
 >()('agent-pages/waiting/Processes') {}
 
+/** Linux works a start time out from the boot time, which can put it a second or so late. */
+const START_TOLERANCE_MS = 2_000;
+
+/**
+ * Whether the process that has `pid` now is the one that had it at `ms`. Gives `false` if that one is gone, also when a
+ * newer process has its number, or `null` if nobody can tell it.
+ */
+export const ranAt = Effect.fnUntraced(function* (pid: number, ms: number) {
+  const processes = yield* Processes;
+  if (!(yield* processes.isAlive(pid))) return false;
+  const started = yield* processes.startOf(pid);
+  return started === null ? null : started <= ms + START_TOLERANCE_MS;
+});
+
 function isAlive(pid: number): boolean {
   if (!Number.isInteger(pid) || pid <= 0) return false;
   try {
@@ -26,13 +40,13 @@ function isAlive(pid: number): boolean {
 /** When a process started, or null where `ps` cannot say, as in a sandbox. */
 export function processStart(pid: number): number | null {
   try {
-    const started = Date.parse(
-      execFileSync('ps', ['-o', 'lstart=', '-p', String(pid)], {
-        encoding: 'utf8',
-        env: { ...process.env, LC_ALL: 'C' },
-        stdio: ['ignore', 'pipe', 'ignore'],
-      }),
-    );
+    // `ps` names no zone, and this process keeps the one that it started in when the Mac moves to another.
+    const printed = execFileSync('ps', ['-o', 'lstart=', '-p', String(pid)], {
+      encoding: 'utf8',
+      env: { ...process.env, LC_ALL: 'C', TZ: 'UTC' },
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    const started = Date.parse(`${printed.trim()} UTC`);
     return Number.isNaN(started) ? null : started;
   } catch {
     return null;

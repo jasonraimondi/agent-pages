@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
+import { dirId } from '../agent-pages/store.mts';
 import { cleanUp, guardScratch, until, within } from './page-harness.mts';
 
 const CLI = join(import.meta.dirname, '..', 'agent-pages', 'ea', 'cli.mts');
@@ -127,4 +128,46 @@ test('a command that waits too long for a live holder says for which lock, and l
   `);
   assert.deepEqual(await push('desk', { NODE_OPTIONS: `--import ${jump}` }).ended, [1, `ea-page: timed out waiting for server startup lock ${lock}\n`]);
   assert.deepEqual([readFileSync(lock, 'utf8'), servers()], [own, []]);
+});
+
+test('a lock that is older than the process with its number holds up no start', async (t) => {
+  const { lock, servers, push } = newHome(t);
+  const other = spawn('/bin/sleep', ['600'], { stdio: 'ignore' });
+  cleanUp(t, async () => { other.kill('SIGKILL'); });
+  writeFileSync(lock, `${other.pid}\n`);
+  const before = new Date(Date.now() - 60_000);
+  utimesSync(lock, before, before);
+  assert.deepEqual(await push('desk').ended, [0, '']);
+  assert.deepEqual([servers().length, existsSync(lock)], [1, false]);
+});
+
+test('the next server removes what a server that was killed in a save left of the text of the user, and no file that a living process can be writing', async (t) => {
+  const { root, home, servers, push } = newHome(t);
+  // Kills the server once the new text is on the disk, and before it has its name.
+  const kill = join(root, 'kill.mjs');
+  writeFileSync(kill, `
+    import fs from 'node:fs';
+    import { syncBuiltinESMExports } from 'node:module';
+    const rename = fs.renameSync;
+    fs.renameSync = (from, to) => (to.endsWith('desk.json') ? process.kill(process.pid, 'SIGKILL') : rename(from, to));
+    syncBuiltinESMExports();
+  `);
+  assert.deepEqual(await push('desk', { NODE_OPTIONS: `--import ${kill}` }).ended, [0, '']);
+  const desk = join(root, 'desk');
+  const { port, token } = JSON.parse(readFileSync(join(home, 'server.json'), 'utf8'));
+  const url = `http://127.0.0.1:${port}/${token}/ea/${dirId(desk)}/api/note`;
+  await assert.rejects(fetch(url, { method: 'POST', body: JSON.stringify({ brief: 1, notes: 'Only for you' }) }));
+  const drafts = () => readdirSync(desk, { recursive: true, encoding: 'utf8' }).filter((name) => name.endsWith('.tmp')).sort();
+  const [left] = drafts();
+  assert.match(left, /^desk\.json\.\d+\.\d+\.tmp$/);
+  assert.match(readFileSync(join(desk, left), 'utf8'), /Only for you/);
+
+  const dead = servers()[0];
+  mkdirSync(join(desk, 'submissions'));
+  const gone = [`desk.json.${dead}.tmp`, `submissions/1.json.${dead}.1.tmp`, `submissions/1.shop+ticket.taken.${dead}.2.tmp`];
+  const kept = [`desk.json.${process.pid}.1.tmp`, `notes.md.${dead}.1.tmp`, `submissions/2.json.${process.pid}.1.tmp`];
+  for (const name of [...gone, ...kept]) writeFileSync(join(desk, name), 'x');
+  assert.deepEqual(await push('desk').ended, [0, '']);
+  assert.equal(servers().length, 2);
+  assert.deepEqual(drafts(), kept);
 });

@@ -9,15 +9,10 @@ const KEY = 'lin_api_FAKE';
 const folders: string[] = [];
 
 /** Reads with the real programs of this machine, until `signal` interrupts it. */
-const read = (
-  from: Endpoint,
-  setting?: Parameters<typeof readSecret>[2],
-  signal?: AbortSignal,
-): Promise<string> =>
-  Effect.runPromise(
-    Effect.provideService(readSecret(from, 'A_KEY', setting), Programs, ofThisMachine),
-    { signal },
-  );
+const read = (from: Endpoint, signal?: AbortSignal): Promise<string> =>
+  Effect.runPromise(Effect.provideService(readSecret(from, 'A_KEY'), Programs, ofThisMachine), {
+    signal,
+  });
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -64,10 +59,10 @@ it('another address brings its own program, and never the one with the real keys
   });
 });
 
-it('the program gets only the name, and the variables of the caller beside those of the server', async () => {
+it('the program gets only the name, and the variables of the server with the cache of `op` off', async () => {
   vi.stubEnv('PATH', '/usr/bin:/bin');
   const { from, call } = program(`echo ' ${KEY} '`);
-  assert.strictEqual(await read(from, { env: { OP_CACHE: 'false' } }), KEY);
+  assert.strictEqual(await read(from), KEY);
   assert.match(call(), /^pid: \d+ args: A_KEY$/m);
   assert.match(call(), /^PATH=\/usr\/bin:\/bin:\/opt\/homebrew\/bin:\/usr\/local\/bin$/m);
   assert.match(call(), /^OP_CACHE=false$/m);
@@ -84,12 +79,12 @@ it('a program that fails gives nothing, whatever it printed', async () => {
 
 const pidIn = (call: string) => Number(/^pid: (\d+)/.exec(call)![1]);
 
-it('a caller that is interrupted stops waiting at once, and the program gets SIGTERM', async () => {
+it('a caller that is interrupted stops waiting at once, and the program ends, also when it ignores SIGTERM', async () => {
   const { from, call, waits } = program(
-    `trap 'echo ended > "$0.ended"; exit' TERM; : > "$0.waits"; while :; do sleep 0.05; done`,
+    `trap '' TERM; : > "$0.waits"; while :; do sleep 0.05; done`,
   );
   const stop = new AbortController();
-  const key = read(from, { killSignal: 'SIGKILL' }, stop.signal);
+  const key = read(from, stop.signal);
   await vi.waitUntil(waits);
   const pid = pidIn(call());
   assert.isTrue(isAlive(pid));
@@ -97,13 +92,12 @@ it('a caller that is interrupted stops waiting at once, and the program gets SIG
   const end = await key.catch(String);
   assert.isFalse(end.includes(KEY));
   await vi.waitUntil(() => !isAlive(pid));
-  assert.isTrue(existsSync(`${from.program}.ended`));
 });
 
-it('a program that hangs is ended after 10 seconds, with the signal of the caller', async () => {
+it('a program that hangs is ended after 10 seconds, also when it ignores SIGTERM', async () => {
   const { from, call } = program(`trap '' TERM; echo ${KEY}; while :; do sleep 0.05; done`);
   const start = performance.now();
-  assert.strictEqual(await read(from, { killSignal: 'SIGKILL' }), '');
+  assert.strictEqual(await read(from), '');
   assert.isAbove(performance.now() - start, 9_000);
   assert.isFalse(isAlive(pidIn(call())));
 }, 15_000);

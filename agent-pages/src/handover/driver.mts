@@ -12,7 +12,7 @@ import { askPath, closesOld, readLaunch } from '../launching/record.mts';
 import { runEa } from '../launching/run.mts';
 import { adoptFresh, start } from '../launching/starting.mts';
 import { damageOf } from './desk.mts';
-import { busyWith, moveOffer, type Offer, REST_MS, STEP_MS } from './moves.mts';
+import { ageOf, busyWith, moveOffer, type Offer, REST_MS } from './moves.mts';
 import { type Caller, isGone, isSameAgent } from './place.mts';
 import {
   type Handover,
@@ -167,7 +167,7 @@ const tendOffer = Effect.fnUntraced(function* (id: string, desk: LaunchDesk, han
     watch: runs ? watchOn(dir) : 'unclear',
     fresh: fresh === undefined ? 'unclear' : fresh ? 'lives' : 'gone',
     start: to ? 'known' : launchedAt ? 'asked' : 'none',
-    isLate: (yield* Clock.currentTimeMillis) - since > STEP_MS,
+    age: ageOf((yield* Clock.currentTimeMillis) - since),
   });
   switch (move.kind) {
     case 'keep':

@@ -21,7 +21,7 @@ export { recordPane } from '../src/launching/panes.mts';
 export { closesOld, setClosesOld } from '../src/launching/record.mts';
 export type { EaState } from '../src/launching/state.mts';
 
-export const execHerdr: Exec = (bin, args) => Effect.runPromise(runProgram(bin, args, { timeoutMs: 10_000, killSignal: 'SIGTERM' }));
+export const execHerdr: Exec = (bin, args) => Effect.runPromise(runProgram(bin, args, { timeoutMs: 10_000, killSignal: 'SIGKILL' }));
 
 /** The terminal from which an agent last worked on a desk. */
 export const lastTerminal = (dir: string): string | undefined => Effect.runSync(seenPanes({ dir }))[0]?.pane.id;

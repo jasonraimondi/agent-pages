@@ -3,7 +3,7 @@ import { execFile, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { claimClose, isTrusted, recordPane } from '../agent-pages/ea/launch.mts';
+import { claimClose, execHerdr, isTrusted, recordPane } from '../agent-pages/ea/launch.mts';
 import { dirId } from '../agent-pages/store.mts';
 import { setUp } from './ea-harness.mts';
 import { type Pages, startPages, until } from './page-harness.mts';
@@ -68,6 +68,17 @@ test('nothing starts while Herdr is missing, slow, failing or unclear, or cannot
   desk.agentPane = pane('b1', 'rex');
   assert.equal((await make().start(id)).state, 'unknown', 'a terminal outside Herdr');
   assert.deepEqual(herdr.runs(), []);
+});
+
+test('a hc that ignores SIGTERM holds the launcher for no more than 10 seconds', { timeout: 30_000 }, async (t) => {
+  const { root, make, id } = setUp(t);
+  const hc = join(root, 'hc');
+  writeFileSync(hc, '#!/bin/sh\ntrap "" TERM\ni=0\nwhile [ $i -lt 400 ]; do /bin/sleep 0.05; i=$((i+1)); done\n', { mode: 0o755 });
+  const start = performance.now();
+  const { state } = await make({ exec: execHerdr, find: () => hc }).look(id);
+  const took = performance.now() - start;
+  assert.equal(state, 'unknown');
+  assert.ok(took > 9_000 && took < 14_000, `${took} ms`);
 });
 
 test('a start that Herdr refuses says why, and can be tried again', async (t) => {

@@ -7,6 +7,7 @@ import * as Effect from 'effect/Effect';
 import { which } from '../../hosts.mts';
 import { isRecord } from '../../http.mts';
 import { ensureHomeDir, home } from '../../store.mts';
+import { tied } from '../child.mts';
 import { Programs, ofThisMachine as programs } from '../secret/secret.mts';
 import { Fault, type FaultKind } from './fault.mts';
 
@@ -76,8 +77,6 @@ export function parseJson(text: string): unknown {
   }
 }
 
-const SIGNALS = ['SIGTERM', 'SIGINT', 'SIGHUP'] as const;
-
 function start<A>(args: string[], speaker: (write: Write) => Speaker<A>) {
   const over = Promise.withResolvers<FaultKind>();
   const child = spawn(program(), args, {
@@ -103,19 +102,7 @@ function start<A>(args: string[], speaker: (write: Write) => Speaker<A>) {
       child.kill('SIGKILL');
     }
   });
-  const end = () => {
-    for (const name of SIGNALS) process.off(name, onSignal);
-    process.off('exit', end);
-    child.kill('SIGKILL');
-  };
-  // A process that hangs would outlive a server that a signal or an uncaught exception ends.
-  const onSignal = (name: NodeJS.Signals) => {
-    end();
-    process.kill(process.pid, name);
-  };
-  for (const name of SIGNALS) process.once(name, onSignal);
-  process.once('exit', end);
-  return { use, over: over.promise, end };
+  return { use, over: over.promise, end: tied(child) };
 }
 
 const talk = <A,>(args: string[], speaker: (write: Write) => Speaker<A>) =>

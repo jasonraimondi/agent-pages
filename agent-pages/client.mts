@@ -26,7 +26,9 @@ export const call = (info: ServerInfo, path: string, body?: unknown) =>
     );
     if (!res.ok) throw new HttpError(res.status, await res.text());
     return await res.json() as Record<string, unknown>;
-  });
+  }).pipe(Effect.onInterrupt(() => Effect.sync(() => {
+    if (body !== undefined) console.error('this command was stopped before the server answered, so its change may have arrived. Look before you run it again');
+  })));
 
 const running = Effect.gen(function* () {
   const info = readServerInfo();

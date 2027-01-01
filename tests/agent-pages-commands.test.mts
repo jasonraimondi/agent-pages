@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { constants, tmpdir } from 'node:os';
@@ -42,12 +42,12 @@ function shop(t: TestContext) {
 type Shop = ReturnType<typeof shop>;
 
 /** Runs a command. A signal that ends the process counts as the number that a shell shows for it. */
-function start(t: TestContext, { root, env }: Pick<Shop, 'root' | 'env'>, page: string, args: string[], more: NodeJS.ProcessEnv = {}) {
-  const child = spawn(process.execPath, [cliOf(page), ...args], { cwd: root, env: { ...env, ...more }, stdio: ['ignore', 'pipe', 'pipe'] });
+function start(t: TestContext, { root, env }: Pick<Shop, 'root' | 'env'>, page: string, args: string[], more: NodeJS.ProcessEnv = {}, out: 'pipe' | number = 'pipe') {
+  const child = spawn(process.execPath, [cliOf(page), ...args], { cwd: root, env: { ...env, ...more }, stdio: ['ignore', out, 'pipe'] });
   const seen = { out: '', err: '' };
-  child.stderr.on('data', (data) => { seen.err += data; });
+  child.stderr!.on('data', (data) => { seen.err += data; });
   /** Takes what the command prints, which stays in the pipe and the command until then. */
-  const read = () => child.stdout.on('data', (data) => { seen.out += data; });
+  const read = () => child.stdout?.on('data', (data) => { seen.out += data; });
   const exited = within(once(child, 'exit'), `the end of ${page} ${args[0]}`);
   cleanUp(t, () => exited.then(() => {}).finally(() => child.kill('SIGKILL')));
   const codeOf = ([code, signal]: [number | null, NodeJS.Signals | null]) => code ?? 128 + constants.signals[signal!];
@@ -149,7 +149,7 @@ test('a command that cannot use the answer of the server says so in one line', a
   }
 });
 
-test('a command that is stopped while the server has its change says nothing, and sends nothing again', async (t) => {
+test('a command that is stopped while the server has its change says that it may have arrived, and sends nothing again', async (t) => {
   const at = shop(t);
   askHandover(at);
   const { asked } = await fakeServer(t, at, version(), () => {});
@@ -157,8 +157,21 @@ test('a command that is stopped while the server has its change says nothing, an
     const command = start(t, at, page, args(at));
     await until(() => asked.length, 1);
     command.child.kill('SIGTERM');
-    assert.deepEqual([await command.ended(), asked.splice(0)], [{ code: 143, out: '', err: '' }, [path]], name);
+    const err = 'this command was stopped before the server answered, so its change may have arrived. Look before you run it again\n';
+    assert.deepEqual([await command.ended(), asked.splice(0)], [{ code: 143, out: '', err }, [path]], name);
   }
+});
+
+test('a command that is stopped before it sends its change says nothing of one', async (t) => {
+  const at = shop(t);
+  const server = createServer(() => {});
+  cleanUp(t, async () => { server.close(); server.closeAllConnections(); });
+  await new Promise<void>((resolve) => { server.listen(0, '0.0.0.0', resolve); });
+  writeFileSync(join(at.home, 'server.json'), JSON.stringify({ port: (server.address() as AddressInfo).port, token: 'token', pid: NO_PID, version: version() }));
+  const command = start(t, at, 'ea', CHANGES.brief.args(at));
+  await once(server, 'request');
+  command.child.kill('SIGTERM');
+  assert.deepEqual(await command.ended(), { code: 143, out: '', err: '' });
 });
 
 test('a command that is stopped while it replaces the server leaves a new one, and sends nothing', async (t) => {
@@ -208,7 +221,8 @@ test('a command that is stopped while it checks the new code leaves the old serv
   assert.deepEqual([await command.ended(), asked], [{ code: 143, out: '', err: '' }, []]);
 });
 
-test('a create that is stopped once it took the approval still prints what the agent needs for the ticket', async (t) => {
+/** A desk whose user approved a new ticket, and the command that takes the approval to the folder `out`. */
+async function approvedTicket(t: TestContext) {
   const draft = { title: 'Pot sizes', team: 'SHOP', state: 'Backlog', person: 'Me', text: 'How big?', teams: [{ key: 'SHOP', name: 'Shop', states: ['Backlog'], people: [] }] };
   const pages = await startPages(t);
   const url = await pages.brief('desk', workstream('pots', { questions: [{ id: 'ticket', header: 'New ticket', question: 'Create it?', draft }] }));
@@ -217,16 +231,23 @@ test('a create that is stopped once it took the approval still prints what the a
     assert.equal((await fetch(`${url}api/${path}`, { method: 'POST', body: JSON.stringify(body) })).status, 200);
   await send('draft', { brief: 1, key: 'pots/ticket', picked: ['Create the ticket'], notes: '' });
   await send('submit', { brief: 1, approves: { 'pots/ticket': writeTicket(draft) } });
+  const out = join(dir, '..', 'out');
+  mkdirSync(out);
+  const env = { ...process.env, AGENT_PAGES_HOME: pages.folder('home'), AI_NOTEBOOK_PATH: pages.notebook, EA_HANDOVER: '' };
+  const create = (more?: NodeJS.ProcessEnv, to?: number) =>
+    start(t, { root: out, env } as Shop, 'ea', ['approved', dir, '1', 'pots/ticket', out, '--create'], more, to);
+  return { pages, dir, out, create };
+}
+
+test('a create that is stopped once it took the approval still prints what the agent needs for the ticket', async (t) => {
+  const { pages, dir, out, create } = await approvedTicket(t);
   // More than a pipe holds, so that the command still has some of it when it is stopped.
   const notes = 'n'.repeat(300_000);
   const path = join(dir, 'submissions', '1.json');
   const saved = pages.submission('desk');
   writeFileSync(path, JSON.stringify({ ...saved, submission: { ...saved.submission, notes } }));
-  const out = join(dir, '..', 'out');
-  mkdirSync(out);
-  const env = { ...process.env, AGENT_PAGES_HOME: pages.folder('home'), AI_NOTEBOOK_PATH: pages.notebook, EA_HANDOVER: '' };
-  const command = start(t, { root: out, env } as Shop, 'ea', ['approved', dir, '1', 'pots/ticket', out, '--create']);
-  await once(command.child.stdout, 'readable');
+  const command = create();
+  await once(command.child.stdout!, 'readable');
   assert.ok(existsSync(join(out, '1+pots+ticket.args.sh')));
   command.child.kill('SIGTERM');
   const ended = await command.ended();
@@ -234,11 +255,58 @@ test('a create that is stopped once it took the approval still prints what the a
   assert.deepEqual([ended.code, ended.err], [143, '']);
 });
 
+test('a create uses its approval up only once both files are there, and leaves none when it does not get it', async (t) => {
+  const { dir, out, create } = await approvedTicket(t);
+  const taken = join(dir, 'submissions', '1.pots+ticket.taken');
+  /** Does `what` before the write of a file whose name ends so. */
+  const at = (end: string, what: string) => {
+    const hook = join(dir, '..', 'hook.mjs');
+    writeFileSync(hook, `
+      import fs from 'node:fs';
+      import { syncBuiltinESMExports } from 'node:module';
+      const write = fs.writeFileSync;
+      fs.writeFileSync = (path, text, ...rest) => {
+        if (String(path).endsWith(${JSON.stringify(end)})) { ${what} }
+        return write(path, text, ...rest);
+      };
+      syncBuiltinESMExports();
+    `);
+    return { NODE_OPTIONS: `--import=${hook}` };
+  };
+  const full = await create(at('.args.sh', `throw new Error('ENOSPC: no space left on device, write');`)).ended();
+  assert.deepEqual([full.code, full.out, full.err], [1, '', 'ea-page: ENOSPC: no space left on device, write\n']);
+  assert.deepEqual([readdirSync(out), existsSync(taken)], [[], false]);
+
+  const late = await create(at('.args.sh', `write(${JSON.stringify(taken)}, '"Pot sizes"');`)).ended();
+  assert.deepEqual([late.code, late.out, late.err], [1, '', 'ea-page: another run has just taken this approval. Create nothing\n']);
+  assert.deepEqual(readdirSync(out), []);
+
+  rmSync(taken);
+  const own = join(out, '1+pots+ticket.md');
+  const other = await create(at('.md', `write(${JSON.stringify(own.replace(/md$/, 'args.sh'))}, 'of another run');`)).ended();
+  assert.equal(other.code, 1);
+  assert.deepEqual([readdirSync(out), existsSync(taken)], [['1+pots+ticket.args.sh'], false], 'a file of another run stays');
+
+  assert.equal((await create().ended()).code, 0);
+  assert.deepEqual([readdirSync(out).sort(), existsSync(taken)], [['1+pots+ticket.args.sh', '1+pots+ticket.md'], true]);
+});
+
+test('next and approved end with 1 when the file that takes their output refuses it', async (t) => {
+  const { dir, out, create } = await approvedTicket(t);
+  const env = { ...process.env, AGENT_PAGES_HOME: join(dir, '..', 'home'), AI_NOTEBOOK_PATH: join(dir, '..', 'notebook'), EA_HANDOVER: '' };
+  const readOnly = openSync(join(dir, 'briefs', '1.json'), 'r');
+  for (const run of [() => start(t, { root: out, env } as Shop, 'ea', ['next', dir], {}, readOnly), () => create({}, readOnly)]) {
+    const { code, err } = await run().ended();
+    assert.equal(code, 1);
+    assert.match(err, /^ea-page: this command did its work and could not print the result: EBADF.*\n$/);
+  }
+});
+
 test('one signal ends a command whose reader does not read, and one that reads from a pipe', async (t) => {
   const at = shop(t);
   at.file('grill/rounds/1.json', { ...ROUND, status: 'submitted', notes: 'n'.repeat(300_000) });
   const log = start(t, at, 'grill', ['log', at.grill]);
-  await once(log.child.stdout, 'readable');
+  await once(log.child.stdout!, 'readable');
   log.child.kill('SIGTERM');
   assert.equal(await log.exited, 143);
 

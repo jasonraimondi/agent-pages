@@ -34,7 +34,7 @@ export type Outcome = {
   /** The EA that took the desk. */
   to?: Holder;
   why?: string;
-  /** Neither of the two is left, so the page starts another EA. */
+  /** The old EA is gone and the fresh one did not get the desk, so the page starts another EA. */
   lost?: true;
 };
 

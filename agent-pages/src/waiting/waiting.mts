@@ -7,12 +7,10 @@ import { shellQuote } from '../../unread.mts';
 import { onDisk, replaceFile, sweepDrafts } from '../files.mts';
 import { StartUnknown, WaitRuns } from './errors.mts';
 import { withLock } from './lock.mts';
-import { Processes } from './processes.mts';
+import { Processes, ranAt } from './processes.mts';
 import { type LiveWaiter, readRecord, type Target, type WaiterRecord } from './record.mts';
 import { afterEvent, isOpen, sentOn, type StopEvent, type Stopping } from './stopping.mts';
 
-/** Linux works a start time out from the boot time, which can put it a second or so late. */
-const START_TOLERANCE_MS = 2_000;
 const LOCK_TIMEOUT_MS = 5_000;
 const LOOK_AGAIN_MS = 25;
 
@@ -40,13 +38,8 @@ export const forget = (folder: string, pid: number) =>
  * `true` if the start time matches, or `null` if nobody can tell it.
  */
 export const matches = Effect.fnUntraced(function* (pid: number, startedAt: string) {
-  const processes = yield* Processes;
   const recordedMs = Date.parse(startedAt);
-  if (!Number.isFinite(recordedMs) || !(yield* processes.isAlive(pid))) {
-    return false;
-  }
-  const started = yield* processes.startOf(pid);
-  return started === null ? null : started <= recordedMs + START_TOLERANCE_MS;
+  return Number.isFinite(recordedMs) ? yield* ranAt(pid, recordedMs) : false;
 });
 
 function pidsIn(folder: string): number[] {

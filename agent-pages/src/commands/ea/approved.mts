@@ -1,4 +1,4 @@
-import { accessSync, constants, rmSync, writeFileSync } from 'node:fs';
+import { accessSync, closeSync, constants, openSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { refusalFor } from '../../../ea/handover.mts';
 import { approvalIn, takeApproval } from '../../../ea/server.mts';
@@ -17,10 +17,15 @@ export const approved: Command = (args) => {
   // No id holds a "+", so no two approvals share a file.
   const file = join(resolve(folder), `${Number(number)}+${key.replace('/', '+')}.md`);
   const argsFile = file.replace(/md$/, 'args.sh');
-  const writeArgs = (linearArgs: string[], setup = '') =>
-    writeFileSync(argsFile, `${setup}args=(${linearArgs.map(shellQuote).join(' ')})\n`, {
-      flag: 'wx',
-    });
+  /** The files that this run made. One that was there belongs to another run. */
+  const made: string[] = [];
+  const make = (path: string, text: string) => {
+    closeSync(openSync(path, 'wx'));
+    made.push(path);
+    writeFileSync(path, text);
+  };
+  const makeArgs = (linearArgs: string[], setup = '') =>
+    make(argsFile, `${setup}args=(${linearArgs.map(shellQuote).join(' ')})\n`);
   return printTaken(() => {
     // Before any check, so that no refusal leaves a text that he took back.
     for (const old of [file, argsFile]) rmSync(old, { force: true });
@@ -39,28 +44,34 @@ export const approved: Command = (args) => {
     if ('title' in approval) {
       const { text, title, team, state, person, note, submissionNote } = approval;
       if (isCreating) {
-        takeApproval(dir, Number(number), key, title);
-        writeFileSync(file, text, { flag: 'wx' });
-        writeArgs(
-          [
-            `--title=${title}`,
-            `--description-file=${file}`,
-            `--team=${team}`,
-            `--state=${state}`,
-            ...(person === NOBODY ? [] : [`--assignee=${person === ME ? '@me' : person}`]),
-            '--no-use-default-template',
-            '--no-input',
-          ],
-          'export LINEAR_ISSUE_CREATE_ASSIGN_SELF=never\n',
-        );
+        try {
+          make(file, text);
+          makeArgs(
+            [
+              `--title=${title}`,
+              `--description-file=${file}`,
+              `--team=${team}`,
+              `--state=${state}`,
+              ...(person === NOBODY ? [] : [`--assignee=${person === ME ? '@me' : person}`]),
+              '--no-use-default-template',
+              '--no-input',
+            ],
+            'export LINEAR_ISSUE_CREATE_ASSIGN_SELF=never\n',
+          );
+          // Last, because an approval that is used up without its files costs the user a second question.
+          takeApproval(dir, Number(number), key, title);
+        } catch (err) {
+          for (const path of made) rmSync(path, { force: true });
+          throw err;
+        }
       }
       const shown = { file, argsFile, title, team, state, person, note, submissionNote };
       return JSON.stringify(shown, null, 2);
     }
     if (isCreating) throw new UsageError('--create is only for a new ticket');
     const { comment, ...update } = approval;
-    writeFileSync(file, comment, { flag: 'wx' });
-    if (update.to) writeArgs([`--state=${update.to}`]);
+    make(file, comment);
+    if (update.to) makeArgs([`--state=${update.to}`]);
     return JSON.stringify({ file, ...(update.to && { argsFile }), ...update }, null, 2);
   });
 };
