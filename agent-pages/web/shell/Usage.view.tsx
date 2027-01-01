@@ -8,7 +8,11 @@ export function UsageView({ bars }: { bars: Bar[] }) {
         const used = fullest === null ? 'Unknown' : fullest + '% used';
         return (
           <div key={id}>
-            <button type="button" popoverTarget={id} aria-label={[name, used, date && 'read ' + date].filter(Boolean).join(', ')}>
+            <button
+              type="button"
+              popoverTarget={id}
+              aria-label={[name, used, date && 'read ' + date].filter(Boolean).join(', ')}
+            >
               {name}
               <span>
                 {!date && (

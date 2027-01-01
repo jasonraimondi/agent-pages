@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import type { Plan } from '../../src/usage/usage.ts';
-import { rootUrl } from './root.js';
+import { rootUrl } from './root.ts';
 import { UsageView } from './Usage.view.tsx';
 
 const minute = 60_000;
 const ANSWER_MS = 10_000;
-const timestamp = (time: number) => new Date(time).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+const timestamp = (time: number) =>
+  new Date(time).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
 function duration(seconds: number) {
   if (seconds % 86400 === 0) return seconds / 86400 + 'd';
@@ -14,8 +15,11 @@ function duration(seconds: number) {
 }
 
 /** When a limit has surely started again, also where its reset time is not known. */
-const endOf = (resetsAt: number | undefined, windowSeconds: number | undefined, fetchedAt: number) =>
-  resetsAt ?? (windowSeconds === undefined ? Infinity : fetchedAt + windowSeconds * 1000);
+const endOf = (
+  resetsAt: number | undefined,
+  windowSeconds: number | undefined,
+  fetchedAt: number,
+) => resetsAt ?? (windowSeconds === undefined ? Infinity : fetchedAt + windowSeconds * 1000);
 
 function readAt(fetchedAt: number, now: number) {
   const date = new Date(fetchedAt);
@@ -29,7 +33,12 @@ function bar({ name, fetchedAt, limits }: Plan, now: number) {
   const rows = limits.map(({ name, used, resetsAt, windowSeconds }) => {
     const end = endOf(resetsAt, windowSeconds, fetchedAt);
     const label = windowSeconds ? name + ' (' + duration(windowSeconds) + ')' : name;
-    if (end <= now) return { label, left: 'Unknown', reset: resetsAt === undefined ? 'Reset time unknown' : 'Reset ' + timestamp(resetsAt) };
+    if (end <= now)
+      return {
+        label,
+        left: 'Unknown',
+        reset: resetsAt === undefined ? 'Reset time unknown' : 'Reset ' + timestamp(resetsAt),
+      };
     // A limit that has a little left is not full.
     const percent = used < 1 ? Math.min(99, Math.round(used * 100)) : Math.round(used * 100);
     percentages.push(percent);
@@ -40,7 +49,10 @@ function bar({ name, fetchedAt, limits }: Plan, now: number) {
     };
   });
   return {
-    name, rows, fullest: percentages.length ? Math.max(...percentages) : null, fetched: timestamp(fetchedAt),
+    name,
+    rows,
+    fullest: percentages.length ? Math.max(...percentages) : null,
+    fetched: timestamp(fetchedAt),
     date: now >= fetchedAt + 10 * minute ? readAt(fetchedAt, now) : '',
   };
 }
@@ -82,14 +94,14 @@ export function Usage() {
     function show(plans: Plan[]) {
       clearTimeout(expiry);
       const now = Date.now();
-      setBars(named(plans).map(plan => bar(plan, now)));
+      setBars(named(plans).map((plan) => bar(plan, now)));
       setShown(plans.length > 0);
       remember(plans.length > 0);
-      const changes = plans.flatMap(plan => [
+      const changes = plans.flatMap((plan) => [
         plan.fetchedAt + 10 * minute,
-        ...plan.limits.map(limit => endOf(limit.resetsAt, limit.windowSeconds, plan.fetchedAt)),
+        ...plan.limits.map((limit) => endOf(limit.resetsAt, limit.windowSeconds, plan.fetchedAt)),
       ]);
-      const next = Math.min(...changes.filter(time => time > now));
+      const next = Math.min(...changes.filter((time) => time > now));
       if (next - now <= 2 * minute) expiry = window.setTimeout(() => show(plans), next - now);
     }
     let request: AbortController | undefined;
@@ -107,7 +119,9 @@ export function Usage() {
       request = new AbortController();
       const { signal } = request;
       try {
-        const response = await fetch(new URL('api/usage', rootUrl), { signal: AbortSignal.any([signal, AbortSignal.timeout(ANSWER_MS)]) });
+        const response = await fetch(new URL('api/usage', rootUrl), {
+          signal: AbortSignal.any([signal, AbortSignal.timeout(ANSWER_MS)]),
+        });
         if (!response.ok) throw new Error('No usage');
         const plans: Plan[] = await response.json();
         if (signal.aborted) return;
@@ -119,7 +133,7 @@ export function Usage() {
       if (!signal.aborted) timer = window.setTimeout(refresh, minute);
     }
     document.addEventListener('visibilitychange', refresh);
-    refresh();
+    void refresh();
     return () => {
       stop();
       clearTimeout(expiry);
