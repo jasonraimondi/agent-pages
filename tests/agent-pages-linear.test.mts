@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -572,6 +572,7 @@ test('a changed address never gets the real key, and the real program gets only 
   const calls = join(home, 'real-calls');
   mkdirSync(join(copy, 'bin'), { recursive: true });
   cpSync(join(import.meta.dirname, '..', 'agent-pages'), join(copy, 'agent-pages'), { recursive: true });
+  symlinkSync(join(import.meta.dirname, '..', 'node_modules'), join(copy, 'node_modules'));
   // It fails, so that nothing goes to the real Linear.
   writeFileSync(join(copy, 'bin', 'secret'), `#!/bin/sh\nprintf '%s\\n' "$*" "$PATH" >> '${calls}'\nexit 1\n`, { mode: 0o755 });
   const { Linear: Copied } = await import(pathToFileURL(join(copy, 'agent-pages', 'linear.mts')).href) as { Linear: typeof Linear };
