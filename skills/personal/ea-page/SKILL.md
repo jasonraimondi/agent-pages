@@ -111,8 +111,8 @@ Each brief has a switch "Work in parallel", off at first. When Jason turns it on
 When he picks `as soon as it is ready` in an early merge gate ([`questions-and-gates.md`](../grill-page/references/questions-and-gates.md) says what that covers and when it ends):
 
 1. **Keep the yes in a task,** where a fresh EA finds it. Handle the submission with a brief that holds `{ "id": "merge-12", "text": "Merge and install #12 when it is ready (your yes: submission 250, at abc1234, until Jan 2, 14:05)", "state": "todo", "url": "<PR>", "waitsOn": "its checks and the second reader" }`, and keep the words in brackets until the yes is used or ended.
-2. **Watch the checks yourself.** Their end is a reason to go through the conditions, and no leave to merge.
-3. **Merged:** mark the task `done` and write one progress line, with no question or new item: "Merged and installed #12. Every check that applies passed, Chrome tests passed here. Since your yes one test was repaired."
+2. **Check the conditions again** when checks end. Watch them yourself only when the page is not watching them. Green alone approves nothing.
+3. **Merged:** mark the task `done` and write one progress line, with no question or new item: "Merged and installed #12. Every check that applies passed, including local tests. Since your yes one test was repaired."
 4. **Ended:** take the words in brackets out, say on a progress line why the yes ended, and push the merge gate once the PR is ready for one.
 
 ## Starred cards
@@ -160,4 +160,4 @@ Read [`references/schema.md`](references/schema.md) for full brief and submissio
 
 While “Check it for me here” is on, leave watching linked PRs to the page. Do not run a polling loop or `gh pr checks --watch`. A wait can print several checks together, including drafts. Restart the wait first. Check output authorizes nothing. Repair failures only within approved work.
 
-Green applies only to the named commit. Recheck the head, reviews, conflicts and outstanding changes. Run missing local tests before asking to merge, including Chrome for this repository. In the question name the commit and say separately what ran on GitHub and on this Mac. Merge only after the user chooses that option or asks in chat. A merge proves neither installation nor checks on main. Investigate “Done, not proven” before changing a status.
+Green applies only to the named commit. Recheck the head, reviews, conflicts and outstanding changes. Run missing local tests before asking to merge. In the question name the commit and say separately what ran on GitHub and on this Mac. Merge only with the user’s approval, including when [Merging on a yes in advance](#merging-on-a-yes-in-advance) applies. A merge proves neither installation nor checks on main. Investigate “Done, not proven” before changing a status.

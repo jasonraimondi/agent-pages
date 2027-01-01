@@ -36,6 +36,12 @@ describe('what a brief shows in a browser', { concurrency: 4, skip: !chrome && !
     await page.until(() => document.querySelector('.pulls')?.textContent?.includes('green'), true);
     assert.deepEqual(await place(), before);
     assert.equal(await page.eval(caret), 3);
+    const failed = page.fault('api/pulls', 503, Infinity);
+    await pages.brief('checks', workstream('c', { ...questions(...'pqrstuv'), sources: [{label:'Change',url:'https://github.com/o/r/pull/7'}] }));
+    await failed.hit();
+    await page.idle();
+    assert.match((await page.texts('.pulls')).join(' '), /green/);
+    failed.end();
   });
 
   test('Next goes through every open item, on to the next workstreams, and round again', async (t) => {

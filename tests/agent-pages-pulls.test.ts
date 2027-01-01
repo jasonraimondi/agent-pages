@@ -1,4 +1,4 @@
-import { statSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { readFileSync, statSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -7,6 +7,8 @@ import { startPages, until, workstream } from './page-harness.ts';
 test('only the enabled repository follows its pull link after the brief arrives', async t => {
   const pages = await startPages(t);
   const url = await pages.brief('checks', workstream('a', {sources:[{label:'Change',url:'https://github.com/o/r/pull/7'}]}));
+  const log = join(pages.userHome, 'fake-gh.calls');
+  writeFileSync(log, '');
   const setting = new URL('../api/waits',url);
   const view = () => fetch(url+'api/view').then(r=>r.json());
   assert.equal((await view()).links.pulls, undefined);
@@ -21,8 +23,14 @@ test('only the enabled repository follows its pull link after the brief arrives'
   assert.deepEqual(await fetch(foreign).then(r=>r.json()),[]);
   const rows = () => fetch(new URL(link,url)).then(r=>r.json());
   await until(async () => (await rows())[0]?.[1].rows[0]?.text,'Open, 6 checks green so far');
+  assert.equal(readFileSync(log,'utf8'),'call\n');
+  await pages.brief('checks',workstream('a',{status:'done',sources:[{label:'Change',url:'https://github.com/o/r/pull/7'}]}));
+  assert.equal((await rows())[0][1].rows[0].warning,'');
   assert.equal((await change(false)).status,200);
+  await pages.brief('checks',workstream('a',{sources:[{label:'Other',url:'https://github.com/o/r/pull/8'}]}));
   assert.deepEqual(await rows(),[]);
+  await new Promise(resolve=>setTimeout(resolve,300));
+  assert.equal(readFileSync(log,'utf8'),'call\n');
 });
 
 test('only a finished card without a pull shows the newest report and notices loss', async t => {
@@ -43,7 +51,7 @@ test('only a finished card without a pull shows the newest report and notices lo
   writeFileSync(path,'');
   assert.equal((await reports())[0],'Done, not proven: the report “Winter sales” is empty.');
   unlinkSync(path);
-  assert.equal((await reports())[0],'Report there, saved '+stamp(older));
+  assert.equal((await reports())[0],'Done, not proven: the report “Winter sales” is gone.');
   unlinkSync(older);
   assert.equal((await reports())[0],'Done, not proven: the report “Winter sales” is gone.');
 });

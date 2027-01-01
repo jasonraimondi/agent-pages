@@ -1303,31 +1303,36 @@ const newDeskRoutes = new Hono<Env<OnNewDesk>>()
   }))
   .all('*', notFound);
 
-function watchPulls(tabs: Tabs, id: string, dir: string, tenant: string, links: string[], opening = false) {
-  if (!links.length) return;
-  const save = () => {
+type PullTabs = Pick<Tabs, 'send'>;
+function watchPulls(tabs: PullTabs, id: string, dir: string, tenant: string, opening = false) {
+  const cards = (safeCurrentBrief(dir)?.brief.workstreams ?? []).map(ws => ({ ws, links: urls(ws) })).filter(c => c.links.length);
+  if (!cards.length) return cards;
+  const notify = () => {
+    tabs.send(id, { kind: 'pulls' });
     try {
       recordChecks(dir, tenant);
     } catch {
       console.error('Cannot save pull check news');
     }
   };
-  if (links.every(link => pulls.get(link))) save();
-  pulls.ask(links, () => {
-    tabs.send(id, { kind: 'pulls' });
-    save();
-  }, opening);
+  for (const { ws, links } of cards) {
+    for (const link of links) {
+      const refresh = ws.status === 'done' && pulls.get(link)?.pull?.state === 'OPEN';
+      pulls.ask([link], notify, opening || refresh);
+    }
+  }
   setTimeout(() => void pulls.flush(), 100).unref();
+  return cards;
 }
 
-function waitingForChecks(tabs: Tabs) {
+export function waitingForChecks(tabs: PullTabs) {
   const newest = new Set<string>();
   for (const { id, dir, tenant } of shownDesks(null).reverse()) {
     if (!tenant || newest.has(tenant)) continue;
     newest.add(tenant);
     if (!enabled(tenantKey(tenant))) continue;
     try {
-      if (liveWaiters(dir).length) watchPulls(tabs, id, dir, tenant, safeCurrentBrief(dir)?.brief.workstreams.flatMap(urls) ?? []);
+      if (liveWaiters(dir).length) watchPulls(tabs, id, dir, tenant);
     } catch {
       console.error('Cannot look for a waiting EA');
     }
@@ -1351,9 +1356,10 @@ const deskRoutes = new Hono<Env<OnDesk>>()
   .route('/', ticketRoutes)
   .get('/api/pulls', onDesk(({ res, site, query, tenant: key }, { id, dir, tenant }) => {
     if (!tenant || key !== tenantKey(tenant) || !enabled(key)) return sendJson(res, []);
-    const cards = (currentBrief(dir)?.brief.workstreams ?? []).map(ws => ({ ws, links: urls(ws) })).filter(c => c.links.length);
-    watchPulls(site.tabs, id, dir, tenant, cards.flatMap(c => c.links), query.has('open'));
-    sendJson(res, cards.map(({ws, links}) => [ws.id, lines(links, ws.status === 'done')]));
+    const cards = watchPulls(site.tabs, id, dir, tenant, query.has('open'));
+    const doneAt = cards.some(({ ws }) => ws.status === 'done') ? historyOf(dir, numbered(join(dir, 'briefs'))).doneAt : undefined;
+    const now = Date.now();
+    sendJson(res, cards.map(({ ws, links }) => [ws.id, lines(links, ws.status === 'done', now, doneAt?.get(ws.id))]));
   }))
   .get('/api/unread', onDesk(({ res }, { dir }) => sendJson(res, unreadIn(dir))))
   .get('/api/source', onDesk(({ res, query }, { dir }) => sendSource(res, dir, query)))

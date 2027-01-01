@@ -82,9 +82,11 @@ export function counts(groups: z.infer<typeof group>[]) {
   return result;
 }
 function decode(value: unknown) {
-  const pr = schema.parse(value);
+  const parsed = schema.safeParse(value);
+  if (!parsed.success) return null;
+  const pr = parsed.data;
   const { oid: head, statusCheckRollup } = pr.commits.nodes[0].commit;
-  if (head !== pr.headRefOid) throw Error();
+  if (head !== pr.headRefOid) return null;
   const c = statusCheckRollup?.contexts;
   return {
     state: pr.state,
@@ -94,14 +96,14 @@ function decode(value: unknown) {
     ...counts(c ? [...c.checkRunCountsByState, ...c.statusContextCountsByState] : []),
   };
 }
-type Pull = ReturnType<typeof decode>;
+type Pull = NonNullable<ReturnType<typeof decode>>;
 type Fault = 'missing' | 'login' | 'offline';
 const response = z.object({
-  data: z.record(z.string(), z.object({ pullRequest: z.unknown() }).nullable()),
-  errors: z
-    .array(z.object({ type: z.literal('NOT_FOUND'), path: z.array(z.string()) }))
-    .default([]),
+  data: z.record(z.string(), z.unknown()),
+  errors: z.array(z.unknown()).default([]),
 });
+const errorPath = z.object({ path: z.array(z.unknown()) });
+const repository = z.object({ pullRequest: z.unknown() });
 export async function readPulls(
   links: string[],
   program = process.env.AGENT_PAGES_GH ?? 'gh',
@@ -137,11 +139,12 @@ export async function readPulls(
         try {
           const { data, errors } = response.parse(JSON.parse(out));
           if (err && (err.code !== 1 || !errors.length)) throw Error();
+          const failed = new Set(errors.map((e) => errorPath.safeParse(e).data?.path[0]));
           resolve(
             links.map((_, i) => {
               const alias = 'p' + i;
-              if (errors.some((e) => e.path[0] === alias && e.path.length <= 2)) return null;
-              return decode(data[alias]?.pullRequest);
+              if (failed.has(alias)) return null;
+              return decode(repository.safeParse(data[alias]).data?.pullRequest);
             }),
           );
         } catch {
@@ -156,7 +159,7 @@ type Snapshot = { pull: Seen | null; at: number; since: number };
 const minute = 60000;
 export class Pulls {
   private cache = new Map<string, Snapshot>();
-  private pending = new Map<string, Set<() => void>>();
+  private pending = new Map<string, { opening: boolean; listeners: Set<() => void> }>();
   private busy = false;
   private failures = 0;
   private retry = 0;
@@ -170,30 +173,25 @@ export class Pulls {
   }
   ask(links: string[], notify: () => void, opening = false) {
     for (const url of links) {
-      const old = this.get(url);
-      const p = old?.pull;
-      if (p?.state === 'MERGED' && !p.running && (p.settled || !total(p))) continue;
-      if (
-        old &&
-        !opening &&
-        Date.now() - old.at < minute * 5 &&
-        (!p || (!p.running && (p.settled || !total(p) || p.state === 'CLOSED')))
-      )
-        continue;
-      const listeners = this.pending.get(url) ?? new Set();
-      listeners.add(notify);
-      this.pending.set(url, listeners);
+      const entry = this.pending.get(url) ?? { opening, listeners: new Set<() => void>() };
+      entry.opening ||= opening;
+      entry.listeners.add(notify);
+      this.pending.set(url, entry);
     }
   }
   async flush(now = Date.now()) {
     if (this.busy) return;
     this.busy = true;
     try {
-      const pending = this.pending;
-      this.pending = new Map();
-      const due = [...pending.keys()].filter(
-        (url) => now >= this.retry && now - (this.get(url)?.at ?? -Infinity) >= minute,
-      );
+      const due: string[] = [];
+      for (const [url, { opening }] of this.pending) {
+        const old = this.get(url);
+        const p = old?.pull;
+        const slow = !p || (!p.running && (p.settled || !total(p) || p.state === 'CLOSED'));
+        const delay = slow && !opening ? 5 * minute : 55000;
+        if (now >= this.retry && !permanent(p) && (!old || now - old.at >= delay)) due.push(url);
+        else this.pending.delete(url);
+      }
       while (due.length) {
         const batch = due.splice(0, 100);
         const result = await this.read(batch);
@@ -225,10 +223,12 @@ export class Pulls {
             });
           });
         }
-        for (const notify of new Set(
-          [...batch, ...(this.fault ? due : [])].flatMap((url) => [...(pending.get(url) ?? [])]),
-        ))
-          notify();
+        const listeners = new Set<() => void>();
+        for (const url of this.fault ? [...batch, ...due] : batch) {
+          for (const notify of this.pending.get(url)?.listeners ?? []) listeners.add(notify);
+          this.pending.delete(url);
+        }
+        for (const notify of listeners) notify();
         if (this.fault) break;
       }
     } finally {
@@ -238,6 +238,8 @@ export class Pulls {
   }
 }
 const total = (p: Pull) => p.passed + p.running + p.failed + p.skipped;
+const permanent = (p: Seen | null | undefined) =>
+  p?.state === 'MERGED' && !p.running && (p.settled || !total(p));
 const checks = (n: number) => (n === 1 ? '1 check' : n + ' checks');
 export function words(p: Seen, done: boolean, old: boolean) {
   const closed = p.state === 'CLOSED',
@@ -288,14 +290,14 @@ export function words(p: Seen, done: boolean, old: boolean) {
   return { icon, text: (old ? 'was ' : '') + status + (closed ? '' : ', ' + summary), warning };
 }
 export const pulls = new Pulls();
-export function lines(links: string[], done: boolean, now = Date.now()) {
+export function lines(links: string[], done: boolean, now = Date.now(), doneAt = 0) {
   let at = Infinity;
   const rows = links.flatMap((url) => {
     const seen = pulls.get(url);
     if (!seen) return [];
-    at = Math.min(at, seen.at);
-    const old = now - seen.at > 10 * minute;
     const p = seen.pull;
+    if (!permanent(p)) at = Math.min(at, seen.at);
+    const old = !permanent(p) && now - seen.at > 10 * minute;
     return [
       {
         url,
@@ -309,7 +311,7 @@ export function lines(links: string[], done: boolean, now = Date.now()) {
           !p.skipped &&
           !p.running,
         ...(p
-          ? words(p, done, old)
+          ? words(p, done && (p.state !== 'OPEN' || seen.at >= doneAt), old)
           : { icon: '○', text: 'Cannot be read with the GitHub login of this Mac', warning: '' }),
       },
     ];
@@ -337,11 +339,15 @@ export function lines(links: string[], done: boolean, now = Date.now()) {
         : pulls.fault
           ? 'GitHub does not answer.'
           : '';
-  const time = from
-    ? from + (rows.length ? ' This is from ' + new Date(at).toTimeString().slice(0, 5) + '.' : '')
-    : rows.length
-      ? 'From GitHub, ' + (age ? age + ' min ago' : 'just now')
-      : '';
+  const time =
+    at === Infinity && rows.length
+      ? 'From GitHub'
+      : from
+        ? from +
+          (rows.length ? ' This is from ' + new Date(at).toTimeString().slice(0, 5) + '.' : '')
+        : rows.length
+          ? 'From GitHub, ' + (age ? age + ' min ago' : 'just now')
+          : '';
   return {
     rows: shown.map(({ url, label, icon, text, warning }) => ({ url, label, icon, text, warning })),
     time,

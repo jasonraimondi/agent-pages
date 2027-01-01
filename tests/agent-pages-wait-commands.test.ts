@@ -76,7 +76,7 @@ type News = {
 };
 
 /** Everything that a `wait` takes, so that no other prints it. */
-const check = { kind: 'checks', workstream: 'api', url: 'https://github.com/o/r/pull/7', commit: 'a'.repeat(40), result: 'green', passed: 1, failed: 0, skipped: 0, at: '2026-01-02T03:04:05Z' };
+const check = { kind: 'checks', workstream: 'api', url: 'https://github.com/o/r/pull/7', commit: 'a'.repeat(40), result: 'green', passed: 1, failed: 0, skipped: 0, at: new Date().toISOString() };
 const NEWS: Record<string, News> = {
   'a submission': {
     page: 'ea', taken: 'submissions/1.delivered', code: 0, printed: { n: 1, brief: 1, submittedAt: '2026-01-02T03:04:05Z', notes: 'Yes.', workstreams: [] },
@@ -228,6 +228,20 @@ const stoppedText = (page: string, dir: string) => {
 };
 
 const waitersIn = (dir: string) => readdirSync(join(process.env.AGENT_PAGES_HOME!, 'waiters', dirId(dir)));
+
+test('next acknowledges only the checks that it printed successfully', async t => {
+  const at = shop(t);
+  const dir = NEWS['pull checks'].put(at,'read');
+  const next = () => execFileSync(process.execPath,[cliOf('ea'),'next',dir],{env:at.env,encoding:'utf8'});
+  const out = join(at.root,'out');
+  writeFileSync(out,'');
+  assert.throws(()=>execFileSync(process.execPath,[cliOf('ea'),'next',dir],{env:at.env,stdio:['ignore',openSync(out,'r'),'pipe']}));
+  assert.equal((await start(t,'ea',dir,at.env,['--timeout','0']).ended).code,0);
+  write(join(dir,'news.json'),[{...check,commit:'b'.repeat(40)}]);
+  assert.match(next(),/note checks green/);
+  assert.equal((await start(t,'ea',dir,at.env,['--timeout','0']).ended).code,2);
+  assert.match(next(),/note checks green/);
+});
 
 test('a wait prints each kind of news with its exit code, and the next one does not get it again', async (t) => {
   const at = shop(t);

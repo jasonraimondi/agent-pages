@@ -51,13 +51,24 @@ export const fromPromise = <A>(run: () => Promise<A>) =>
  * Writes a line to stdout and goes on once the reader has it. A reader that left is no fault of the command.
  * A file has no reader that can leave, and the stream would not tell when the disk took only a part.
  */
-export const print = (text: string): Effect.Effect<void, Error> =>
+export const print = (text: string, printed?: () => void): Effect.Effect<void, Error> =>
   Effect.suspend(() => {
     const line = `${text}\n`;
+    const done = Effect.try({
+      try: () => {
+        printed?.();
+      },
+      catch: (err) => err as Error,
+    });
     if (fstatSync(1).isFile()) {
-      return Effect.try({ try: () => writeFileSync(1, line), catch: (err) => err as Error });
+      return Effect.andThen(
+        Effect.try({ try: () => writeFileSync(1, line), catch: (err) => err as Error }),
+        done,
+      );
     }
-    return Effect.callback((resume) => afterOutput(() => resume(Effect.void), line));
+    return Effect.callback((resume) =>
+      afterOutput((err) => resume(err ? Effect.void : done), line),
+    );
   });
 
 const notPrinted = ({ message }: Error) =>
@@ -67,15 +78,20 @@ const notPrinted = ({ message }: Error) =>
  * Prints what `take` gives, and ends with 0, or with 1 when a file refuses the line, because the agent would take silence
  * for an answer. `take` can note that the agent heard it, so no signal comes in between.
  */
-export const printTaken = (take: () => string) =>
+export const printTaken = (take: () => string | { text: string; printed: () => void }) =>
   Effect.uninterruptible(
     Effect.try({ try: take, catch: (err) => err as Error }).pipe(
-      Effect.flatMap((text) => Effect.mapError(print(text), notPrinted)),
+      Effect.flatMap((result) =>
+        Effect.mapError(
+          typeof result === 'string' ? print(result) : print(result.text, result.printed),
+          notPrinted,
+        ),
+      ),
       Effect.as(0),
     ),
   );
 
-function afterOutput(next: () => void, text = ''): void {
+function afterOutput(next: (err?: Error | null) => void, text = ''): void {
   process.stdout.off('error', ignore).on('error', ignore);
   process.stdout.write(text, next);
 }

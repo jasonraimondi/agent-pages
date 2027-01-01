@@ -1,5 +1,5 @@
 import { it, expect, vi } from '@effect/vitest';
-import { Pulls, readPulls, urls, words, counts } from './pulls.ts';
+import { Pulls, pulls, lines, readPulls, urls, words, counts } from './pulls.ts';
 const url = 'https://github.com/o/r/pull/7';
 const green = {
   state: 'OPEN' as const,
@@ -81,7 +81,7 @@ it('batches desks, settles after a minute and retains merged checks', async () =
   pulls.ask([url, url + '2'], () => {});
   await pulls.flush(1);
   expect(read).toHaveBeenCalledWith([url, url + '2']);
-  for (const at of [60000, 60001, 900000]) {
+  for (const at of [54000, 60001, 900000]) {
     pulls.ask([url], () => {});
     await pulls.flush(at);
   }
@@ -103,4 +103,93 @@ it.each([
   ['./tests/fake-gh.mts', 'offline'],
 ])('handles %s %s', async (program, fault) => {
   expect(await readPulls([url + (fault === 'login' ? '3' : '4')], program, 500)).toBe(fault);
+});
+
+it.each(['75', '76', '77', '78'])('isolates bad PR %s from the rest of a batch', async (n) => {
+  expect(await readPulls([url, url.slice(0, -1) + n], './tests/fake-gh.mts')).toEqual([
+    green,
+    null,
+  ]);
+});
+it('allows timer jitter without settling before 60 seconds, then waits five minutes', async () => {
+  const read = vi.fn(async () => [green]);
+  const cache = new Pulls(read);
+  const look = async (now: number, open = false) => {
+    cache.ask([url], () => {}, open);
+    await cache.flush(now);
+  };
+  await look(0);
+  await look(54999);
+  expect(read).toHaveBeenCalledTimes(1);
+  await look(55000);
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(cache.get(url)?.pull?.settled).toBe(false);
+  await look(115000);
+  expect(cache.get(url)?.pull?.settled).toBe(true);
+  await look(414999);
+  expect(read).toHaveBeenCalledTimes(3);
+  await look(415000);
+  expect(read).toHaveBeenCalledTimes(4);
+  await look(475000, true);
+  expect(read).toHaveBeenCalledTimes(5);
+});
+it('backs off for two, four, eight and fifteen minutes before retrying', async () => {
+  const read = vi.fn(async () => 'offline' as const);
+  const cache = new Pulls(read);
+  const look = async (now: number) => {
+    cache.ask([url], () => {});
+    await cache.flush(now);
+  };
+  await look(0);
+  for (const [i, minute] of [2, 6, 14, 29, 44].entries()) {
+    await look(minute * 60000 - 1);
+    expect(read).toHaveBeenCalledTimes(i + 1);
+    await look(minute * 60000);
+    expect(read).toHaveBeenCalledTimes(i + 2);
+  }
+});
+it('keeps settled merges grouped, failures visible and dates only changing states', () => {
+  const merged = { ...green, state: 'MERGED' as const, settled: true };
+  const get = vi.spyOn(pulls, 'get').mockImplementation((link) => ({
+    at: link === 'fresh' ? 900000 : 0,
+    since: 0,
+    pull:
+      link === 'old' || link === 'fresh'
+        ? { ...green, settled: true }
+        : link === 'bad'
+          ? { ...merged, failed: 1 }
+          : merged,
+  }));
+  try {
+    const kept = lines(['1', '2', 'bad'], true, 960000);
+    expect(kept.rows.map((r) => r.text)).toEqual([
+      'Merged, 1 of 7 checks failed',
+      '2 merged, all checks green',
+    ]);
+    expect(kept.rows[0].warning).toContain('1 check failed');
+    expect(kept.time).toBe('From GitHub');
+    expect(lines(['1', 'fresh'], true, 960000).time).toBe('From GitHub, 1 min ago');
+    expect(lines(['old'], true, 960000).rows[0]).toMatchObject({
+      text: 'was Open, all 6 checks green',
+      warning: '',
+    });
+  } finally {
+    get.mockRestore();
+  }
+});
+
+it('joins a read already in flight and notifies the second desk too', async () => {
+  const reply = Promise.withResolvers<(typeof green)[]>();
+  const read = vi.fn(() => reply.promise);
+  const cache = new Pulls(read);
+  const first = vi.fn(),
+    second = vi.fn();
+  cache.ask([url], first);
+  const done = cache.flush();
+  cache.ask([url], second);
+  reply.resolve([green]);
+  await done;
+  expect(read).toHaveBeenCalledTimes(1);
+  expect(first).toHaveBeenCalledTimes(1);
+  expect(second).toHaveBeenCalledTimes(1);
 });

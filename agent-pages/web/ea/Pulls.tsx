@@ -6,33 +6,6 @@ import { keepPlace } from './navigation.ts';
 import { PullsView } from './Pulls.view.tsx';
 
 type CardLines = ReturnType<typeof lines>;
-function isCard(entry: unknown): entry is [string, CardLines] {
-  if (!Array.isArray(entry) || entry.length !== 2 || typeof entry[0] !== 'string') return false;
-  const card: unknown = entry[1];
-  return (
-    !!card &&
-    typeof card === 'object' &&
-    'time' in card &&
-    typeof card.time === 'string' &&
-    'rows' in card &&
-    Array.isArray(card.rows) &&
-    card.rows.every(
-      (row: unknown) =>
-        !!row &&
-        typeof row === 'object' &&
-        'url' in row &&
-        typeof row.url === 'string' &&
-        'label' in row &&
-        typeof row.label === 'string' &&
-        'icon' in row &&
-        typeof row.icon === 'string' &&
-        'text' in row &&
-        typeof row.text === 'string' &&
-        'warning' in row &&
-        typeof row.warning === 'string',
-    )
-  );
-}
 let cards = new Map<string, CardLines>();
 let timer: ReturnType<typeof setTimeout> | undefined;
 let turn = 0;
@@ -56,14 +29,10 @@ export async function askPulls() {
     );
     if (asked !== turn) return;
     opened = true;
-    if (!Array.isArray(result) || !result.every(isCard)) throw Error('Unreadable pull states');
-    cards = new Map(result);
+    cards = new Map(result as [string, CardLines][]);
     keepPlace(draw);
   } catch {
-    if (asked === turn) {
-      cards.clear();
-      keepPlace(draw);
-    }
+    // Keep the last answer until the next request succeeds.
   } finally {
     if (asked === turn) timer = setTimeout(() => void askPulls(), 60000);
   }

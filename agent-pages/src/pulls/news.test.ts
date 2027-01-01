@@ -44,7 +44,7 @@ it('settles drafts, groups two, remembers results and rechecks the card and swit
     expect(take()).toBeUndefined();
     await look();
     expect(take()).toEqual(['green', 'green']);
-    expect(checkNotes(dir, tenant).join(' ')).toContain(p.commit);
+    expect(checkNotes(dir, tenant).lines.join(' ')).toContain(p.commit);
     await look();
     expect(take()).toBeUndefined();
     p.failed = 1;
@@ -87,3 +87,53 @@ it('settles drafts, groups two, remembers results and rechecks the card and swit
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+it.each(['news.json', 'news.told.json', 'old'])(
+  'recovers from %s without losing current results',
+  async (file) => {
+    const dir = mkdtempSync(join(tmpdir(), 'checks-'));
+    vi.stubEnv('AGENT_PAGES_HOME', dir);
+    try {
+      const tenant = '/projects/shop';
+      const url = 'https://github.com/o/r/pull/7';
+      choose(tenantKey(tenant), true);
+      writeJson(join(dir, 'briefs', '1.json'), {
+        workstreams: [{ id: 'a', status: 'on-track', sources: [{ url }], tasks: [] }],
+      });
+      const me = new Caller(process.pid);
+      const seen = new Pulls(async () => [
+        {
+          state: 'OPEN',
+          mine: true,
+          draft: false,
+          commit: 'a'.repeat(40),
+          passed: 1,
+          running: 0,
+          failed: 0,
+          skipped: 0,
+        },
+      ]);
+      const now = Date.now();
+      for (const at of [now - 60000, now]) {
+        seen.ask([url], () => {});
+        await seen.flush(at);
+      }
+      if (file === 'old') {
+        recordChecks(dir, tenant, seen);
+        vi.spyOn(Date, 'now').mockReturnValue(now + 600001);
+        expect(claimChecks(dir, tenant, me)).toBeNull();
+        expect(checkNotes(dir, tenant).lines).toHaveLength(0);
+      } else {
+        writeJson(join(dir, file), { bad: true });
+        expect(checkNotes(dir, tenant).lines).toHaveLength(0);
+        recordChecks(dir, tenant, seen);
+        expect(claimChecks(dir, tenant, me)?.news).toHaveLength(1);
+        expect(claimChecks(dir, tenant, me)).toBeNull();
+      }
+    } finally {
+      vi.restoreAllMocks();
+      vi.unstubAllEnvs();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);
