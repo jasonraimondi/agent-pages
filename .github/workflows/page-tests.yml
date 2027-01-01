@@ -6,26 +6,26 @@ on:
     branches: [main]
     paths:
       - agent-pages/**
-      - tests/*.mts
+      - tests/*.ts
       - bin/ea-page
       - bin/grill-page
       - tsconfig.json
       - package.json
       - pnpm-lock.yaml
       - pnpm-workspace.yaml
-      - vite.config.mts
+      - vite.config.ts
       - .github/workflows/page-tests.yml
   pull_request:
     paths:
       - agent-pages/**
-      - tests/*.mts
+      - tests/*.ts
       - bin/ea-page
       - bin/grill-page
       - tsconfig.json
       - package.json
       - pnpm-lock.yaml
       - pnpm-workspace.yaml
-      - vite.config.mts
+      - vite.config.ts
       - .github/workflows/page-tests.yml
 
 permissions:
@@ -62,7 +62,7 @@ jobs:
           sudo ip address add 10.255.255.1/32 dev lo
           # These files mostly wait, so all of them run at once, also on a runner with few cores.
           shopt -s extglob
-          node --test --test-concurrency=16 tests/!(agent-pages-browser*|agent-pages-webkit*).test.mts
+          node --test --test-concurrency=16 tests/!(agent-pages-browser*|agent-pages-webkit*).test.ts
 
   # A job of its own, so that nobody waits for the installation.
   webkit-tests:
@@ -83,4 +83,4 @@ jobs:
         run: pnpm exec playwright install --with-deps webkit
 
       - name: WebKit tests
-        run: node --test tests/agent-pages-webkit.test.mts
+        run: node --test tests/agent-pages-webkit.test.ts

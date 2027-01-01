@@ -4,7 +4,7 @@ minimumReleaseAge: 10080
 saveExact: true
 verifyDepsBeforeRun: error
 
-# The defaults, which a personal setting could change: installed.mts looks for the packages here.
+# The defaults, which a personal setting could change: installed.ts looks for the packages here.
 virtualStoreType: project
 virtualStoreDir: node_modules/.pnpm
 

@@ -1,6 +1,6 @@
 # Vendored browser libraries
 
-Unmodified copies from the `preact` and `htm` packages, which the pages load through an import map. `pnpm-lock.yaml` holds their versions, and `tests/agent-pages-vendor.test.mts` checks that the copies match. To update one, run this in the root of the checkout:
+Unmodified copies from the `preact` and `htm` packages, which the pages load through an import map. `pnpm-lock.yaml` holds their versions, and `tests/agent-pages-vendor.test.ts` checks that the copies match. To update one, run this in the root of the checkout:
 
 ```bash
 pnpm add -D preact@VERSION

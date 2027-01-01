@@ -8,7 +8,7 @@ source "$here/node.sh"
 
 exit_unless_missing() {
   local said status=0
-  said="$("$node" "$here/guard.mts" 2>&1)" || status=$?
+  said="$("$node" "$here/guard.ts" 2>&1)" || status=$?
   if [ "$status" = 78 ]; then return; fi
   if [ "$status" != 0 ]; then echo "$said" >&2; fi
   exit "$status"
@@ -45,4 +45,4 @@ cp package.json pnpm-lock.yaml pnpm-workspace.yaml "$stage"
 (cd "$stage" && "$pnpm" install --prod --frozen-lockfile)
 if [ -e node_modules ]; then mv node_modules "$stage/old"; fi
 mv "$stage/node_modules" node_modules
-"$node" "$here/guard.mts"
+"$node" "$here/guard.ts"
