@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { holdsThread, type Repository, repositoriesOf, sendThread, type ThreadCard, threadCards, unreadableRepositories } from '../ea/server.mts';
 import { fromPage, HttpError, InputError, isRecord, readJsonBody, sendAsset, sendJson, sendText } from '../http.mts';
 import type { Links, Page, Tabs } from '../server.mts';
-import { home, readJson, writeJson } from '../store.mts';
+import { home, readJson, readSaved, writeJson } from '../store.mts';
 import { tenantKey, tenantName } from '../tenant.mts';
 import { SlackApp } from './api.mts';
 import { Fault, type FaultKind, type Look, look } from './reader.mts';
@@ -21,8 +21,7 @@ type Choice = { on: boolean };
 const choicesPath = () => join(home(), 'slack.json');
 
 /** The choice of each tenant. The one for all of them, which an older version saved as `on`, names no tenant, so it turns none on. */
-function readChoices(): Record<string, Choice> {
-  const saved = readJson(choicesPath());
+function readChoices(saved = readJson(choicesPath())): Record<string, Choice> {
   if (!isRecord(saved)) return {};
   return Object.fromEntries(Object.entries(saved).flatMap(([key, choice]) => (isRecord(choice) ? [[key, { on: choice.on === true }]] : [])));
 }
@@ -85,7 +84,7 @@ export class Inbox {
   choose(key: string, on: boolean): void {
     // The last one can have left the pages just now, and its list is not for the one that turns it on next.
     this.#forgetIfOff();
-    writeJson(choicesPath(), { ...readChoices(), [key]: { on } satisfies Choice }, 0o600);
+    writeJson(choicesPath(), { ...readChoices(readSaved(choicesPath(), isRecord)), [key]: { on } satisfies Choice }, 0o600);
     this.#forgetIfOff();
     this.#tell();
   }

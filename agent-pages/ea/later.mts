@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { asksSame, isSameItem } from '../answer.mjs';
 import { isRecord } from '../http.mts';
-import { readJson, writeJson } from '../store.mts';
+import { readJson, readSaved, writeJson } from '../store.mts';
 import type { Decision, Item } from './brief.mts';
 
 /** An item as he put it off, and when. Other words are another question, which he has not put off. */
@@ -12,8 +12,7 @@ type Items = Map<string, Item | Decision>;
 
 const pathIn = (dir: string) => join(dir, 'later.json');
 
-function marksIn(dir: string): [string, Mark][] {
-  const saved = readJson(pathIn(dir));
+function marksIn(dir: string, saved = readJson(pathIn(dir))): [string, Mark][] {
   return isRecord(saved) ? Object.entries(saved as Record<string, Mark>).filter(([, mark]) => isRecord(mark) && isRecord(mark.item)) : [];
 }
 
@@ -36,7 +35,7 @@ export const marksOf = (dir: string, items: Items): [string, Mark][] =>
 export const laterOf = (dir: string, items: Items): Set<string> => new Set(marksOf(dir, items).map(([key]) => key));
 
 export function setLater(dir: string, key: string, { kind, item }: Item): void {
-  writeJson(pathIn(dir), { ...Object.fromEntries(marksIn(dir)), [key]: { kind, item, at: new Date().toISOString() } });
+  writeJson(pathIn(dir), { ...Object.fromEntries(marksIn(dir, readSaved(pathIn(dir), isRecord))), [key]: { kind, item, at: new Date().toISOString() } });
 }
 
 export const takeBack = (dir: string, keys: string[]): void => keep(dir, (key) => !keys.includes(key));

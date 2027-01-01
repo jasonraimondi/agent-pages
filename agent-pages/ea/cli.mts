@@ -39,6 +39,7 @@ import {
   deskPath,
   hasBrief,
   hasUnclaimed,
+  knownTenantOf,
   listDesks,
   newestDesk,
   putOffIn,
@@ -183,7 +184,7 @@ const caller = () => new Caller(claudePid(), process.env.EA_HANDOVER);
 
 /** Where the settings put a new ticket of the repository, and the numbers of its open tickets on this Mac, which it can have with each setting. */
 function ticketFacts(dir: string): { ticketPlace?: Place; tickets: string[] } {
-  const tenant = tenantOfDesk(dir);
+  const tenant = knownTenantOf(dir);
   if (!tenant) return { tickets: [] };
   const ticketPlace = defaultPlace(tenantKey(tenant));
   if (ticketPlace !== 'local' && !hasNotebook()) return { ticketPlace, tickets: [] };
@@ -402,7 +403,7 @@ async function wait(args: string[]): Promise<number> {
       return [];
     }
   };
-  const tenant = tenantOfDesk(dir);
+  const tenant = () => knownTenantOf(dir);
   const inWork = () => ticketsInWork(dir);
   const claimAnswers = () => {
     const found = claimSubmission(dir);
@@ -423,11 +424,11 @@ async function wait(args: string[]): Promise<number> {
   }
   try {
     return await poll(timeout, 'nothing submitted yet', async () => {
-      const isNews = isActing() && (hasUnclaimed(dir) || hasParallelNews(dir, me) || hasStarNews(dir, me, starredNow) || hasClosedTicketNews(dir, me, tenant, inWork));
+      const isNews = isActing() && (hasUnclaimed(dir) || hasParallelNews(dir, me) || hasStarNews(dir, me, starredNow) || hasClosedTicketNews(dir, me, tenant(), inWork));
       if (isNews) await requireTerminal();
       // Herdr can take seconds, in which the desk can go to another EA, so the place on it is checked after that.
       const found = claimInPlace(dir, me, () =>
-        (isNews ? claimAnswers() ?? claimParallel(dir, me) ?? claimStars(dir, me, starredNow) ?? claimClosedTickets(dir, me, tenant, inWork) : null) ?? claimHandover(dir, me) ?? claimClose(dir));
+        (isNews ? claimAnswers() ?? claimParallel(dir, me) ?? claimStars(dir, me, starredNow) ?? claimClosedTickets(dir, me, tenant(), inWork) : null) ?? claimHandover(dir, me) ?? claimClose(dir));
       return found ? print(found) : undefined;
     });
   } finally {
