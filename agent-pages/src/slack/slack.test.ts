@@ -142,9 +142,9 @@ describe('the process', () => {
   };
   const listeners = () =>
     ['SIGTERM', 'SIGINT', 'SIGHUP', 'exit'].map((name) => process.listenerCount(name));
-  /** The `printf` of the shell writes each line on its own, so a reader can get the first one alone. */
+  /** With `cat`, because a `printf` can write each line on its own, and a reader then gets the first one alone. */
   const lines = (...types: string[]) =>
-    `/usr/bin/printf '%s\\n' ${types.map((type) => `'{"type":"${type}"}'`).join(' ')}; exec sleep 60`;
+    `/bin/cat <<'LINES'\n${types.map((type) => `{"type":"${type}"}\n`).join('')}LINES\nexec sleep 60`;
 
   it('takes all lines that come at once before it goes on, and the first of an end and a fault counts', async () => {
     const good = talkWith(lines('end', 'bad'), { bad: 'refused' });
