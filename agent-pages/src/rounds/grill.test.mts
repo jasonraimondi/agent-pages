@@ -128,7 +128,7 @@ const roundsOf = ({ dir, file }: Grill) =>
     .map(({ n, status }) => status + (existsSync(file(`${n}.delivered`)) ? '*' : ''))
     .join(', ') || 'none';
 
-it('a round answers each event in each state', { timeout: 30_000 }, async () => {
+it('a round answers each event in each state', async () => {
   const table: Record<string, string> = {};
   for (const [state, reach] of Object.entries(states)) {
     const cells: string[] = [];

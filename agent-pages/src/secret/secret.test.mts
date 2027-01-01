@@ -35,7 +35,7 @@ function program(then: string) {
   return {
     from: { url: 'http://127.0.0.1:9/', program: path },
     call: () => readFileSync(calls, 'utf8'),
-    hasRun: () => existsSync(calls) && readFileSync(calls, 'utf8').includes('PATH='),
+    waits: () => existsSync(`${path}.waits`),
   };
 }
 
@@ -85,12 +85,12 @@ it('a program that fails gives nothing, whatever it printed', async () => {
 const pidIn = (call: string) => Number(/^pid: (\d+)/.exec(call)![1]);
 
 it('a caller that is interrupted stops waiting at once, and the program gets SIGTERM', async () => {
-  const { from, call, hasRun } = program(
-    `trap 'echo ended > "$0.ended"; exit' TERM; while :; do sleep 0.05; done`,
+  const { from, call, waits } = program(
+    `trap 'echo ended > "$0.ended"; exit' TERM; : > "$0.waits"; while :; do sleep 0.05; done`,
   );
   const stop = new AbortController();
   const key = read(from, { killSignal: 'SIGKILL' }, stop.signal);
-  await vi.waitUntil(hasRun);
+  await vi.waitUntil(waits);
   const pid = pidIn(call());
   assert.isTrue(isAlive(pid));
   stop.abort();
