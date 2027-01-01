@@ -9,6 +9,7 @@ import { dirId } from '../agent-pages/store.mts';
 import { tenantPath } from '../agent-pages/tenant.mts';
 import { fakeLinear, SHOP, turnOn } from './fake-linear.mts';
 import { wav } from './media-files.mts';
+import { png } from './picture-files.mts';
 import {
   action, type Browser, caret, chrome, decision, focused, guard, installIn, linkOnOtherSite, NOTES, type Page, pasteFile, questions, settled, startBrowser,
   startPages, terminal, threeTenantBriefs, until, workstream,
@@ -1361,6 +1362,22 @@ describe('what all pages share in a browser', { concurrency: 4, skip: !chrome &&
     await idle.until(() => !('__old' in window) && document.querySelector('#q-1-a') !== null, true);
     await until(() => playing.texts('.update-banner span'), ['Update available']);
     assert.deepEqual(await playing.eval(() => [(window as any).__old, document.querySelector('audio')!.paused]), [true, false]);
+  });
+
+  test('a change to page files leaves a tab with an open viewer until he asks', async (t) => {
+    const server = await restartable(t);
+    const folder = mkdtempSync(join(tmpdir(), 'browser-pictures-'));
+    t.after(() => rmSync(folder, { recursive: true, force: true }));
+    const image = join(folder, 'after.png');
+    writeFileSync(image, png(1200, 900, 1));
+    const url = await server.round({ questions: [{ ...questions('a').questions[0], context: [{ image, label: 'After' }] }] });
+    const page = await browser.page(t, url);
+    await page.click('.picture a');
+    await page.until(() => document.querySelector('.viewer') !== null, true);
+    server.changeAssets();
+    await server.look();
+    await page.until(() => document.querySelector('.update-banner span')?.textContent, 'Update available');
+    assert.equal(await page.eval(() => document.querySelectorAll('.viewer').length), 1);
   });
 
   test('a change to page files alone reloads an idle tab, and leaves one with a caret, unsaved text or an upload until he asks', async (t) => {

@@ -44,7 +44,17 @@ A push from newer code stops the running server before it starts its own, so a p
 
 They go the way of a picture: the same fields, the folder `pictures/` and the route `api/picture`. `media.mts` takes only what both Safari and Chrome play, and Safari plays a video only from a server that answers ranges (`sendMediaIn`).
 
-A push can give an item new elements while the user listens. `Player` in `ui.js` moves the old player into them within the same drawing, because a browser stops one only when it is still off the page afterwards. So give a player no other way onto the page. It finds the old player by item and address, because two items can show the same file. A player that a fold hides pauses and keeps its place (`pauseHidden`). A tab that plays does not reload by itself.
+A push can give an item new elements while the user listens. `Player` in `ui.js` moves the old player into them within the same drawing, because a browser stops one only when it is still off the page afterwards. So give a player no other way onto the page, except in the viewer. It finds the old player by item and address, because two items can show the same file. A player that a fold hides pauses and keeps its place (`pauseHidden`). A tab that plays does not reload by itself.
+
+### The viewer
+
+A plain click on a picture, or on an attachment that is a picture, sound or video, opens it in the one `<dialog>` that `view` in `ui.js` makes. The link stays a link to the file, so a click with a key held opens a tab.
+
+- The dialog stands in `body`, outside of what a page draws, so no update takes it away or starts its player over. Its player is not a `Player`, and it goes when the dialog closes.
+- The page behind must not scroll, and Chrome keeps no place on such a page. So whatever changes a page while it may be open goes through `holdStill`, and asks `seenNow` and `hasAnchoring` in place of `elementFromPoint` and `overflow-anchor`.
+- The open viewer has an entry of its own in the history, with the address of the page and `isViewer` in its state. So Back closes the viewer and leaves the page alone. Close it only through `closeViewer`, which goes back too, and keep `history.state` when you replace an entry. An entry whose viewer is gone (Forward, or a reload) sends the user back to the page before it.
+- A tab with an open viewer does not reload by itself.
+- `sendAttachmentIn` answers ranges for a sound or video that the user attached, or Safari would not play it, and still sends it as a download to a tab.
 
 ### HTML files
 

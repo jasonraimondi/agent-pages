@@ -8,9 +8,11 @@ import type { Browser } from 'playwright';
 import { fakeLinear, issue, SHOP, turnOn } from './fake-linear.mts';
 import { MP4, wav } from './media-files.mts';
 import {
-  action, caret, decision, focused, linkOnOtherSite, NOTES, picksOfAll, questions, spots, startPages, terminal, threeKinds, until, workstream,
+  action, caret, decision, focused, linkOnOtherSite, NOTES, picksOfAll, question, questions, spots, startPages, terminal, threeKinds, until, workstream,
 } from './page-harness.mts';
+import { png } from './picture-files.mts';
 import { learnsAndSendsNothing, opensAndRuns } from './shown-files.mts';
+import { closesOnlyBeside, files, isOpen, leavesHistoryAlone } from './viewer-files.mts';
 import { button, fault, openPage, skip, startWebKit, texts } from './webkit-harness.mts';
 
 let browser: Browser;
@@ -282,6 +284,98 @@ describe('the pages in WebKit', { concurrency: 3, skip }, () => {
       await page.tap('.item > summary');
     }
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  });
+
+  test('a tap on a phone shows a picture large in the viewer, which keeps its place through a push, and a video that stops when it closes', async (t) => {
+    const pages = await startPages(t);
+    const folder = mkdtempSync(join(tmpdir(), 'webkit-viewer-'));
+    t.after(() => rmSync(folder, { recursive: true, force: true }));
+    const [screen, long] = [join(folder, 'screen.png'), join(folder, 'long.png')];
+    writeFileSync(screen, png(1179, 2556, 90));
+    writeFileSync(long, png(800, 12_000, 90));
+    const more = questions(...'cdefgh').questions;
+    const push = (headline: string) => pages.brief('viewer', workstream('a', {
+      headline, questions: [{ ...question('b'), context: [{ image: screen, label: 'The start screen' }, { image: long, label: 'The long page' }] }, ...more],
+    }));
+    const page = await openPage(t, browser, await push('One.'), 'phone');
+    const notes = page.locator('[id="a/b/notes"]');
+    await notes.fill('My own words');
+    await page.evaluate((base64) => {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))], 'motion.mp4', { type: 'video/mp4' }));
+      document.getElementById('a/b/notes')!.dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true }));
+    }, MP4.toString('base64'));
+    await page.locator('.chip a').waitFor();
+    const words = await notes.inputValue();
+    const stage = page.locator('.viewer .stage');
+    const sizes = () => page.evaluate(() => {
+      const stage = document.querySelector('.viewer .stage')!;
+      const { clientWidth, clientHeight } = stage.querySelector('img')!;
+      return { isWhole: clientHeight <= stage.clientHeight, isFullWidth: clientWidth === innerWidth, scrolls: stage.scrollHeight > stage.clientHeight };
+    });
+    const isClosed = async () => await page.locator('.viewer').count() === 0;
+
+    const [first, second] = [page.locator('.picture a').nth(0), page.locator('.picture a').nth(1)];
+    await first.tap();
+    await until(sizes, { isWhole: true, isFullWidth: false, scrolls: false });
+    for (const control of await page.locator('.viewer .bar :is(a, button)').all()) {
+      const { width, height } = (await control.boundingBox())!;
+      assert.ok(width >= 44 && height >= 44, `${await control.innerText()} is ${width} x ${height}`);
+    }
+    await stage.tap({ position: { x: 4, y: 200 } });
+    await until(isClosed, true);
+
+    await second.tap();
+    await until(sizes, { isWhole: false, isFullWidth: true, scrolls: true });
+    await stage.evaluate((e) => { e.scrollTop = 1500; });
+    const place = () => page.evaluate(() => [
+      document.querySelector('.viewer .stage')!.scrollTop, Math.round(document.querySelectorAll('.picture a')[1].getBoundingClientRect().top),
+    ]);
+    const before = await place();
+    await push('It changed. '.repeat(60));
+    await page.getByText('It changed.').first().waitFor({ state: 'attached' });
+    await until(async () => (await place()).map((at, i) => Math.abs(at - before[i]) <= 1), [true, true]);
+    assert.equal(await notes.inputValue(), words);
+    await page.getByRole('button', { name: 'Close' }).tap();
+    await until(isClosed, true);
+    assert.equal(await second.evaluate((a) => a === document.activeElement), true);
+
+    await page.locator('.chip a').tap();
+    const video = (await page.locator('.viewer video').elementHandle())!;
+    const state = () => video.evaluate((e) => [Math.round((e as HTMLVideoElement).duration), (e as HTMLVideoElement).paused]);
+    await until(state, [30, true]);
+    await video.evaluate((e) => (e as HTMLVideoElement).play());
+    await page.getByRole('button', { name: 'Close' }).tap();
+    await until(state, [30, true]);
+  });
+
+  test('only a press that begins and ends beside a picture or player closes the viewer', (t) => closesOnlyBeside(t, browser));
+  test('Back closes the viewer alone, and no way to close it leaves a step behind', (t) => leavesHistoryAlone(t, browser));
+
+  test('a tall picture scrolls by the keyboard, and a banner that goes moves nothing behind the viewer', async (t) => {
+    const pages = await startPages(t);
+    pages.herdr.snapshot();
+    const { picture } = files(t);
+    const shown = { ...question('b'), context: [picture('Long page', 600, 6000)] };
+    const page = await openPage(t, browser, await pages.brief('viewer', workstream('a', { questions: [shown, ...questions(...'cdefgh').questions] })), 'desktop');
+    const link = page.locator('.picture a');
+    const banner = (count: number) => until(() => page.locator('#attention li').count(), count);
+    pages.herdr.place('t1', '/projects/shop');
+    pages.herdr.status('t1', { app: 'agy', state: 'blocked', kind: 'permission', msg: 'one' });
+    await banner(1);
+    await link.evaluate((a) => scrollBy({ top: a.getBoundingClientRect().top - 200, behavior: 'instant' }));
+    const top = () => link.evaluate((a) => Math.round(a.getBoundingClientRect().top));
+    const before = await top();
+    await link.click();
+    await until(() => isOpen(page), true);
+    const stage = page.locator('.viewer .stage');
+    await stage.focus();
+    await page.keyboard.press('PageDown');
+    await until(() => stage.evaluate((e) => e.scrollTop > 100), true);
+    pages.herdr.status('t1', null);
+    await banner(0);
+    await sleep(200);
+    assert.ok(Math.abs(await top() - before) <= 1, `the picture was at ${before} and is at ${await top()}`);
   });
 
   test('a tap on a phone opens an HTML file of an agent in a tab of its own, and its script runs', (t) => opensAndRuns(t, browser));

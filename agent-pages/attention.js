@@ -1,7 +1,7 @@
 // The banner that says which agents of the tenant cannot go on without the user, and a notification for each one of any tenant.
 import { render } from 'preact';
 import { announce } from './pages.js';
-import { AddressButton, GoButton, html, notifyOnce } from './ui.js';
+import { AddressButton, GoButton, hasAnchoring, html, notifyOnce, seenNow } from './ui.js';
 
 const TICK_MS = 30_000;
 
@@ -48,9 +48,9 @@ function draw() {
  */
 function holdPlace(change) {
   const field = document.activeElement?.closest('textarea, input');
-  const seen = field ?? (scrollY > 0 || drawn ? document.elementFromPoint(innerWidth / 2, innerHeight / 2) : null);
+  const seen = field ?? (scrollY > 0 || drawn ? seenNow() : null);
   const top = seen?.getBoundingClientRect().top;
-  const anchored = scrollY > 0 && CSS.supports('overflow-anchor', 'auto');
+  const anchored = scrollY > 0 && hasAnchoring();
   change();
   if (seen?.isConnected && !anchored) scrollBy({ top: seen.getBoundingClientRect().top - top, behavior: 'instant' });
 }

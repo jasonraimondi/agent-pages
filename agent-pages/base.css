@@ -689,6 +689,54 @@
   .diff .sr-only { user-select: none; -webkit-user-select: none; }
   .error { color: var(--error); padding: 0.4rem 0.75rem; }
 
+  html:has(> body > .viewer) { overflow: hidden; }
+  .viewer {
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    max-height: none;
+    padding: 0;
+    border: 0;
+    color: var(--text);
+    background: var(--editor);
+  }
+  .viewer[open] { display: flex; flex-direction: column; }
+  .viewer .bar {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 1rem;
+    padding-block: max(0.4rem, env(safe-area-inset-top)) 0.4rem;
+    padding-inline: max(0.75rem, env(safe-area-inset-left)) max(0.75rem, env(safe-area-inset-right));
+    background: var(--panel);
+    border-block-end: 1px solid var(--line);
+  }
+  .viewer .bar p { flex: 1 1 16rem; max-height: 30vh; overflow: auto; margin: 0; }
+  .viewer .bar a { display: inline-flex; align-items: center; min-height: var(--tap, 1.75rem); }
+  .viewer .bar button { margin-inline-start: auto; }
+  .viewer .stage {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    place-content: safe center;
+    overflow: auto;
+    overscroll-behavior: contain;
+    container-type: size;
+    padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  .viewer .stage:focus-visible { outline-offset: -2px; }
+  /* In whole, unless that leaves it too narrow to read: then as wide as it can be, and it scrolls. */
+  .viewer img {
+    --full: min(100cqw, var(--w, 0) * 1px);
+    --whole: min(var(--full), 100cqh * var(--w, 0) / var(--h, 1));
+    display: block;
+    width: max(var(--whole), min(var(--full), (min(50cqw, 20rem) - var(--whole)) * 999));
+    height: auto;
+  }
+  .viewer video { display: block; background: #000; max-width: 100cqw; max-height: 100cqh; }
+  .viewer audio { width: min(100cqw - 2rem, 32rem); }
+
   .panel { display: grid; gap: 0.25rem; margin-block: 0.5rem; padding: 0; list-style: none; font-size: var(--fs-note); }
   .panel .why { color: var(--muted); }
   .conf, .peer { display: inline-block; padding: 0 0.35rem; font-size: var(--fs-pill); font-weight: 500; line-height: 1.4; border: 1px solid var(--line); border-radius: 3px; }

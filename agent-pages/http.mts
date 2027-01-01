@@ -40,12 +40,13 @@ export const IMAGE_TYPES: Record<string, string> = {
   '.webp': 'image/webp',
 };
 
-/** The sounds and videos that an agent can show. */
+/** The sounds and videos that a page plays. An agent can show all but a `.mov`, which the camera of an iPhone makes. */
 export const MEDIA_TYPES: Record<string, string> = {
   '.wav': 'audio/wav',
   '.mp3': 'audio/mpeg',
   '.m4a': 'audio/mp4',
   '.mp4': 'video/mp4',
+  '.mov': 'video/quicktime',
 };
 
 export class HttpError extends Error {
@@ -174,7 +175,7 @@ function rangeOf({ headers }: IncomingMessage, size: number): { start: number; e
 }
 
 /** Sends a sound or video, or the part of it that was asked for: Safari plays a video only from a server that sends parts. */
-export function sendMediaIn(req: IncomingMessage, res: ServerResponse, folder: string, path: string): void {
+export function sendMediaIn(req: IncomingMessage, res: ServerResponse, folder: string, path: string, more: Record<string, string> = {}): void {
   const { real, opened: { fd, size } } = openIn(folder, path, (file) => {
     const fd = openSync(file, constants.O_RDONLY | constants.O_NONBLOCK);
     return { fd, size: fstatSync(fd).size };
@@ -185,6 +186,7 @@ export function sendMediaIn(req: IncomingMessage, res: ServerResponse, folder: s
     'x-content-type-options': 'nosniff',
     'cache-control': 'no-store',
     'accept-ranges': 'bytes',
+    ...more,
   };
   if (range && range.start >= size) {
     closeSync(fd);
@@ -235,6 +237,12 @@ export function sendHtmlIn(res: ServerResponse, folder: string, name: string): v
     'content-security-policy': SHOWN_POLICY,
   });
   res.end(bytes);
+}
+
+/** Sends a file that the user attached: a player in a page can play it, and a tab of its own downloads all but a picture. */
+export function sendAttachmentIn(req: IncomingMessage, res: ServerResponse, folder: string, path: string): void {
+  if (Object.hasOwn(MEDIA_TYPES, extname(path).toLowerCase())) return sendMediaIn(req, res, folder, path, { 'content-disposition': 'attachment' });
+  sendFileIn(res, folder, path);
 }
 
 /** Sends a picture to show, and any other file to download. */

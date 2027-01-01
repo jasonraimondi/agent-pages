@@ -1085,7 +1085,7 @@ describe('what a brief shows in a browser', { concurrency: 4, skip: !chrome && !
     }
   });
 
-  test('a picture opens in full in a new tab, and one that does not load shows its label', async (t) => {
+  test('a picture is a link to its file for a new tab, and one that does not load shows its label', async (t) => {
     const pages = await startPages(t);
     const folder = mkdtempSync(join(tmpdir(), 'browser-pictures-'));
     t.after(() => rmSync(folder, { recursive: true, force: true }));

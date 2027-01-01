@@ -1,5 +1,5 @@
 // What the pages share to draw themselves with Preact.
-import { h } from 'preact';
+import { h, render } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import htm from 'htm';
 import { lostConnection } from './answer.mjs';
@@ -388,12 +388,24 @@ export function askLater(ask) {
   return plan;
 }
 
+/**
+ * What is in the middle of the page. The viewer covers it, so while that is open it is the link that opened it, or the
+ * card there once an update took that link away.
+ */
+export function seenNow() {
+  if (!viewer) return document.elementFromPoint(innerWidth / 2, innerHeight / 2);
+  return viewer.opener.isConnected ? viewer.opener : cardInMiddle();
+}
+
+/** Whether the browser keeps the place by itself. Chrome stops doing so for a page that the viewer keeps from scrolling. */
+export const hasAnchoring = () => !viewer && CSS.supports('overflow-anchor', 'auto');
+
 /** Keeps what the user looks at in place while `change` alters the page above it. Most browsers do so by themselves. */
 export function holdStill(change) {
-  const seen = document.elementFromPoint(innerWidth / 2, innerHeight / 2);
+  const seen = seenNow();
   const top = seen?.getBoundingClientRect().top;
   change();
-  if (seen?.isConnected && !CSS.supports('overflow-anchor', 'auto')) scrollBy(0, seen.getBoundingClientRect().top - top);
+  if (seen?.isConnected && !hasAnchoring()) scrollBy(0, seen.getBoundingClientRect().top - top);
 }
 
 const SIGNS = { added: '+', removed: '-', '': ' ' };
@@ -450,7 +462,97 @@ function Player({ item, kind, file, label }) {
   return html`<div ref=${place}></div>`;
 }
 
-const isPlaying = () => [...document.querySelectorAll('audio, video')].some((player) => !player.paused);
+const playing = () => [...document.querySelectorAll('audio, video')].filter((player) => !player.paused);
+
+/** The open viewer: the link that opened it, its dialog, and whether it `isLeaving` its entry of the history. */
+let viewer = null;
+
+/** Closes the viewer by leaving its entry of the history, as Back does. It stays until `popstate`, so that no click opens another in between. */
+function closeViewer() {
+  if (!history.state?.isViewer) return viewer.dialog.close();
+  if (viewer.isLeaving) return;
+  viewer.isLeaving = true;
+  history.back();
+}
+
+/** An entry of the viewer shows nothing without it, so Forward, or Back from a later entry, goes on to the page before it. */
+function followHistory() {
+  if (!history.state?.isViewer) viewer?.dialog.close();
+  else if (!viewer) history.back();
+}
+globalThis.window?.addEventListener('popstate', followHistory);
+
+/** One picture, video or sound over the whole page. Its `thumbnail` tells the size of a picture before the file is here. */
+function Viewer({ kind, href, label, thumbnail }) {
+  const [size, setSize] = useState(thumbnail);
+  const [isBroken, setBroken] = useState(false);
+  const fail = () => setBroken(true);
+  const pressed = useRef(null);
+  const notePress = (e) => {
+    pressed.current = e.target;
+    // A press on selected content would drag the selection, and never become a click.
+    getSelection().removeAllRanges();
+  };
+  // The click of a press that ends on another element goes to the parent of both. The second click of a double click belongs to the link that opened this.
+  const closeBeside = ({ currentTarget: stage, clientX, clientY, detail }) => {
+    if (pressed.current === stage && document.elementFromPoint(clientX, clientY) === stage && detail < 2) closeViewer();
+  };
+  return html`
+    <div class="bar">
+      <p>${label}</p>
+      <a href=${href} target="_blank" rel="noreferrer">Open the raw file</a>
+      <button type="button" autofocus onClick=${closeViewer}>Close</button>
+    </div>
+    <div class="stage" tabindex=${kind === 'image' ? 0 : null} onPointerDownCapture=${notePress} onClick=${closeBeside}>
+      ${isBroken ? html`<p role="alert">This file did not load.</p>`
+        : kind === 'image' ? html`
+          <img src=${href} alt=${label} style=${size?.naturalWidth ? { '--w': size.naturalWidth, '--h': size.naturalHeight } : {}}
+            onLoad=${({ currentTarget: { naturalWidth, naturalHeight } }) => setSize({ naturalWidth, naturalHeight })} onError=${fail} />
+        `
+        : h(kind, { src: href, controls: true, preload: 'metadata', playsInline: true, 'aria-label': label, onError: fail })}
+    </div>
+  `;
+}
+
+/** Gives the focus back to what opened the viewer, or to the link to the same file that an update put in its place. */
+function focusBack({ opener }) {
+  // The workstream that the user went to can have taken it. Safari gives it to `main` when he clicks a link.
+  if (!document.activeElement.matches('body, main')) return;
+  const same = [...document.querySelectorAll('main a')].filter((a) => a.href === opener.href);
+  for (const place of [opener, ...same, document.querySelector('main')]) {
+    place.focus({ preventScroll: true });
+    if (document.activeElement === place) return;
+  }
+}
+
+/** Opens the file of a link in the viewer. A click that asks for a tab or window is left to the browser. */
+function view(e, kind, label) {
+  if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  e.preventDefault();
+  const opener = e.currentTarget;
+  if (kind !== 'image') for (const player of playing()) player.pause();
+  // Outside of what the page draws, so that no update can take it away.
+  const dialog = document.createElement('dialog');
+  dialog.className = 'viewer';
+  dialog.ariaLabel = label;
+  viewer = { opener, dialog };
+  render(html`<${Viewer} kind=${kind} href=${opener.href} label=${label} thumbnail=${opener.querySelector('img')} />`, dialog);
+  dialog.addEventListener('cancel', (e) => {
+    e.preventDefault();
+    closeViewer();
+  });
+  dialog.addEventListener('close', () => {
+    const closed = viewer;
+    viewer = null;
+    dialog.remove();
+    focusBack(closed);
+    // Chrome can close a dialog without asking first.
+    if (history.state?.isViewer && !closed.isLeaving) history.back();
+  });
+  document.body.append(dialog);
+  dialog.showModal();
+  history.pushState({ ...history.state, isViewer: true }, '');
+}
 
 const isTall = ({ picture }) => Boolean(picture) && picture.height > picture.width;
 
@@ -470,7 +572,7 @@ function Figure({ item, context }) {
     return html`
       <figure class=${isTall(context) ? 'picture tall' : 'picture'}>
         <figcaption>${caption}</figcaption>
-        <a href=${picture.href} target="_blank" rel="noreferrer">
+        <a href=${picture.href} target="_blank" rel="noreferrer" onClick=${(e) => view(e, 'image', caption)}>
           <img key=${picture.href} src=${picture.href} alt=${caption} width=${picture.width} height=${picture.height} />
         </a>
       </figure>
@@ -624,6 +726,10 @@ export function removeMarker(notes, marker) {
   return text;
 }
 
+/** How the viewer shows an attachment, or undefined for a file that opens in a tab. */
+const viewerKind = ({ kind, name }) =>
+  kind === 'image' ? 'image' : /\.(mp4|mov)$/i.test(name) ? 'video' : /\.(wav|mp3|m4a)$/i.test(name) ? 'audio' : undefined;
+
 /** Renders chips for attachments whose markers remain in `notes`, with optional remove buttons. */
 export function AttachmentChips({ attachments, notes, onRemove }) {
   const shown = (attachments ?? []).filter((a) => notes.includes(a.marker));
@@ -632,7 +738,7 @@ export function AttachmentChips({ attachments, notes, onRemove }) {
     <div class="chips">
       ${shown.map((a) => html`
         <span class="chip" key=${a.marker}>
-          <a href=${a.href} target="_blank" rel="noreferrer">
+          <a href=${a.href} target="_blank" rel="noreferrer" onClick=${viewerKind(a) && ((e) => view(e, viewerKind(a), a.marker))}>
             ${a.kind === 'image' ? html`<img alt="" src=${a.href} />` : null}
             <span>${a.marker}</span>
           </a>
@@ -710,13 +816,15 @@ function isInSight(card) {
   return card.getBoundingClientRect().bottom >= edge + LEAST_SEEN_PX;
 }
 
+const cardInMiddle = () => cards().findLast((card) => card.getBoundingClientRect().top <= innerHeight / 2);
+
 /**
  * Where the user is: at the card in the middle of the screen, or below the last one before it. The top of the first
  * stays in place, and the bottom of the second, because it can fold above what the user reads.
  */
 function placeNow() {
   const middle = innerHeight / 2;
-  const card = cards().findLast((c) => c.getBoundingClientRect().top <= middle);
+  const card = cardInMiddle();
   if (!card) return { hash: location.hash, scrollY };
   const box = card.getBoundingClientRect();
   const edge = box.bottom < middle ? 'bottom' : 'top';
@@ -748,6 +856,7 @@ const SCROLL_REST_MS = 150;
 export function rememberPlace() {
   history.scrollRestoration = 'manual';
   let place = history.state?.place;
+  followHistory();
   let isDrawn = false;
   let timer;
   function note() {
@@ -854,7 +963,7 @@ export function connectEvents({ channel, current, onOpen, onLinks, onMessage, on
     }
     // Once the page offers the update, the reload is the user's: it would come while he reads, or while the server is away.
     if (assets === initialAssets || updateShown) return;
-    if (!isDirty?.() && !isTyping() && !isPicking && !isPlaying()) {
+    if (!isDirty?.() && !isTyping() && !isPicking && !playing().length && !viewer) {
       location.reload();
     } else {
       updateShown = true;
