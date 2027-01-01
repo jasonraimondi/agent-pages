@@ -15,6 +15,7 @@ import { sourceLink } from './Reference.view.tsx';
 export function WorkstreamView({
   ws,
   headingId,
+  reportClass,
   open,
   status,
   aside,
@@ -47,6 +48,7 @@ export function WorkstreamView({
         <span className="waiting" hidden={open === 0}>{`${open} waiting on you`}</span>
       </header>
       <p className="headline">{rich(ws.headline)}</p>
+      {ws.report ? <p className={reportClass}>{ws.report}</p> : null}
       <Pulls id={ws.id} />
       <linear.TicketStates ws={ws} />
       <Threads ws={ws} />

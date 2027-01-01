@@ -1,3 +1,4 @@
+import { report } from '../src/pulls/report.ts';
 import { liveWaiters } from '../waiter.ts';
 import { recordChecks } from '../src/pulls/news.ts';
 import { choose, enabled, lines, pulls, urls } from '../src/pulls/pulls.ts';
@@ -1188,6 +1189,7 @@ const view = (id: string, dir: string, site: Site, all: string | null) => {
       const count = counts.get(ws.id) ?? 0;
       return {
         ...ws,
+        report: report(ws),
         sessions: ws.sessions.map((s) => ({ ...s, ...addressOf(s.terminal) })),
         ...(handoff && { handoff: { path: handoff, href: ofWorkstream('handoff', ws) } }),
         ...((count > 0 || unreadable > 0) && {

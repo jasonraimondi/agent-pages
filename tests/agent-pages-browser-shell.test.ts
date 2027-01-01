@@ -38,8 +38,8 @@ describe('what all pages share in a browser', { concurrency: 4, skip: !chrome &&
     assert.equal(await page.eval(() => document.querySelector<HTMLInputElement>('#waits')!.checked), false);
     await page.click('#waits');
     await page.until(() => document.querySelector('#waits')?.getAttribute('aria-disabled'), 'false');
-    await page.eval(() => location.reload());
-    await page.until(() => document.querySelector<HTMLInputElement>('#waits')?.checked, true);
+    await page.eval(() => { document.body.dataset.old = 'yes'; location.reload(); });
+    await page.until(() => !document.body?.dataset.old && document.querySelector<HTMLInputElement>('#waits')?.checked, true);
   });
 
   const tenantCircles = (page: Page) => page.eval(() =>

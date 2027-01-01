@@ -342,5 +342,8 @@ export function lines(links: string[], done: boolean, now = Date.now()) {
     : rows.length
       ? 'From GitHub, ' + (age ? age + ' min ago' : 'just now')
       : '';
-  return { rows: shown, time };
+  return {
+    rows: shown.map(({ url, label, icon, text, warning }) => ({ url, label, icon, text, warning })),
+    time,
+  };
 }

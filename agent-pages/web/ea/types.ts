@@ -32,6 +32,7 @@ export type Card = Pick<
   })[];
   sessions: (Workstream['sessions'][number] & { address?: string })[];
   sources: (Workstream['sources'][number] & { href: string })[];
+  report?: string;
   handoff?: { path: string; href: string };
   status: Workstream['status'] | 'talk' | 'request' | 'off' | 'left';
   threads?: { id: string; url: string }[];
