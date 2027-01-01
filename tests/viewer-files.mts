@@ -51,6 +51,8 @@ export async function closesOnlyBeside(t: TestContext, browser: Browser) {
   await attach(page, 'shot.png', 'image/png', png(400, 300, 90));
   await attach(page, 'motion.mp4', 'video/mp4', MP4);
   await attach(page, 'mix.wav', 'audio/wav', wav(30));
+  // WebKit without a screen on Linux never answers once a picture is dragged. Chrome, and WebKit on a Mac, cover it.
+  const hangsOnImageDrag = process.platform === 'linux' && browser.browserType().name() === 'webkit';
   for (const [i, kind] of [[1, 'video'], [2, 'audio'], [0, 'img']] as const) {
     const open = async () => {
       await page.locator('.chip a').nth(i).click();
@@ -68,7 +70,7 @@ export async function closesOnlyBeside(t: TestContext, browser: Browser) {
     };
     const { box, middle, beside } = await open();
     const low = [12, 20, 28].map((up) => ({ x: middle.x, y: box.y + box.height - up }));
-    for (const from of [middle, ...low]) {
+    for (const from of kind === 'img' && hangsOnImageDrag ? [] : [middle, ...low]) {
       await drag(from, beside);
       assert.equal(await isOpen(page), true, `${kind}: from ${from.y - box.y} of ${box.height} to beside it`);
     }
