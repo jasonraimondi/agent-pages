@@ -19,7 +19,7 @@ export type Work = {
 export type TicketWork = Work & {
   tickets?: string[];
   tasks: { state: string }[];
-  questions: { draft?: { ticket?: string } }[];
+  questions: { draft?: { ticket?: string; title?: string } }[];
   isTicketCard?: boolean;
 };
 export type BriefView = {
