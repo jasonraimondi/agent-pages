@@ -447,7 +447,7 @@ describe('an item that the user puts off in a browser', { concurrency: 4, skip: 
     await page.tap('[data-answer="a/q"] [aria-label="Clear selection"]');
     await page.tap(LATER('a/q'));
     await page.idle();
-    assert.deepEqual(await button(page, 'a/q'), ['false', 'false', 'Saved']);
+    await until(() => button(page, 'a/q'), ['false', 'false', 'Saved']);
     await page.eval(() => (window as any).wake());
     await page.tap(LATER('a/q'));
     await until(async () => (await places(page)).includes('later q'), true);
