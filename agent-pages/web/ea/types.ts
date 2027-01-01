@@ -1,10 +1,13 @@
+import type { Shown } from '../../excerpt.ts';
 import type { ReactNode } from 'react';
 import type { Workstream, BriefQuestion } from '../../ea/brief.ts';
 import type { OffBrief } from '../../ea/conversation.ts';
-import type { Desk, Asked } from '../../src/answers/desk.ts';
-import type { Links } from '../../server.ts';
+import type { Desk, Asked, Kept } from '../../src/answers/desk.ts';
+import type { AgentPane } from '../../hosts.ts';
+import type { Memory } from '../../ea/memory.ts';
+import type { Related, Links } from '../../server.ts';
 import type { Unread } from '../../unread.ts';
-import type { EaState } from '../../ea/launch.ts';
+import type { EaState, HandoverNews } from '../../ea/launch.ts';
 import type { Upload } from '../shared/uploads.ts';
 import type { AttachmentView } from '../../attach.ts';
 import type { emptyAnswer } from '../../answer.mjs';
@@ -21,11 +24,15 @@ export type Card = Pick<
   | 'settled'
   | 'headline'
   | 'nextStep'
-  | 'tasks'
-  | 'sessions'
-  | 'sources'
   | 'progress'
 > & {
+  tasks: (Workstream['tasks'][number] & {
+    after: string[];
+    inWork?: { since: number; changed: number };
+  })[];
+  sessions: (Workstream['sessions'][number] & { address?: string })[];
+  sources: (Workstream['sources'][number] & { href: string })[];
+  handoff?: { path: string; href: string };
   status: Workstream['status'] | 'talk' | 'request' | 'off' | 'left';
   threads?: { id: string; url: string }[];
   conversation?: Work['conversation'];
@@ -35,25 +42,36 @@ export type Card = Pick<
 };
 type OffCard = Omit<OffBrief, 'conversation'> & { conversation: NonNullable<Work['conversation']> };
 export type ExtraCard = OffCard | { id: string; name: string; status: 'off' };
-export type BriefView = Pick<Desk, 'notes' | 'drafts' | 'sent' | 'undone' | 'kept'> &
-  Pick<TalkView, 'maxMessage' | 'ticketPlaces' | 'saved' | 'now' | 'lostLines'> & {
-  n: number;
-  title: string;
-  newsIn?: number;
-  workstreams: Card[];
-  offBrief?: OffCard[];
-  links: Links;
-  ticketWork?: Record<string, string>;
-  ticketPlace?: Place;
-  folded?: Record<string, string>;
-  unread: Unread | null;
-  attachments?: AttachmentView[];
-  starred: string[];
-  later: string[];
-  parallel?: boolean;
-  submitKeys?: string[];
+export type BriefView = Pick<Desk, 'notes' | 'drafts' | 'sent' | 'undone'> &
+  Pick<TalkView, 'maxMessage' | 'ticketPlaces' | 'saved' | 'lostLines'> & {
+    n: number;
+    title: string;
+    now: number;
+    summary: string;
+    asOf?: string;
+    oldest?: string | null;
+    agentPane?: Pick<AgentPane, 'host' | 'id' | 'label'> & { address?: string };
+    contexts: Record<string, Shown[]>;
+    kept?: (Omit<Kept, 'attachments'> & { attachments?: AttachmentView[] })[];
+    related: Record<string, (Related & { page: string })[]>;
+    newsIn?: number;
+    workstreams: Card[];
+    offBrief?: OffCard[];
+    links: Links;
+    ticketWork?: Record<string, string>;
+    ticketPlace?: Place;
+    folded?: Record<string, string>;
+    unread: (Unread & { workstreams: string[] }) | null;
+    attachments?: AttachmentView[];
+    starred: string[];
+    later: string[];
+    parallel?: boolean;
+    submitKeys?: string[];
+  };
+export type Agent = EaState & {
+  memory?: Memory | null;
+  handover?: HandoverNews & { links?: Links };
 };
-export type Agent = EaState & { handover?: { links?: Links } };
 export type Item = Asked['item'] & { draft?: BriefQuestion['draft'] };
 export type Dropped = {
   name: string;
@@ -71,12 +89,9 @@ type Target = {
   uploadError: string;
   uploads: Set<Upload>;
   failed: { name: string }[];
-  attachments: ReturnType<typeof emptyAnswer>['attachments'];
+  attachments: AttachmentView[];
 };
-export type Answer = Omit<
-  ReturnType<typeof emptyAnswer>,
-  'item' | 'sent' | 'held' | 'attachments'
-> &
+export type Answer = Omit<ReturnType<typeof emptyAnswer>, 'item' | 'sent' | 'held' | 'attachments'> &
   Target & {
     key: string;
     kind: Asked['kind'];

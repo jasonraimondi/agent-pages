@@ -1,3 +1,4 @@
+import type { Status } from '../shared/events.ts';
 import { refreshAttention } from '../shell/attention.js';
 import { refreshPages } from '../shell/pages.js';
 import { conflicts } from '../../answer.mjs';
@@ -11,7 +12,7 @@ import { view } from './brief.ts';
 import { askEaLater, load } from './loading.ts';
 import { refused, sending, anyConflict, anyUnsaved, anyFailing, uploadTargets } from './submit.ts';
 
-export let connectionStatus = 'connecting';
+export let connectionStatus: Status = 'connecting';
 export let updateAvailable = false;
 
 export function startDesk(redraw: () => void) {
