@@ -1,0 +1,10 @@
+# No install script of a package runs, and a version waits a week before it is taken.
+ignoreScripts: true
+minimumReleaseAge: 10080
+saveExact: true
+verifyDepsBeforeRun: error
+
+# vite-plus brings its own Vite and Vitest, and every other package has to use the same copies.
+overrides:
+  vite@*: npm:@voidzero-dev/vite-plus-core@8.4.5000
+  vitest@*: 5.1.2

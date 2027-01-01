@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFile, execFileSync, spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -13,11 +13,29 @@ import { guardScratch, until } from './page-harness.mts';
 const repository = join(import.meta.dirname, '..');
 const PARSER = 'invented-parser';
 const LINTER = 'invented-linter';
+const { packageManager } = JSON.parse(readFileSync(join(repository, 'package.json'), 'utf8'));
+/** The first document of the lockfile, which pins the files of pnpm itself. */
+const PINNED_PNPM = readFileSync(join(repository, 'pnpm-lock.yaml'), 'utf8').match(/^---$.*?^---$/ms)![0];
+/** The pnpm of that version itself, because the one on the PATH can be a shim that needs the real home. */
+const pnpm = execFileSync('pnpm', ['--config.verify-deps-before-run=false', 'exec', 'sh', '-c', 'echo "$npm_execpath"'],
+  { cwd: repository, encoding: 'utf8' }).trim();
 
 /** Packed after everything else, so only a complete package has it. */
 const LAST_FILE = 'last.js';
 
 type Versions = Record<string, string>;
+
+/** A package `pnpm` of the version that the checkout names, which only runs the real one. */
+function packPnpm(folder: string, tarball: string) {
+  const version = packageManager.split('@')[1];
+  const manifest = { name: 'pnpm', version, bin: { pnpm: 'pnpm' } };
+  mkdirSync(join(folder, 'package'), { recursive: true });
+  writeFileSync(join(folder, 'package/package.json'), JSON.stringify(manifest));
+  writeFileSync(join(folder, 'package/pnpm'), `#!/bin/sh\nexec '${pnpm}' "$@"\n`, { mode: 0o755 });
+  const file = execFileSync('tar', ['czf', '-', '-C', folder, 'package'], { env: { ...process.env, COPYFILE_DISABLE: '1' } });
+  const integrity = `sha512-${createHash('sha512').update(file).digest('base64')}`;
+  return { file, metadata: { name: 'pnpm', 'dist-tags': { latest: version }, versions: { [version]: { ...manifest, dist: { tarball, integrity } } } } };
+}
 
 /** Checkouts of the pages that need invented packages, a registry of this machine that has them, and one page server. */
 async function setUp(t: TestContext) {
@@ -32,7 +50,18 @@ async function setUp(t: TestContext) {
 
   const asked: string[] = [];
   let answer: 'packages' | 'slowly' | 'halves' | 'errors' | 'nothing' = 'packages';
+  const released: Record<string, Record<string, { dist: object; time: string }>> = {};
+  let releasedAt = '2026-01-01T00:00:00.000Z';
   const registry = createServer((req, res) => {
+    if (req.url === '/pnpm') return res.end(JSON.stringify(packedPnpm.metadata));
+    if (req.url === '/pnpm.tgz') return res.end(packedPnpm.file);
+    const versions = Object.entries(released[req.url!.slice(1)] ?? {});
+    if (versions.length > 0) return res.end(JSON.stringify({
+      name: req.url!.slice(1),
+      'dist-tags': { latest: versions.at(-1)![0] },
+      versions: Object.fromEntries(versions.map(([version, { dist }]) => [version, { name: req.url!.slice(1), version, dist }])),
+      time: Object.fromEntries(versions.map(([version, { time }]) => [version, time])),
+    }));
     asked.push(req.url!);
     const file = join(scratch, 'registry', req.url!);
     if (answer === 'nothing') return;
@@ -44,6 +73,7 @@ async function setUp(t: TestContext) {
   registry.listen(0, '127.0.0.1');
   await once(registry, 'listening');
   const address = `http://127.0.0.1:${(registry.address() as AddressInfo).port}`;
+  const packedPnpm = packPnpm(join(scratch, 'packed-pnpm'), `${address}/pnpm.tgz`);
 
   const env = {
     HOME: scratch,
@@ -54,6 +84,9 @@ async function setUp(t: TestContext) {
     npm_config_cache: join(scratch, 'cache'),
     npm_config_registry: address,
     npm_config_fetch_retries: '0',
+    pnpm_config_store_dir: join(scratch, 'store'),
+    pnpm_config_registry: address,
+    pnpm_config_fetch_retries: '0',
   };
   const run = (command: string, args: string[], extra = {}) => new Promise<{ code: number; output: string }>((resolve) => {
     execFile(command, args, { cwd: scratch, env: { ...env, ...extra } }, (err, stdout, stderr) =>
@@ -76,22 +109,28 @@ async function setUp(t: TestContext) {
       execFileSync('tar', ['czf', packed, '-C', dirname(source), ...files], { env: { ...process.env, COPYFILE_DISABLE: '1' } });
     }
     const integrity = `sha512-${createHash('sha512').update(readFileSync(packed)).digest('base64')}`;
-    return { version, resolved: `${address}/${file}`, integrity, hasInstallScript: true };
+    (released[name] ??= {})[version] = { dist: { integrity, tarball: `${address}/${file}` }, time: releasedAt };
+    return `{integrity: ${integrity}, tarball: ${address}/${file}}`;
   };
   const lock = (root: string, dependencies: Versions, devDependencies: Versions = {}) => {
-    const manifest = { name: 'invented-checkout', private: true, dependencies, devDependencies };
-    const entries = (versions: Versions, extra = {}) => Object.entries(versions)
-      .map(([name, version]) => [`node_modules/${name}`, { ...pack(name, version), ...extra }]);
-    writeFileSync(join(root, 'package.json'), JSON.stringify(manifest));
-    writeFileSync(join(root, 'package-lock.json'), JSON.stringify({
-      name: manifest.name, lockfileVersion: 3, requires: true,
-      packages: { '': manifest, ...Object.fromEntries([...entries(dependencies), ...entries(devDependencies, { dev: true })]) },
-    }));
+    writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'invented-checkout', private: true, packageManager, dependencies, devDependencies }));
+    const all = Object.entries({ ...dependencies, ...devDependencies });
+    const importer = (kind: string, versions: Versions) => Object.keys(versions).length === 0 ? [] : [`    ${kind}:`,
+      ...Object.entries(versions).flatMap(([name, version]) => [`      ${name}:`, `        specifier: ${version}`, `        version: ${version}`])];
+    writeFileSync(join(root, 'pnpm-lock.yaml'), [
+      PINNED_PNPM, "lockfileVersion: '9.0'", 'settings:', '  autoInstallPeers: true', '  excludeLinksFromLockfile: false',
+      'importers:', all.length === 0 ? '  .: {}' : '  .:',
+      ...importer('dependencies', dependencies), ...importer('devDependencies', devDependencies),
+      'packages:', ...all.flatMap(([name, version]) => [`  ${name}@${version}:`, `    resolution: ${pack(name, version)}`]),
+      'snapshots:', ...all.map(([name, version]) => `  ${name}@${version}: {}`), '',
+    ].join('\n'));
   };
   const checkout = (name: string, dependencies: Versions, devDependencies?: Versions) => {
     const root = join(scratch, name);
     cpSync(join(repository, 'agent-pages'), join(root, 'agent-pages'), { recursive: true });
-    cpSync(join(repository, '.npmrc'), join(root, '.npmrc'));
+    // The overrides are for real packages, and pnpm refuses a lockfile without them.
+    const [settings] = readFileSync(join(repository, 'pnpm-workspace.yaml'), 'utf8').split(/^overrides:$/m);
+    writeFileSync(join(root, 'pnpm-workspace.yaml'), settings);
     lock(root, dependencies, devDependencies);
     return root;
   };
@@ -120,6 +159,7 @@ async function setUp(t: TestContext) {
   return {
     scratch, bin, env, asked, run, lock, checkout, cli, serverPid,
     answerWith: (next: typeof answer) => { answer = next; },
+    releaseAt: (time: Date) => { releasedAt = time.toISOString(); },
     install: (root: string, extra = {}) => run('bash', [join(root, 'agent-pages/install.sh')], extra),
     pushArgs: (desk: string) => ['brief', join(scratch, desk), brief],
     push: (root: string, desk: string) => cli(root, 'brief', join(scratch, desk), brief),
@@ -132,7 +172,7 @@ const installedVersion = (root: string, name = PARSER) =>
 
 const isComplete = (root: string) => existsSync(join(root, 'node_modules', PARSER, LAST_FILE));
 
-const INSTALLED_CHECKOUT = ['.npmrc', 'agent-pages', 'node_modules', 'package-lock.json', 'package.json'];
+const INSTALLED_CHECKOUT = ['agent-pages', 'node_modules', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml'];
 
 /** Makes only the server need the package, so without a check the command would stop the old server first. */
 function importInServer(root: string) {
@@ -199,6 +239,7 @@ test('a server whose code does not load does not replace the running one, and th
 test('each half-finished or old install is refused, and the installer repairs it', async (t) => {
   const { scratch, checkout, cli, install, lock, env, asked, answerWith } = await setUp(t);
   const modules = (root: string) => join(root, 'node_modules');
+  const listOf = (root: string) => join(modules(root), '.pnpm/lock.yaml');
   const killInstall = async (root: string, when: () => boolean) => {
     const installer = spawn('bash', [join(root, 'agent-pages/install.sh')], { detached: true, env, stdio: 'ignore' });
     await until(when, true);
@@ -208,19 +249,21 @@ test('each half-finished or old install is refused, and the installer repairs it
   };
   const states: Record<string, (root: string) => void | Promise<void>> = {
     'the lockfile moved on': (root) => lock(root, { [PARSER]: '2.0.0' }),
-    'the list of npm is gone': (root) => rmSync(join(modules(root), '.package-lock.json')),
-    'the folder of the package is gone': (root) => rmSync(join(modules(root), PARSER), { recursive: true }),
-    'the list of npm is newer than the files': (root) => {
-      const kept = join(scratch, 'kept');
-      cpSync(join(modules(root), PARSER), kept, { recursive: true, preserveTimestamps: true });
-      lock(root, { [PARSER]: '2.0.0' });
-      cpSync(join(root, 'package-lock.json'), join(modules(root), '.package-lock.json'));
-      rmSync(join(modules(root), PARSER), { recursive: true });
-      renameSync(kept, join(modules(root), PARSER));
+    'the install is one of npm': (root) => {
+      rmSync(modules(root), { recursive: true });
+      mkdirSync(join(modules(root), PARSER), { recursive: true });
+      writeFileSync(join(modules(root), PARSER, 'package.json'), JSON.stringify({ name: PARSER, version: '1.0.0' }));
+      writeFileSync(join(modules(root), '.package-lock.json'), JSON.stringify({ lockfileVersion: 3, packages: {} }));
     },
-    'the list of npm names other bytes': (root) => {
-      const list = join(modules(root), '.package-lock.json');
-      writeFileSync(list, readFileSync(list, 'utf8').replace('sha512-', 'sha512-other'));
+    'the list of pnpm is gone': (root) => rmSync(listOf(root)),
+    'the link to the package is gone': (root) => rmSync(join(modules(root), PARSER)),
+    'the folder of the package is gone': (root) => rmSync(realpathSync(join(modules(root), PARSER)), { recursive: true }),
+    'the list of pnpm is newer than the files': (root) => {
+      lock(root, { [PARSER]: '2.0.0' });
+      cpSync(join(root, 'pnpm-lock.yaml'), listOf(root));
+    },
+    'the list of pnpm names other bytes': (root) => {
+      writeFileSync(listOf(root), readFileSync(listOf(root), 'utf8').replace('sha512-', 'sha512-other'));
     },
     'the install was killed before the package came': async (root) => {
       lock(root, { [PARSER]: '3.0.0' });
@@ -228,12 +271,11 @@ test('each half-finished or old install is refused, and the installer repairs it
       const before = asked.length;
       await killInstall(root, () => asked.length > before);
     },
-    'the install was killed while it unpacked': async (root) => {
+    'the install was killed while the package came': async (root) => {
       lock(root, { [PARSER]: '4.0.0' });
       answerWith('halves');
-      const unpacked = () => readdirSync(root, { recursive: true, encoding: 'utf8' })
-        .some((path) => path.endsWith(join(PARSER, 'filler')) && !existsSync(join(root, dirname(path), LAST_FILE)));
-      await killInstall(root, unpacked);
+      const before = asked.length;
+      await killInstall(root, () => asked.length > before && existsSync(join(root, 'node_modules.new')));
     },
   };
   for (const [state, damage] of Object.entries(states)) {
@@ -256,7 +298,7 @@ test('of two installs at once, the second waits for the first and then has nothi
   const { scratch, checkout, install, asked, answerWith } = await setUp(t);
   const root = checkout('new', { [PARSER]: '1.0.0' });
   answerWith('slowly');
-  const installs = await Promise.all(['one', 'two'].map((cache) => install(root, { npm_config_cache: join(scratch, cache) })));
+  const installs = await Promise.all(['one', 'two'].map((store) => install(root, { pnpm_config_store_dir: join(scratch, store) })));
   assert.deepEqual(installs.map(({ code }) => code), [0, 0], installs.map(({ output }) => output).join());
   assert.equal(installs.filter(({ output }) => output.includes('Waiting for another install')).length, 1);
   assert.ok(isComplete(root));
@@ -276,12 +318,12 @@ test('a failed install keeps the old packages and the lockfile, and the commands
   const root = checkout('new', { [PARSER]: '1.0.0' });
   assert.equal((await install(root)).code, 0);
   lock(root, { [PARSER]: '2.0.0' });
-  const lockfile = readFileSync(join(root, 'package-lock.json'), 'utf8');
+  const lockfile = readFileSync(join(root, 'pnpm-lock.yaml'), 'utf8');
   answerWith('errors');
   assert.notEqual((await install(root)).code, 0);
   assert.deepEqual(readdirSync(root).sort(), INSTALLED_CHECKOUT);
   assert.equal(installedVersion(root), '1.0.0');
-  assert.equal(readFileSync(join(root, 'package-lock.json'), 'utf8'), lockfile);
+  assert.equal(readFileSync(join(root, 'pnpm-lock.yaml'), 'utf8'), lockfile);
   assert.equal((await cli(root, '--help')).code, 78);
 });
 
@@ -295,14 +337,42 @@ test('the installer takes only what the pages need to run, and runs no script of
   assert.equal(existsSync(join(scratch, 'install-script-ran')), false);
 });
 
-test('the installer does not start npm while the pages need no package, or have them all', async (t) => {
+test('the installer refuses a version that is younger than a week, and keeps the old packages', async (t) => {
+  const { checkout, install, lock, releaseAt } = await setUp(t);
+  const root = checkout('new', { [PARSER]: '1.0.0' });
+  assert.equal((await install(root)).code, 0);
+  releaseAt(new Date(Date.now() - 6 * 24 * 60 * 60 * 1000));
+  lock(root, { [PARSER]: '2.0.0' });
+  const refused = await install(root);
+  assert.notEqual(refused.code, 0);
+  assert.match(refused.output, /minimumReleaseAge/i);
+  assert.equal(installedVersion(root), '1.0.0');
+});
+
+test('a package that only another package needs is checked and installed too', async (t) => {
+  const { scratch, checkout, cli, install } = await setUp(t);
+  const root = checkout('new', { [PARSER]: '1.0.0' }, { [LINTER]: '1.0.0' });
+  const lockfile = join(root, 'pnpm-lock.yaml');
+  writeFileSync(lockfile, readFileSync(lockfile, 'utf8')
+    .replace(`${PARSER}@1.0.0: {}`, `${PARSER}@1.0.0:\n    dependencies:\n      ${LINTER}: 1.0.0`));
+  const { code, output } = await install(root);
+  assert.equal(code, 0, output);
+  const beside = join(realpathSync(join(root, 'node_modules', PARSER)), '..', LINTER);
+  assert.ok(existsSync(join(beside, LAST_FILE)));
+  rmSync(beside);
+  const refused = await cli(root, '--help');
+  assert.equal(refused.code, 78, refused.output);
+  assert.match(refused.output, /: invented-linter\./);
+});
+
+test('the installer does not start pnpm while the pages need no package, or have them all', async (t) => {
   const { scratch, checkout, install } = await setUp(t);
   const complete = checkout('complete', { [PARSER]: '1.0.0' });
   assert.equal((await install(complete)).code, 0);
   const missing = checkout('missing', { [PARSER]: '1.0.0' });
   const optional = checkout('optional', {}, { [LINTER]: '1.0.0' });
-  const lockfile = join(optional, 'package-lock.json');
-  writeFileSync(lockfile, readFileSync(lockfile, 'utf8').replace('"dev":true', '"optional":true'));
+  const lockfile = join(optional, 'pnpm-lock.yaml');
+  writeFileSync(lockfile, readFileSync(lockfile, 'utf8').replace('devDependencies:', 'optionalDependencies:'));
 
   const [global, old, pinned] = ['global', 'old', 'pinned'].map((name) => join(scratch, name));
   const script = (folder: string, name: string, body: string) => {
@@ -310,14 +380,15 @@ test('the installer does not start npm while the pages need no package, or have 
     writeFileSync(join(folder, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
   };
   script(global, 'node', `exec '${process.execPath}' "$@"`);
-  script(global, 'npm', 'echo "npm started"; mkdir node_modules');
+  script(global, 'npm', `echo '${global}/pnpm'`);
+  script(global, 'pnpm', 'echo "pnpm started"; mkdir node_modules');
   script(old, 'node', 'echo "node is too old" >&2; exit 1');
   script(old, 'npm', 'echo "npm started"');
   script(pinned, 'mise', `shift 6; PATH='${global}':$PATH exec "$@"`);
   const installWith = (folder: string, root: string) => install(root, { PATH: `${folder}:/usr/bin:/bin` });
 
   const empty = await installWith(pinned, missing);
-  assert.match(empty.output, /npm started/);
+  assert.match(empty.output, /pnpm started/);
   assert.match(empty.output, /invented-parser/);
   assert.equal(empty.code, 78);
   assert.deepEqual(await installWith(old, missing), { code: 1, output: 'node is too old\n' });

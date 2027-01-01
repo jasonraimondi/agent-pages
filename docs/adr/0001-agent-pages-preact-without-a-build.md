@@ -1,5 +1,7 @@
 # Agent pages use vendored Preact and htm, with no build step
 
+Status: superseded by ADR 0003, which allows a build step. The page scripts still work this way until React replaces them.
+
 The agent pages kept typed text alive across server pushes with hand-written DOM bookkeeping, which made every change to a card costly. The page scripts now use Preact with `htm` templates, loaded through an import map from copies tracked in `agent-pages/vendor/`, so the checkout still serves each file as written and an edit needs no rebuild.
 
 `package.json` locks the development tools and the versions of the vendored libraries, and a test holds the copies equal to the packages. ADR 0002 says how the pages may use a package when they run.

@@ -11,8 +11,9 @@ on:
       - bin/grill-page
       - tsconfig.json
       - package.json
-      - package-lock.json
-      - .npmrc
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - vite.config.mts
       - .github/workflows/page-tests.yml
   pull_request:
     paths:
@@ -22,8 +23,9 @@ on:
       - bin/grill-page
       - tsconfig.json
       - package.json
-      - package-lock.json
-      - .npmrc
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - vite.config.mts
       - .github/workflows/page-tests.yml
 
 permissions:
@@ -40,10 +42,16 @@ jobs:
         with:
           node-version: 24
 
+      # It also installs the packages.
+      - uses: pnpm/setup@fa36a5ef7dcdefc3a7cb25655c122e00cf6e636e # v3.1.2
+        with:
+          require-lockfile: true
+
       - name: Type check
-        run: |
-          npm ci
-          npm run typecheck
+        run: pnpm typecheck
+
+      - name: Tests of the new code
+        run: pnpm test
 
       - name: Install tools
         run: sudo apt-get update -qq && sudo apt-get install -y -qq zsh
@@ -67,10 +75,12 @@ jobs:
         with:
           node-version: 24
 
+      - uses: pnpm/setup@fa36a5ef7dcdefc3a7cb25655c122e00cf6e636e # v3.1.2
+        with:
+          require-lockfile: true
+
       - name: Install WebKit
-        run: |
-          npm ci
-          npx playwright install --with-deps webkit
+        run: pnpm exec playwright install --with-deps webkit
 
       - name: WebKit tests
         run: node --test tests/agent-pages-webkit.test.mts

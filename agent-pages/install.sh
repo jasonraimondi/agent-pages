@@ -18,8 +18,8 @@ exit_unless_missing
 cd "$here/.."
 PATH="$(dirname "$(command -v "$node")"):$PATH"
 
-# One install at a time. The lock is on the open folder, which npm inherits, so
-# it also holds while an npm lives on after a kill of this script, and no longer.
+# One install at a time. The lock is on the open folder, which pnpm inherits, so
+# it also holds while a pnpm lives on after a kill of this script, and no longer.
 exec 9< "$here"
 perl -MFcntl=:flock -e '
   exit if flock(STDIN, LOCK_EX | LOCK_NB);
@@ -28,14 +28,18 @@ perl -MFcntl=:flock -e '
 ' <&9
 exit_unless_missing
 
-# npm takes a package that it unpacked halfway for a complete one, so it always
-# starts in an empty folder, and only a complete result takes the place of the old one.
+# The npm of that Node gets the exact pnpm, because a machine can have none.
+pnpm="$(npm exec --yes --ignore-scripts --no-update-notifier --package="$("$node" -p 'require("./package.json").packageManager')" \
+  -- sh -c 'command -v pnpm')"
+
+# pnpm changes node_modules while it installs, so it always starts in an empty
+# folder, and only a complete result takes the place of the old one.
 stage=node_modules.new
 trap 'rm -rf "$stage"' EXIT
 rm -rf "$stage"
 mkdir "$stage"
-cp package.json package-lock.json .npmrc "$stage"
-(cd "$stage" && npm ci --omit=dev)
+cp package.json pnpm-lock.yaml pnpm-workspace.yaml "$stage"
+(cd "$stage" && "$pnpm" install --prod --frozen-lockfile)
 if [ -e node_modules ]; then mv node_modules "$stage/old"; fi
 mv "$stage/node_modules" node_modules
 "$node" "$here/guard.mts"

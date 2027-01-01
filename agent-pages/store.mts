@@ -27,7 +27,7 @@ export function version(): string {
   const hash = createHash('sha256').update(JSON.stringify(runtimePackages()));
   const files = readdirSync(import.meta.dirname, { recursive: true, encoding: 'utf8' });
   const isSource = (f: string) =>
-    (f.endsWith('.mts') || f.endsWith('.mjs')) &&
+    (f.endsWith('.mts') || f.endsWith('.mjs')) && !f.endsWith('.test.mts') &&
     !f.startsWith('vendor/') && !f.startsWith('vendor\\');
   for (const file of files.filter(isSource).sort()) {
     hash.update(file).update(readFileSync(join(import.meta.dirname, file)));

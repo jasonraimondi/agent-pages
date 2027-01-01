@@ -7,11 +7,14 @@
     "moduleResolution": "nodenext",
     "allowImportingTsExtensions": true,
     "erasableSyntaxOnly": true,
+    "experimentalDecorators": false,
+    "emitDecoratorMetadata": false,
     "allowJs": true,
     "skipLibCheck": true,
     "types": ["node"]
   },
   "include": [
+    "vite.config.mts",
     "agent-pages/**/*.mts",
     "tests/**/*.mts"
   ]

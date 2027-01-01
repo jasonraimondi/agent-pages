@@ -10,7 +10,7 @@ const playwright = await import('playwright').catch((err) => {
 
 /** Why the tests cannot run here, or false. In CI they always run, so a browser that is missing fails them. */
 export const skip = !process.env.CI && !existsSync(playwright?.webkit.executablePath() ?? '')
-  && 'no WebKit: run npm ci && npx playwright install webkit';
+  && 'no WebKit: run pnpm install && pnpm exec playwright install webkit';
 
 export const startWebKit = (): Promise<Browser> => playwright!.webkit.launch();
 
