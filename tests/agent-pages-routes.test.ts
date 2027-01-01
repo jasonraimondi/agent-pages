@@ -36,6 +36,8 @@ POST ea/api/close local
 POST ea/api/handover local
 POST ea/api/close-old page
 ALL ea/api/close-old
+GET ea/api/waits
+POST ea/api/waits page
 GET ea/ tenant own
 ALL ea/:id
 ALL ea/:new/*
@@ -57,6 +59,7 @@ POST ea/:id/api/tickets/refresh
 GET ea/:id/api/ticket
 POST ea/:id/api/close-ticket page
 GET ea/:id/api/closing
+GET ea/:id/api/pulls
 GET ea/:id/api/unread
 GET ea/:id/api/source
 GET ea/:id/api/handoff

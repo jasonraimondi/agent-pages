@@ -1,3 +1,4 @@
+import { Pulls } from './Pulls.tsx';
 import { Fragment } from 'react';
 import { failedLine } from '../shared/failures.tsx';
 import { Figures } from '../shared/Figures.tsx';
@@ -46,6 +47,7 @@ export function WorkstreamView({
         <span className="waiting" hidden={open === 0}>{`${open} waiting on you`}</span>
       </header>
       <p className="headline">{rich(ws.headline)}</p>
+      <Pulls id={ws.id} />
       <linear.TicketStates ws={ws} />
       <Threads ws={ws} />
       <talk.Steer ws={ws} />

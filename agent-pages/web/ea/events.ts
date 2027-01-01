@@ -1,3 +1,4 @@
+import { askPulls } from './Pulls.tsx';
 import type { Status } from '../shared/events.ts';
 import { refreshAttention } from '../shell/blocked.ts';
 import { refreshPages } from '../shell/navigation.ts';
@@ -73,6 +74,7 @@ export function startDesk(redraw: () => void) {
     },
     onMessage: (message) => {
       const { kind, page } = message as { kind: string; page?: string };
+      if (kind === 'pulls') return askPulls();
       if (kind === 'ea') return askEaLater(0);
       // The first ticket of a repository brings the link to the list.
       if (kind === 'tickets') return view?.links.tickets ? linear.ask() : load({ resend: false });

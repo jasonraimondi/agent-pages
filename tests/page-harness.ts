@@ -466,6 +466,7 @@ export async function startPages(t: TestContext, env: Record<string, string> = {
     AGENT_PAGES_HOST: '127.0.0.1',
     AGENT_PAGES_URL: '',
     AGENT_PAGES_PORT: '0',
+    AGENT_PAGES_GH: join(import.meta.dirname, 'fake-gh.mts'),
     AGENT_PAGES_LINEAR_URL: 'http://127.0.0.1:9/',
     AGENT_PAGES_LINEAR_SECRET: '',
     AGENT_PAGES_SLACK_URL: 'http://127.0.0.1:9/',

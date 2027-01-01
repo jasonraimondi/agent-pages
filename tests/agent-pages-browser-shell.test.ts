@@ -30,6 +30,18 @@ describe('what all pages share in a browser', { concurrency: 4, skip: !chrome &&
   before(async () => { browser = await startBrowser(); });
   after(() => browser?.stop());
 
+  test('pull checks start off and persist for this repository', async (t) => {
+    const pages = await startPages(t);
+    const page = await browser.page(t, await pages.brief('checks', workstream('a', decision)));
+    await page.click('#header-icons a[aria-label=Settings]');
+    await page.until(() => document.querySelector('#waits')?.getAttribute('aria-disabled'), 'false');
+    assert.equal(await page.eval(() => document.querySelector<HTMLInputElement>('#waits')!.checked), false);
+    await page.click('#waits');
+    await page.until(() => document.querySelector('#waits')?.getAttribute('aria-disabled'), 'false');
+    await page.eval(() => location.reload());
+    await page.until(() => document.querySelector<HTMLInputElement>('#waits')?.checked, true);
+  });
+
   const tenantCircles = (page: Page) => page.eval(() =>
     [...document.querySelectorAll('#tenants a .circle')].map((el) => el.textContent!.trim()));
 

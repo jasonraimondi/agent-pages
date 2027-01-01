@@ -1,3 +1,4 @@
+import { choose, enabled, lines, pulls, urls } from '../src/pulls/pulls.ts';
 import { existsSync, mkdirSync, realpathSync } from 'node:fs';
 import type { ServerResponse } from 'node:http';
 import { isAbsolute, join } from 'node:path';
@@ -1155,6 +1156,7 @@ const view = (id: string, dir: string, site: Site, all: string | null) => {
     ea: { href: `${at}ea`, method: 'GET' }, start: post('start'),
     ...(agentPane && { focus: post('focus') }),
     ...ticketLinks,
+    ...(tenant && enabled(tenantKey(tenant)) && current.brief.workstreams.some(ws => urls(ws).length) && { pulls: { href: at + 'pulls', method: 'GET' } }),
     // A page from before the choice shows its button by this link, and names no place.
     ...(tenant && defaultPlace(tenantKey(tenant)) && { makeTicket: post('message') }),
   };
@@ -1312,6 +1314,13 @@ const deskRoutes = new Hono<Env<OnDesk>>()
   .get('/events', onDesk(({ req, res, site }, { id }) => site.tabs.open(req, res, id)))
   .get('/api/view', onDesk(({ res, query, site }, { id, dir }) => sendJson(res, view(id, dir, site, query.get('all')))))
   .route('/', ticketRoutes)
+  .get('/api/pulls', onDesk(({ res, site, query, tenant: key }, { id, dir, tenant }) => {
+    if (!tenant || key !== tenantKey(tenant) || !enabled(key)) return sendJson(res, []);
+    const cards = (currentBrief(dir)?.brief.workstreams ?? []).map(ws => ({ ws, links: urls(ws) })).filter(c => c.links.length);
+    pulls.ask(cards.flatMap(c => c.links), () => site.tabs.send(id, { kind: 'pulls' }), query.has('open'));
+    if (cards.length) setTimeout(() => void pulls.flush(), 100).unref();
+    sendJson(res, cards.map(({ws, links}) => [ws.id, lines(links, ws.status === 'done')]));
+  }))
   .get('/api/unread', onDesk(({ res }, { dir }) => sendJson(res, unreadIn(dir))))
   .get('/api/source', onDesk(({ res, query }, { dir }) => sendSource(res, dir, query)))
   .get('/api/handoff', onDesk(({ res, query }, { dir }) => sendHandoff(res, handoffOf(dir, query.get('workstream')))))
@@ -1435,6 +1444,17 @@ const routes = new Hono<PageEnv>()
   .all('/api/close-old', sent(({ res, site }) =>
     sendJson(res, { on: closesOld(), links: { choose: { href: `${site.base}${MOUNT}api/close-old`, method: 'POST' } } satisfies Links })))
   .use(refuseHead)
+  .get('/api/waits', sent(({ res, tenant, site }) => {
+    if (!tenant || !site.tenants().some(t => tenantKey(t) === tenant)) return sendJson(res, { links: {} });
+    sendJson(res, { on: enabled(tenant), links: { choose: { href: site.base + MOUNT + 'api/waits', method: 'POST' } } });
+  }))
+  .post('/api/waits', pageOnly('set this'), sent(async ({ req, res, tenant, site }) => {
+    if (!tenant || !site.tenants().some(t => tenantKey(t) === tenant)) throw new HttpError(404, 'no such tenant');
+    const on = parseOn(await readJsonBody(req));
+    choose(tenant, on);
+    site.tabs.linksChanged();
+    sendJson(res, { on, links: { choose: { href: site.base + MOUNT + 'api/waits', method: 'POST' } } });
+  }))
   .get('/', sent(({ res, tenant, site }) => {
     const newest = shownDesks(tenant).at(-1);
     res.writeHead(302, { location: `${site.base}${MOUNT}${newest?.id ?? NEW_DESK + tenant}/`, 'cache-control': 'no-store' });
