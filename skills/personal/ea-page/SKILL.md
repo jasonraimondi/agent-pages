@@ -106,6 +106,15 @@ Each brief has a switch "Work in parallel", off at first. When Jason turns it on
 - **`needs` means that a task builds on the result of another.** Go through `needs` once when you learn that the switch is on. Say in the `text` of a task what it uses, such as "Release the page, with the new index". Two tasks without that link run side by side, also when you would rather have one first.
 - **The switch authorizes nothing else.** Each task, merge, install, message and update of a ticket still needs what the [guardrails](#authorization-guardrails) ask for.
 
+## Merging on a yes in advance
+
+When he picks `as soon as it is ready` in an early merge gate ([`questions-and-gates.md`](../grill-page/references/questions-and-gates.md) says what that covers and when it ends):
+
+1. **Keep the yes in a task,** where a fresh EA finds it. Handle the submission with a brief that holds `{ "id": "merge-12", "text": "Merge and install #12 when it is ready (your yes: submission 250, at abc1234, until Jan 2, 14:05)", "state": "todo", "url": "<PR>", "waitsOn": "its checks and the second reader" }`, and keep the words in brackets until the yes is used or ended.
+2. **Watch the checks yourself.** Their end is a reason to go through the conditions, and no leave to merge.
+3. **Merged:** mark the task `done` and write one progress line, with no question or new item: "Merged and installed #12. Every check that applies passed, Chrome tests passed here. Since your yes one test was repaired."
+4. **Ended:** take the words in brackets out, say on a progress line why the yes ended, and push the merge gate once the PR is ready for one.
+
 ## Starred cards
 
 Jason can star a card (a workstream or a new request) to have it done first. When he changes a star, `ea-page wait` returns `{ stars: { added, removed }, howToAnswer }`: follow `howToAnswer`. `ea-page next` marks what is starred and names it first, then what a starred card needs, so start tasks in its order, and keep your own order in the brief.
