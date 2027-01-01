@@ -7,15 +7,16 @@ How the local pages of `ea-page` and `grill-page` work, and the rules that a cha
 Run these from the root of the checkout, after `pnpm install`: the pages and their tests need its packages. Your pnpm fetches and runs the version that `package.json` names.
 
 ```bash
-bash -O extglob -c 'node --test --test-concurrency=16 tests/!(agent-pages-browser*|agent-pages-webkit*).test.ts'  # Every suite but the browser ones, in parallel
-node --test --test-concurrency=1 tests/agent-pages-browser-*.test.ts  # All pages in a Chrome without a window, one file at a time; skipped where there is none. GitHub does not run them, so run them before a merge
+bash -O extglob -c 'node --test --test-global-setup=./tests/build-pages.ts --test-concurrency=16 tests/!(agent-pages-browser*|agent-pages-webkit*).test.ts'  # Every suite but the browser ones, in parallel
+node --test --test-global-setup=./tests/build-pages.ts --test-concurrency=1 tests/agent-pages-browser-*.test.ts  # All pages in a Chrome without a window, one file at a time; skipped where there is none. GitHub does not run them, so run them before a merge
 pnpm exec playwright install webkit  # Install the WebKit that the next command drives; repeat after a Playwright update
-node --test tests/agent-pages-webkit.test.ts  # The engine of Safari on a phone size; skipped where there is no WebKit
-bash agent-pages/install.sh       # Install what the commands of this checkout need to run; it removes development packages when it installs
+node --test --test-global-setup=./tests/build-pages.ts tests/agent-pages-webkit.test.ts  # The engine of Safari on a phone size; skipped where there is no WebKit
+bash agent-pages/install.sh       # Install packages and build all five pages
 bash tests/agent-pages-attention-hook.test.sh  # Feed the Claude Code hook fake requests, with a stub for curl
 pnpm typecheck                   # Type check the pages and their tests
 pnpm check                       # Format, lint and type check the new code with Vite+; `pnpm check --fix` corrects it
 pnpm test                        # The Vitest tests, which are those of the new code
+node agent-pages/build.ts        # Rebuild in a development checkout after pnpm install
 pnpm vendor                      # Copy the installed Preact and htm into agent-pages/vendor/
 ```
 
@@ -23,7 +24,7 @@ Each suite is named for what it covers, so run the one for your area alone while
 
 ## Pages and the server
 
-`agent-pages/` serves the local pages where agents put things in front of the user. The files at its root are shared: the server, HTTP and storage helpers, file excerpts and CLI plumbing. Each page is a subfolder (`grill/`, `ea/`, `slack/`, `later/`) with its own `server.ts` routes and `page.html`, and a `cli.ts` when agents push to it. The commands that wait for the user (`ea-page wait`, `grill-page wait`) and those that start the server need the folder of `home()` in `store.ts` on a disk with hard links, because the locks that let only one of them wait or start it are made with one (`withLock`). So do the folder of each grill and each desk, because a new round, a submission, a claim and the use of an approval are made with a link too.
+`agent-pages/` serves the local pages where agents put things in front of the user. The files at its root are shared: the server, HTTP and storage helpers, file excerpts and CLI plumbing. Each page is a subfolder (`grill/`, `ea/`, `slack/`, `later/`) with its own `server.ts` routes and HTML under `web/`, and a `cli.ts` when agents push to it. The commands that wait for the user (`ea-page wait`, `grill-page wait`) and those that start the server need the folder of `home()` in `store.ts` on a disk with hard links, because the locks that let only one of them wait or start it are made with one (`withLock`). So do the folder of each grill and each desk, because a new round, a submission, a claim and the use of an approval are made with a link too.
 
 To add a page, export a `Page` from a new subfolder, list it in `agent-pages/page-list.ts` before the grill page, and add its launcher to `bin/`. What a page says of desks and tenants is optional. Its routes are a Hono app, which `mounted` of `src/http/routes.ts` puts below its mount; `later/` and `slack/` still answer in a `handle` of their own. The server checks the token, the origin, the tenant and `localOnly` before it calls the page, and the routes match the path as it was checked, not decoded. A route of Briefs or Grills answers on the response of Node through `sent`, and HEAD gets 404 there, as `refuseHead` says. An answer of Hono such as `c.html()` has none of the security headers of `http.ts`, and `c.req.json()` has no limit, so send the HTML of a page with `sendAsset` and read a body with `readJsonBody`. Each new route of a page with an app needs its line in `tests/agent-pages-routes.test.ts`, with the checks that it has. The page then appears in the switcher that every page loads from `pages.js`, and its `related()` puts links to it on the other pages, matched by the terminal of the agent session. A page that a tenant must never open on, although it stands before the grill page, sets `opensNoTenant`. One that holds things that wait on nobody counts them in `aside()`: its tab comes last and shows a plain number.
 
@@ -40,12 +41,12 @@ The server sends every link: a page follows the `links` of a response, and an ac
 
 ### Packages
 
-A push from newer code stops the running server before it starts its own, so a package that is missing at that moment would leave the user without a server. `installed.ts` compares the `dependencies` of `pnpm-lock.yaml`, and what those need, with `node_modules`. `run-cli.sh` loads it through `guard.ts` before each command, and `ensureServer` asks again just before it stops a server. Then it also runs `serve.ts --check`, which loads the code of the new server and exits, and a failure leaves the old server running.
+A push from newer code stops the running server before it starts its own, so a package that is missing at that moment would leave the user without a server. `installed.ts` compares the `dependencies` of `pnpm-lock.yaml`, and what those need, with `node_modules`. `run-cli.sh` loads it through `guard.ts` before each command, and `ensureServer` asks again just before it stops a server. Then it also runs `serve.ts --check`, which loads the code of the new server, checks the build and exits, and a failure leaves the old server running.
 
 - `installed.ts` and `guard.ts` import only Node built-ins and each other, because they run while packages can be missing.
 - `serve.ts --check` ends before the first statement that acts, so a module of the server does nothing outside its own process while it is imported.
-- `version()` hashes the locked runtime packages, so a push after an update of one replaces the server. A copy of `agent-pages/` in a test needs `pnpm-lock.yaml` and `node_modules` beside it, which `installIn` of `tests/page-harness.ts` links.
-- On a checkout whose server or commands are in use, install with `agent-pages/install.sh`: `pnpm install` by hand changes `node_modules` under them. The script runs it in `node_modules.new/` and swaps the folders when it is complete, so the development packages of that checkout are gone until the next `pnpm install`. A second install waits for the first. It gets its pnpm through the npm of Node, so a machine needs none.
+- `version()` hashes the locked runtime packages, so a push after an update of one replaces the server. A copy of `agent-pages/` in a test needs `pnpm-lock.yaml` and `node_modules` beside it, which `installIn` of `tests/page-harness.ts` links. It also copies the test build. Use the global setup above for a suite so every test process shares one temporary build. A single file run alone builds its own.
+- On a checkout whose server or commands are in use, install with `agent-pages/install.sh`: `pnpm install` by hand changes `node_modules` under them. With matching runtime packages the script first tries a complete build in `dist/`, then a local build with the locked development packages. Otherwise it installs development tools too and builds under `node_modules.new/`. Only a successful build replaces the pages and packages. A command refuses a missing or stale build before sending anything. See ADR 0004. A second install waits for the first. It gets its pnpm through the npm of Node, so a machine needs none.
 - Both look only at the root `package.json`. Before a package of the workspace gets `dependencies` of its own, teach them to `installed.ts` and `install.sh`.
 
 ### New code
@@ -67,7 +68,7 @@ A push from newer code stops the running server before it starts its own, so a p
 
 ### What an agent sends
 
-`schema.ts` holds the `zod` schema of each kind of field, and `parse`, which puts all wrong fields in one error. `question.ts`, `excerpt.ts`, `pictures.ts`, `media.ts` and `ea/brief.ts` build what an agent sends from them. Give every schema its own message, because an agent reads it after the path of the field: the messages of `zod` do not say what to send. A check between fields goes in `checked`, because `refine` on an object does not run while one of its fields is wrong. An object keeps the fields in the order of its shape, and the pages compare the JSON of an item with the stored one, so another order in a shape would drop the answers of the user. In a round, mistakes in `questions` hide those in `settled`, which `src/rounds/asked.ts` still reads by hand and which stops at its first. After a push the command compares what was sent with what the schemas made of it, and warns about each field that is gone or has another type, so a schema that renames a field or changes its type gives a false warning. Only the server and the commands import `zod`; a script of a page imports no package.
+`schema.ts` holds the `zod` schema of each kind of field, and `parse`, which puts all wrong fields in one error. `question.ts`, `excerpt.ts`, `pictures.ts`, `media.ts` and `ea/brief.ts` build what an agent sends from them. Give every schema its own message, because an agent reads it after the path of the field: the messages of `zod` do not say what to send. A check between fields goes in `checked`, because `refine` on an object does not run while one of its fields is wrong. An object keeps the fields in the order of its shape, and the pages compare the JSON of an item with the stored one, so another order in a shape would drop the answers of the user. In a round, mistakes in `questions` hide those in `settled`, which `src/rounds/asked.ts` still reads by hand and which stops at its first. After a push the command compares what was sent with what the schemas made of it, and warns about each field that is gone or has another type, so a schema that renames a field or changes its type gives a false warning. Only the server and the commands import `zod`; the browser bundle must leave it out.
 
 ### Sounds and videos
 
@@ -96,9 +97,13 @@ An HTML file is checked and copied like a picture (`html` in `pictures.ts`), but
 
 ### Scripts
 
-A page script draws with Preact and `htm`, without a build step until React replaces them: its import map names the copies in `agent-pages/vendor/` by relative URL, and `ui.js` holds what the pages share. The script keeps its data in module variables and redraws from the root with `draw()`; a keyed list is what keeps a field the user is typing in across a push.
+Edit the browser files in `web/`. The old browser files and `vendor/` must stay unchanged until a push replaces the server from before the build step. A page draws from the root with Preact and htm. Keyed lists keep the field the user is typing in across a push.
 
-The server serves only the scripts in `SHARED_SCRIPTS` of `server.ts`, so a new shared file goes there, and so does the script of one page (`ea/conversation.js`, `ea/tickets.js`, `slack/start.js`). `docs/adr/0001-agent-pages-preact-without-a-build.md` says why it began that way.
+`build.ts` builds the HTML inputs in `entries` of `installed.ts`. Keep each at the depth of its served URL, with relative links so the token and tenant survive. Use `shell/root.js` for requests from shared code. Load all scripts up front. The server only serves hashed JS and CSS from the current and preceding builds. Keep the shared style before the page style and preserve native `light-dark()` for manual themes. When adding a shared module outside `web/` or a package for the browser, include it in `buildId` and the staged install.
+
+On a Mac in a development checkout, `node --watch-path=agent-pages agent-pages/build.ts` rebuilds after edits. Give the development server its own home and port.
+
+For pictures run `PICTURES=/path/to/set node --test tests/page-pictures.ts` with Chrome and WebKit installed. Set `COMPARE_WITH` to a previous set for a comparison. Keep both folders outside the repository.
 
 ### Tenants, the token and `/`
 
@@ -268,7 +273,7 @@ A question of a brief can carry a `draft`: a comment for a ticket and its new st
 
 - `optionsFor` in `ea/brief.ts` words the options and `approvalOf` reads the picks. A brief that sends its own options is refused.
 - Submit sends in `approves` each comment as the page shows it, and the server refuses it when its own text differs by one character. So neither a second device nor an old page approves unseen text.
-- All of the stored text is in sight. The page shows a comment as it is written (`asWritten` in `ea/page.html`), before and after he approves it, and never draws it as Markdown. `hasHidden` finds the characters that do not show: a brief with one is refused, and so is Submit, where the page offers to remove them from his edit. Only the end of the text is cut, as `linear` does too.
+- All of the stored text is in sight. The page shows a comment as it is written (`asWritten` in `web/ea/desk/index.html`), before and after he approves it, and never draws it as Markdown. `hasHidden` finds the characters that do not show: a brief with one is refused, and so is Submit, where the page offers to remove them from his edit. Only the end of the text is cut, as `linear` does too.
 - `approvalIn` in `src/answers/approvals.ts` is the one way out to a file. It gives the text only while the approval stands: not after the user opened his answer again, a changed brief, a later answer or `--handled`. A blank draft that stays on the desk after he clears a sent approval is what ends it. `ea-page approved` deletes the files of an earlier run before its own checks. A missing package stops the command before that and leaves them, so the EA posts only in one command with `ea-page approved … &&`.
 - A name or a title from a draft reaches the `linear` command only through `argsFile`, a shell array that `ea-page approved` quotes, so no agent has to quote it by hand. The agent does paste the printed paths between single quotes, so a folder whose path would break there is refused before an approval is taken. The command itself stays in sight of whoever approves commands.
 - An edit alone is no answer to a draft, unlike to `action.message`, and another ticket makes it another item (`isSameItem`).

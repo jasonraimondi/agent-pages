@@ -62,7 +62,7 @@ jobs:
           sudo ip address add 10.255.255.1/32 dev lo
           # These files mostly wait, so all of them run at once, also on a runner with few cores.
           shopt -s extglob
-          node --test --test-concurrency=16 tests/!(agent-pages-browser*|agent-pages-webkit*).test.ts
+          node --test --test-global-setup=./tests/build-pages.ts --test-concurrency=16 tests/!(agent-pages-browser*|agent-pages-webkit*).test.ts
 
   # A job of its own, so that nobody waits for the installation.
   webkit-tests:
@@ -83,4 +83,4 @@ jobs:
         run: pnpm exec playwright install --with-deps webkit
 
       - name: WebKit tests
-        run: node --test tests/agent-pages-webkit.test.ts
+        run: node --test --test-global-setup=./tests/build-pages.ts tests/agent-pages-webkit.test.ts

@@ -2,6 +2,10 @@
 
 A breaking change gets a dated entry at the top: what changed, and the commands that a machine already set up needs. Entries from before 2026-12-31 are in the changelog of [dotfiles](https://github.com/jasonraimondi/dotfiles/blob/main/CHANGELOG.md).
 
+## 2027-01-01: Build the browser pages
+
+After pulling by hand, run `bash agent-pages/install.sh` in each checkout. `ea-page` and `grill-page` need a matching build before they can send anything. A running server stays up. After `pnpm install` in a development checkout, run `node agent-pages/build.ts`.
+
 ## 2026-12-31: pnpm installs the packages
 
 `pnpm-lock.yaml` and `pnpm-workspace.yaml` replace `package-lock.json` and `.npmrc`, and the pages need `effect`, `hono` and `@hono/node-server`. Until the packages are installed, `ea-page` and `grill-page` refuse to run, and a running server goes on. `merge-and-install` does it; after a pull by hand, run:

@@ -23,7 +23,7 @@ import * as files from '../src/rounds/files.ts';
 import { type Round, skipped } from '../src/rounds/round.ts';
 import { changeSession, changeSessions, groupOf, GROUPS, readSessions as savedSessions, type Session } from '../src/rounds/sessions.ts';
 import type { End, Status } from '../src/rounds/stages.ts';
-import { dirId as sessionId } from '../store.ts';
+import { builtPage, dirId as sessionId } from '../store.ts';
 import { requireOwner, shows, tenantKey, tenantOf, tenantPath } from '../tenant.ts';
 import { shellQuote, type Unread, unreadAnswers } from '../unread.ts';
 
@@ -383,7 +383,7 @@ const sessionView = (id: string | null, { base, htmlHref, related, addressOf }: 
 
 const routes = new Hono<PageEnv>()
   .use(refuseHead)
-  .get('/', sent(({ res }) => sendAsset(res, 'html', join(import.meta.dirname, 'page.html'))))
+  .get('/', sent(({ res }) => sendAsset(res, 'html', builtPage('index.html'))))
   .get('/events', sent(({ req, res, tenant, site }) => site.tabs.open(req, res, `grill:${tenant}`)))
   .get('/api/sessions', sent(({ res, tenant, site: { base } }) =>
     sendJson(res, summaries(tenant, readSessions()).map((s) => ({

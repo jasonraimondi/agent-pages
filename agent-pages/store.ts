@@ -7,12 +7,11 @@ import {
   readFileSync,
   realpathSync,
   renameSync,
-  statSync,
   writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { runtimePackages } from './installed.ts';
+import { currentBuild, dist, runtimePackages } from './installed.ts';
 
 export type ServerInfo = { port: number; token: string; pid: number; version: string };
 
@@ -28,31 +27,20 @@ export function version(): string {
   const files = readdirSync(import.meta.dirname, { recursive: true, encoding: 'utf8' });
   const isSource = (f: string) =>
     (f.endsWith('.ts') || f.endsWith('.mjs')) && !f.endsWith('.test.ts') && !f.endsWith('.d.ts') &&
-    !f.startsWith('vendor/') && !f.startsWith('vendor\\');
+    !f.startsWith('web/') && f !== 'build.ts' && !f.startsWith('vendor/') && !f.startsWith('vendor\\');
   for (const file of files.filter(isSource).sort()) {
     hash.update(file).update(readFileSync(join(import.meta.dirname, file)));
   }
   return hash.digest('hex').slice(0, 12);
 }
 
-/** Changes whenever any browser-facing asset changes, so open tabs can reload or offer an update banner. */
 export function assetVersion(): string {
-  const hash = createHash('sha256');
-  const files = readdirSync(import.meta.dirname, { recursive: true, encoding: 'utf8' });
-  const isAsset = (f: string) =>
-    (f.endsWith('.html') || f.endsWith('.js') || f.endsWith('.mjs') || f.endsWith('.css')) &&
-    !f.startsWith('vendor/') && !f.startsWith('vendor\\');
-  for (const file of files.filter(isAsset).sort()) {
-    const full = join(import.meta.dirname, file);
-    try {
-      if (!statSync(full).isFile()) continue;
-      hash.update(file).update(readFileSync(full));
-    } catch {
-      continue;
-    }
-  }
-  return hash.digest('hex').slice(0, 12);
+  const id = currentBuild();
+  if (!id) throw new Error('Build the pages with agent-pages/install.sh');
+  return id;
 }
+
+export const builtPage = (file: string) => join(dist(), 'current', file);
 
 export function readJson(path: string): unknown {
   try {

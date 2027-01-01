@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Installs the packages that the agent pages need when they run, unless they are all there.
+# Updates the packages and builds the pages together.
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 source "$here/node.sh"
@@ -28,6 +28,10 @@ perl -MFcntl=:flock -e '
 ' <&9
 exit_unless_missing
 
+status=0
+"$node" "$here/build.ts" --reuse || status=$?
+if [ "$status" != 78 ]; then exit "$status"; fi
+
 # pnpm changes node_modules while it installs, so it always starts in an empty
 # folder, and only a complete result takes the place of the old one.
 stage=node_modules.new
@@ -42,7 +46,20 @@ pnpm="$(npm exec --yes --ignore-scripts --min-release-age=7 --no-update-notifier
   --package="$("$node" -p 'require("./package.json").packageManager')" -- sh -c 'command -v pnpm')"
 
 cp package.json pnpm-lock.yaml pnpm-workspace.yaml "$stage"
-(cd "$stage" && "$pnpm" install --prod --frozen-lockfile)
+mkdir -p "$stage/agent-pages/ea"
+cp -R "$here/web" "$stage/agent-pages/"
+cp "$here/"*.mjs "$here/"{build,installed,guard}.ts "$stage/agent-pages/"
+cp "$here/ea/ticket-state.mjs" "$stage/agent-pages/ea/"
+(
+  cd "$stage"
+  "$pnpm" install --frozen-lockfile
+  "$node" agent-pages/build.ts
+  "$node" agent-pages/guard.ts
+)
 if [ -e node_modules ]; then mv node_modules "$stage/old"; fi
-mv "$stage/node_modules" node_modules
-"$node" "$here/guard.ts"
+if mv "$stage/node_modules" node_modules && "$node" "$here/build.ts" --publish "$stage/dist"; then
+  exit 0
+fi
+if [ -e node_modules ]; then mv node_modules "$stage/node_modules"; fi
+if [ -e "$stage/old" ]; then mv "$stage/old" node_modules; fi
+exit 1

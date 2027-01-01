@@ -106,7 +106,9 @@ test('only a page opened with the right token sets the cookie of the start page'
   const wrong = token.replace(/^./, (c) => c === '0' ? '1' : '0');
   for (const url of [root, `${root}${wrong}/`, `${root}${wrong}/ea/`]) assert.equal(await setCookie(url), null, url);
   assert.equal(await setCookie(grill, { headers: { accept: '*/*' } }), null, 'a script is not a page');
-  assert.equal(await setCookie(`${root}${token}/pages.js`), null);
+  const html = await (await fetch(grill)).text();
+  const script = new URL(html.match(/<script [^>]*src="([^"]+)"/)![1], grill);
+  assert.equal(await setCookie(script.href), null);
   assert.equal(await setCookie(`${root}${token}/api/draft`, { method: 'POST', headers: BROWSER, body: '{}' }), null);
 });
 
