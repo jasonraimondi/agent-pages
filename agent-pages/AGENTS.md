@@ -235,9 +235,13 @@ In a test, `AGENT_PAGES_CLAUDE` names the program (`tests/fake-claude.mts`), whi
 
 In a test, `AGENT_PAGES_SLACK_URL` names a fake Slack and `AGENT_PAGES_SLACK_SECRET` the program that prints its key (`tests/fake-slack.mts`): with that address set, the real key is never fetched.
 
-## Linear tickets (`linear.mts`)
+## Linear tickets (`src/linear/`)
 
-`linear.mts` reads the open Linear tickets of the user for each tenant that has it on in `~/.cache/grill-page/linear.json`, and `ea/tickets.js` lists them on a brief. It only reads. The same read brings the state of the tickets that the briefs name (`tickets` of a workstream), whoever they belong to. `ea/ticket-state.mjs` says when work and ticket disagree, and the page asks it, so a new brief needs no new read. When Linear refuses the query with the named tickets, the server asks once more without them, so that the list goes on.
+`src/linear/` reads the open Linear tickets of the user for each tenant that has it on in `~/.cache/grill-page/linear.json`, and `ea/tickets.js` lists them on a brief. It only reads. The same read brings the state of the tickets that the briefs name (`tickets` of a workstream), whoever they belong to. `ea/ticket-state.mjs` says when work and ticket disagree, and the page asks it, so a new brief needs no new read. When Linear refuses the query with the named tickets, the server asks once more without them, so that the list goes on.
+
+`linear.mts` in it keeps what was read and decides when to ask again, `problem.mts` has the table of what ends a problem, `api.mts` is the only file that holds the key and calls Linear, `tickets.mts` has the queries and reads the answers, and `choices.mts` is the file `linear.json`. The rest of the pages calls it through `agent-pages/linear.mts`.
+
+`src/secret/secret.mts` runs the program that prints a key, for Linear and later for Slack. It keeps no key and never tries again. `Programs` in it is the port that a test replaces.
 
 Four rules hold there:
 
