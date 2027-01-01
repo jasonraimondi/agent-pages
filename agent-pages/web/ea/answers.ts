@@ -86,6 +86,7 @@ export const answersOf = (ws: Card) => entriesOf(ws).map(({ key }) => answers.ge
 function makeAnswer(key: string, kind: Answer['kind']) {
   const initial: Omit<Answer, 'draft'> = {
     ...emptyAnswer(),
+    attachments: [],
     key,
     kind,
     saved: '',
