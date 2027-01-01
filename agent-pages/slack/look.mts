@@ -5,22 +5,6 @@ import { lineOf } from './line.mts';
 export const DAYS = 7;
 const MAX_READS = 12;
 
-/**
- * Why a look has no list. `slow` is over the time limit, `signedOut` out of Slack, `claudeSignedOut` out of Claude, `missing`
- * without a `claude`, `changed` with other tools than the two, `unconnected` without Slack, `searches` and `answer` with a
- * step that was not done as asked, `refused` when Claude gave an error, `ended` when it stopped, and `stopped` when we did.
- */
-export type FaultKind =
-  'slow' | 'signedOut' | 'claudeSignedOut' | 'missing' | 'changed' | 'unconnected' | 'searches' | 'answer' | 'refused' | 'ended' | 'stopped';
-
-export class Fault extends Error {
-  kind: FaultKind;
-  constructor(kind: FaultKind) {
-    super(kind);
-    this.kind = kind;
-  }
-}
-
 /** A conversation in Slack. `from`, `where` and `line` hold text of other people. */
 export type Thread = {
   id: string;
