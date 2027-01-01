@@ -4,17 +4,19 @@ How the local pages of `ea-page` and `grill-page` work, and the rules that a cha
 
 ## Commands
 
-Run these from the root of the checkout, after `npm ci`: the pages and their tests need its packages.
+Run these from the root of the checkout, after `pnpm install`: the pages and their tests need its packages. Your pnpm fetches and runs the version that `package.json` names.
 
 ```bash
 bash -O extglob -c 'node --test --test-concurrency=16 tests/!(agent-pages-browser*|agent-pages-webkit*).test.mts'  # Every suite but the browser ones, in parallel
 node --test --test-concurrency=1 tests/agent-pages-browser-*.test.mts  # All pages in a Chrome without a window, one file at a time; skipped where there is none. GitHub does not run them, so run them before a merge
-npx playwright install webkit     # Install the WebKit that the next command drives; repeat after a Playwright update
+pnpm exec playwright install webkit  # Install the WebKit that the next command drives; repeat after a Playwright update
 node --test tests/agent-pages-webkit.test.mts  # The engine of Safari on a phone size; skipped where there is no WebKit
 bash agent-pages/install.sh       # Install what the commands of this checkout need to run; it removes development packages when it installs
 bash tests/agent-pages-attention-hook.test.sh  # Feed the Claude Code hook fake requests, with a stub for curl
-npm run typecheck                # Type check the pages and their tests
-npm run vendor                   # Copy the installed Preact and htm into agent-pages/vendor/
+pnpm typecheck                   # Type check the pages and their tests
+pnpm check                       # Format, lint and type check the new code with Vite+; `pnpm check --fix` corrects it
+pnpm test                        # The Vitest tests, which are those of the new code
+pnpm vendor                      # Copy the installed Preact and htm into agent-pages/vendor/
 ```
 
 Each suite is named for what it covers, so run the one for your area alone while you work.
@@ -29,12 +31,21 @@ The server sends every link: a page follows the `links` of a response, and an ac
 
 ### Packages
 
-A push from newer code stops the running server before it starts its own, so a package that is missing at that moment would leave the user without a server. `installed.mts` compares the `dependencies` of the lockfile with `node_modules`. `run-cli.sh` loads it through `guard.mts` before each command, and `ensureServer` asks again just before it stops a server. Then it also runs `serve.mts --check`, which loads the code of the new server and exits, and a failure leaves the old server running.
+A push from newer code stops the running server before it starts its own, so a package that is missing at that moment would leave the user without a server. `installed.mts` compares the `dependencies` of `pnpm-lock.yaml`, and what those need, with `node_modules`. `run-cli.sh` loads it through `guard.mts` before each command, and `ensureServer` asks again just before it stops a server. Then it also runs `serve.mts --check`, which loads the code of the new server and exits, and a failure leaves the old server running.
 
 - `installed.mts` and `guard.mts` import only Node built-ins and each other, because they run while packages can be missing.
 - `serve.mts --check` ends before the first statement that acts, so a module of the server does nothing outside its own process while it is imported.
-- `version()` hashes the locked runtime packages, so a push after an update of one replaces the server. A copy of `agent-pages/` in a test needs `package-lock.json` and `node_modules` beside it, which `installIn` of `tests/page-harness.mts` links.
-- On a checkout whose server or commands are in use, install with `agent-pages/install.sh`: `npm ci` by hand empties `node_modules` before it asks the registry. The script runs it in `node_modules.new/` and swaps the folders when it is complete, so the development packages of that checkout are gone until the next `npm ci`. A second install waits for the first.
+- `version()` hashes the locked runtime packages, so a push after an update of one replaces the server. A copy of `agent-pages/` in a test needs `pnpm-lock.yaml` and `node_modules` beside it, which `installIn` of `tests/page-harness.mts` links.
+- On a checkout whose server or commands are in use, install with `agent-pages/install.sh`: `pnpm install` by hand changes `node_modules` under them. The script runs it in `node_modules.new/` and swaps the folders when it is complete, so the development packages of that checkout are gone until the next `pnpm install`. A second install waits for the first. It gets its pnpm through the npm of Node, so a machine needs none.
+- Both look only at the root `package.json`. Before a package of the workspace gets `dependencies` of its own, teach them to `installed.mts` and `install.sh`.
+
+### New code
+
+`docs/adr/0003-agent-pages-effect-with-a-build-step.md` says where the pages go: Effect, Vite+ and later React. New and rewritten code goes in `agent-pages/src/`, with its Vitest tests beside it. Node runs it as it stands, so use only TypeScript that it can strip. Import each module of Effect by its own path (`import * as Effect from 'effect/Effect'`): all of `effect` costs each command about 0.07 seconds more. The suites in `tests/` stay on `node:test`. `version()` leaves out `*.test.mts`, so an edit to a test replaces no server.
+
+`hono`, `@hono/node-server` and `@effect/vitest` are installed ahead of the code that will use them, so that pieces written side by side do not collide in the lockfile. Do not remove them as unused while the rewrite goes on.
+
+`pnpm check` covers only that folder and `vite.config.mts`. Do not format or lint the rest: move a file into `src/` when you rewrite it, and the limit shrinks with each piece. `ignorePatterns` in `vite.config.mts` is the limit. Once nothing old is left, delete it, and `pnpm typecheck` with it, because `pnpm check` then checks all types.
 
 ### What an agent sends
 
@@ -67,9 +78,9 @@ An HTML file is checked and copied like a picture (`html` in `pictures.mts`), bu
 
 ### Scripts
 
-A page script draws with Preact and `htm`, with no build step: its import map names the copies in `agent-pages/vendor/` by relative URL, and `ui.js` holds what the pages share. The script keeps its data in module variables and redraws from the root with `draw()`; a keyed list is what keeps a field the user is typing in across a push.
+A page script draws with Preact and `htm`, without a build step until React replaces them: its import map names the copies in `agent-pages/vendor/` by relative URL, and `ui.js` holds what the pages share. The script keeps its data in module variables and redraws from the root with `draw()`; a keyed list is what keeps a field the user is typing in across a push.
 
-The server serves only the scripts in `SHARED_SCRIPTS` of `server.mts`, so a new shared file goes there, and so does the script of one page (`ea/conversation.js`, `ea/tickets.js`, `slack/start.js`). `docs/adr/0001-agent-pages-preact-without-a-build.md` says why.
+The server serves only the scripts in `SHARED_SCRIPTS` of `server.mts`, so a new shared file goes there, and so does the script of one page (`ea/conversation.js`, `ea/tickets.js`, `slack/start.js`). `docs/adr/0001-agent-pages-preact-without-a-build.md` says why it began that way.
 
 ### Tenants, the token and `/`
 

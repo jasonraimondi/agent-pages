@@ -13,10 +13,10 @@ const COPIES = {
 };
 const installed = existsSync(join(checkout, 'node_modules/preact'));
 
-test('the vendored browser libraries are those of the installed packages', { skip: !installed && !process.env.CI && 'run npm ci first' }, () => {
+test('the vendored browser libraries are those of the installed packages', { skip: !installed && !process.env.CI && 'run pnpm install first' }, () => {
   for (const [copy, original] of Object.entries(COPIES)) {
     const [served, packaged] = [join('agent-pages/vendor', copy), join('node_modules', original)]
       .map((file) => readFileSync(join(checkout, file), 'utf8'));
-    assert.ok(served === packaged, `${copy} differs from ${original}: run npm run vendor`);
+    assert.ok(served === packaged, `${copy} differs from ${original}: run pnpm vendor`);
   }
 });

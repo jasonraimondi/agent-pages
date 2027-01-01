@@ -65,7 +65,7 @@ export async function within<T>(promise: Promise<T>, what: string, ms = TIMEOUT_
 
 /** Lets copies of the pages in `root` run with the packages of this checkout, as after an install there. */
 export function installIn(root: string): void {
-  for (const name of ['package-lock.json', 'node_modules']) symlinkSync(join(checkout, name), join(root, name));
+  for (const name of ['pnpm-lock.yaml', 'node_modules']) symlinkSync(join(checkout, name), join(root, name));
 }
 
 /**

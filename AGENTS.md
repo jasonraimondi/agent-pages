@@ -6,7 +6,7 @@ Read `agent-pages/AGENTS.md` before you change anything in `agent-pages/`, `test
 
 ## Tests
 
-Run `npm ci`, then `npm run typecheck` and the suites for your area. GitHub runs the suites without a browser and the WebKit one. It does not run the Chrome suites, so run those here before a merge.
+Run `pnpm install`, then `pnpm typecheck`, `pnpm check`, `pnpm test` and the suites for your area. GitHub runs the suites without a browser and the WebKit one. It does not run the Chrome suites, so run those here before a merge.
 
 ## Conventions
 

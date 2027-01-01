@@ -582,6 +582,26 @@ test('version() detects edits to server-imported .mjs files and replaces the run
   assert.notEqual(after.pid, before.pid);
 });
 
+test('an edit to a test beside the code keeps the running server, and one to the code replaces it', async (t) => {
+  const { scratch, pushRound } = scratchAgents(t, await freePort());
+  const copy = join(scratch, 'src-edited');
+  cpSync(currentPages, copy, { recursive: true });
+  mkdirSync(join(copy, 'src/invented'), { recursive: true });
+  writeFileSync(join(copy, 'src/invented/part.mts'), 'export const part = 1;\n');
+  writeFileSync(join(copy, 'src/invented/part.test.mts'), '');
+  const root = new URL('../..', pageOf(await pushRound('first', { pages: copy }))).href;
+  const pid = async () => (await (await fetch(`${root}api/ping`)).json()).pid;
+  const first = await pid();
+
+  appendFileSync(join(copy, 'src/invented/part.test.mts'), '// edited\n');
+  await pushRound('second', { pages: copy });
+  assert.equal(await pid(), first);
+
+  appendFileSync(join(copy, 'src/invented/part.mts'), '// edited\n');
+  await pushRound('third', { pages: copy });
+  assert.notEqual(await pid(), first);
+});
+
 test('the server offers to keep an idle connection longer than the 2 minutes for which a proxy keeps it', async (t) => {
   const page = await (await startPages(t)).round('first', questions('one'));
   const offer = (await fetch(page)).headers.get('keep-alive');
