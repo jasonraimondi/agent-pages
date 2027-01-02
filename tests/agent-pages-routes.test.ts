@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { pages as servedPages } from '../agent-pages/page-list.ts';
+import { featureOf } from '../agent-pages/src/telemetry/features.ts';
 import { tenantKey, tenantPath } from '../agent-pages/tenant.ts';
 import { cleanUp, fakeHerdr, guard, questions, startPages, until, workstream } from './page-harness.ts';
 
@@ -145,6 +146,88 @@ test('every route of a page keeps the checks that are listed for it', async (t) 
     seen.push([shown, ...checks.filter(Boolean)].join(' '));
   }
   assert.deepEqual(seen, CHECKS);
+});
+
+/**
+ * The routes that are no use of a feature: what a page or an agent asks by itself, a save while the user types, and the settings.
+ * A new route fails the test until it is here or in `COUNTED` of `src/telemetry/features.ts`. `ANY` is a path of `server.ts`, whatever the method.
+ */
+const NOT_COUNTED = `
+ALL ea/*
+POST ea/api/push
+POST ea/api/entry
+POST ea/api/ticket
+POST ea/api/close
+POST ea/api/handover
+POST ea/api/close-old
+ALL ea/api/close-old
+GET ea/api/waits
+POST ea/api/waits
+GET ea/
+ALL ea/:id
+ALL ea/:id/*
+GET ea/:id/events
+GET ea/:id/api/view
+GET ea/:id/api/tickets
+POST ea/:id/api/tickets/refresh
+GET ea/:id/api/ticket
+GET ea/:id/api/closing
+GET ea/:id/api/pulls
+GET ea/:id/api/unread
+GET ea/:id/api/source
+GET ea/:id/api/handoff
+GET ea/:id/api/file
+GET ea/:id/api/picture
+POST ea/:id/api/draft
+POST ea/:id/api/dismiss
+POST ea/:id/api/note
+GET ea/:id/api/ea
+ALL *
+GET events
+GET api/sessions
+GET api/session
+GET api/file
+GET api/picture
+GET api/handoff
+POST api/push
+POST api/draft
+POST api/round-note
+POST api/close
+POST api/done
+GET slack/api/view
+GET slack/api/app
+POST slack/api/app/check
+GET slack/api/on
+POST slack/api/on
+GET later/api/view
+GET api/linear
+POST api/linear
+POST api/linear/check
+GET api/linear/teams
+ANY api/ping
+ANY api/tabs
+ANY api/usage
+ANY api/pages
+ANY api/tenants
+ANY api/attention
+ANY api/linear
+ANY stream
+ANY api/stop
+`.trim().split('\n');
+
+test('every route is counted as a feature, or named as not counted', () => {
+  const source = (path: string) => readFileSync(join(import.meta.dirname, '..', 'agent-pages', path), 'utf8');
+  // These answer without a list of routes, so their source has to tell.
+  const casesOf = (path: string, mount: string) => [...source(path).matchAll(/case '([A-Z]+) ([^']*)'/g)].map(([, method, below]) => ({ method, path: mount + below }));
+  const routes = [
+    ...servedPages.flatMap(({ mount, routes = [] }) => routes.map(({ method, path }) => ({ method, path: mount + path.slice(1).replace(/:id\{[^}]*\}/, ':id') }))),
+    ...casesOf('slack/server.ts', 'slack/'), ...casesOf('later/server.ts', 'later/'), ...casesOf('server.ts', ''),
+    ...[...source('server.ts').matchAll(/rest === '([^']+)'/g)].map(([, path]) => ({ method: 'ANY', path })),
+  ];
+  const isCounted = ({ method, path }: { method: string; path: string }) =>
+    (method === 'ANY' ? ['GET', 'POST'] : [method]).some((verb) => featureOf(verb, path) !== undefined);
+  const others = new Set(routes.filter((route) => !isCounted(route)).map(({ method, path }) => `${method} ${path}`));
+  assert.deepEqual([...others], NOT_COUNTED);
 });
 
 /** Starts the server of `simple-page.ts` and gives the address below its token. */

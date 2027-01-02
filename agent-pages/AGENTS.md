@@ -33,6 +33,14 @@ The server sends every link: a page follows the `links` of a response, and an ac
 
 The header and Settings ask `api/usage` only while visible. One server shares the result across tenants for a minute, even an empty result. `src/usage/usage.ts` runs OpenUsage without arguments, so it reads only cached numbers. Keep provider and resource names on the allowlists there. Account keys and display names can identify the user. Tests set `AGENT_PAGES_OPENUSAGE` in `tests/page-harness.ts` so the real helper never runs.
 
+### Counting uses (`src/telemetry/`)
+
+`server.ts` gives each finished request that is in `COUNTED` of `features.ts` to `record`, and `sending.ts` sends it as an OTLP log. `serve.ts` passes no `record`, so for now only the server of a test counts.
+
+- A new route goes into `COUNTED`, or into `NOT_COUNTED` of `tests/agent-pages-routes.test.ts` when a page or an agent asks it by itself. That test finds the routes of `server.ts`, `slack/` and `later/` by their `rest === '…'` and `case 'GET …'`, so keep those forms.
+- A `Use` holds names from fixed lists and numbers, never a text, title, path, id or address. What only a handler knows goes in through a `note…` function of `counting.ts`. A new feature or field also needs its line in `tests/agent-pages-telemetry.test.ts`, which lists by itself what may leave and has to use every feature.
+- Build the request in `sending.ts` and not with `OtlpLogger` or `OtlpResource.fromConfig` of Effect: those add what `OTEL_RESOURCE_ATTRIBUTES` holds.
+
 ### Saved files
 
 - A file that is read, changed and written back goes through `readSaved`. It gives null only when there is no file and throws `DamagedFile` for one that cannot be read, so nothing writes over what can still be repaired. `readJson` turns any failure into null, which is only for a file that nobody misses and for a look that must go on.
