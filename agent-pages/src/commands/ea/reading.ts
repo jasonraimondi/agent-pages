@@ -21,6 +21,7 @@ import { hasNotebook, readTickets } from '../../../local-tickets.ts';
 import { pageUrls, readServerInfo } from '../../../store.ts';
 import { tenantKey, tenantName, tenantOf } from '../../../tenant.ts';
 import { liveWaiters } from '../../../waiter.ts';
+import { helperNotes } from '../../helpers/runs.ts';
 import { failThrown, fromPromise, printTaken } from '../../run.ts';
 import { attempt } from '../../waiting/command.ts';
 import { positional, UsageError } from '../arguments.ts';
@@ -66,7 +67,8 @@ export const next: Command = (args) => {
     if (placeOf(dir, me) === 'asked') Object.assign(facts, { parallel: false, starred: [] });
     if (facts.parallel && !handover.alone) noteSaid(dir);
     if (!handover.alone) noteStarsSaid(dir, facts.starred);
-    const lines = nextLines({ ...facts, ...ticketFacts(dir) }, liveWaiters(dir), handover);
+    Object.assign(facts, ticketFacts(dir), { helpers: helperNotes(dir) });
+    const lines = nextLines(facts, liveWaiters(dir), handover);
     if (!handover.alone && placeOf(dir, me) === 'free') {
       lines.push(...checkNotes(dir, knownTenantOf(dir)));
     }
