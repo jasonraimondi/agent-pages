@@ -275,10 +275,34 @@ test('GPT gets the tools to build by the table, and only the reading ones for a 
     for (const flag of ['--no-mcp', '--no-extensions', '--no-approve']) assert.ok(args.includes(flag), flag);
     assert.match(input, /do not push, merge, open a pull request, or send or post/i);
   }
+  fakes.set({ pi: {} });
+  const head = () => execFileSync('git', ['rev-parse', 'HEAD'], { cwd: shop, encoding: 'utf8' });
+  const before = head();
   assert.equal((await run('review', '--built-by', 'claude')).found.family, 'gpt');
+  assert.equal(head(), before);
   const { args, input } = fakes.starts().at(-1)!;
   assert.equal(valueIn(args, '--tools'), 'read,grep,find,ls');
   assert.match(input, /You only read files/);
+});
+
+test('a build keeps its answer after any amount of output', async (t) => {
+  // A line of JSON can hold U+2028, where `readline` would cut it.
+  const summary = 'Added it.\u2028It has a test.';
+  const { run, allow } = setUp(t, { pi: { commits: 'feat: add a page', isNoisy: true, answer: { summary } } });
+  await allow('openai');
+  const noisy = await run('build');
+  assert.deepEqual([noisy.code, noisy.found?.status, noisy.found?.summary], [0, 'done', summary], noisy.stderr);
+  assert.match(noisy.found.commits.join(), /^[0-9a-f]{7,} feat: add a page$/);
+});
+
+test('the record of a build names its commits also when nobody can read the output', async (t) => {
+  const { run, runs, allow } = setUp(t, { pi: { commits: 'feat: add a menu', isUnreadable: true } });
+  await allow('openai');
+  const { code, found, stderr } = await run('build');
+  assert.deepEqual([code, found?.status], [3, 'failed'], stderr);
+  assert.match(found.summary, /output could not be read/);
+  assert.match(found.commits.join(), /^[0-9a-f]{7,} feat: add a menu$/);
+  assert.deepEqual(runs().at(-1).record, found);
 });
 
 test('a refused step, a failure, a used-up plan and an answer in another form are never done', async (t) => {

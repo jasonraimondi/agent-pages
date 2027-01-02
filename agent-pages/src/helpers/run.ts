@@ -1,6 +1,7 @@
 import { execFileSync, spawn } from 'node:child_process';
 import {
   closeSync,
+  createReadStream,
   mkdirSync,
   mkdtempSync,
   openSync,
@@ -104,6 +105,41 @@ const untilItEnds = (job: Job, files: Files, onStart: (pid: number) => void) =>
       signalAll('SIGTERM');
     });
   });
+
+/** No answer of a model is as long as this. */
+const MOST_OF_LINE = 16_000_000;
+
+/** What a helper printed, or only the lines that count where its harness can tell them. */
+async function printedIn(path: string, { useOf }: ReturnType<typeof harnessOf>): Promise<string> {
+  if (!useOf) return readFileSync(path, 'utf8');
+  const kept = new Map<string, string>();
+  let rest = '';
+  const keep = (line: string) => {
+    const use = useOf(line);
+    if (use) kept.set(use, line);
+  };
+  // `readline` also ends a line at U+2028, which JSON leaves as it is.
+  for await (const chunk of createReadStream(path, { encoding: 'utf8', highWaterMark: 1 << 20 })) {
+    const lines = `${rest}${chunk}`.split('\n');
+    rest = lines.pop() ?? '';
+    if (rest.length > MOST_OF_LINE) rest = '';
+    lines.forEach(keep);
+  }
+  keep(rest);
+  return [...kept.values()].join('\n');
+}
+
+/** An output that cannot be read is an end too, so that the record keeps the commits. */
+async function endOf(job: Job, code: number | null, files: Files) {
+  const harness = harnessOf(job);
+  try {
+    const printed = await printedIn(files.printed, harness);
+    return harness.read({ code, printed, complaint: readFileSync(files.complaint, 'utf8') });
+  } catch (err) {
+    const message = `Its output could not be read: ${String(err)}`;
+    return { kind: 'error' as const, message, session: undefined };
+  }
+}
 
 type Found = Pick<HelperRecord, 'status' | 'summary' | 'tests' | 'openQuestions'>;
 
@@ -224,11 +260,7 @@ export const runHelper = (
                 .filter(Boolean)
             : [];
         const code = Exit.isSuccess(ended) ? Option.getOrNull(ended.value) : null;
-        const { session: told, ...end } = harnessOf(job).read({
-          code,
-          printed: readFileSync(files.printed, 'utf8'),
-          complaint: readFileSync(files.complaint, 'utf8'),
-        });
+        const { session: told, ...end } = yield* Effect.promise(() => endOf(job, code, files));
         if (told) keep({ resumeId: told });
         if (isStopped)
           return finish(nothing('failed', 'The run is not done: it was stopped.'), commits);

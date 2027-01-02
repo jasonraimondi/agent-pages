@@ -18,7 +18,7 @@ const USAGE = `usage:
       "blocked", "failed" or "limit", and 1 when nothing was started. A signal
       to this command also ends the helper, and it still prints the record.
       <folder> is a checkout of the repository of the desk. A helper that does not
-      build only reads files there, so put a diff that it needs into a file.
+      build gets reading tools only, so put a diff that it needs into a file.
       Claude and GPT build. GPT does so without a guard, with the settings of the user.
       --as names the helper in place of the table: ${FAMILY_NAMES.join(', ')}.
       It starts also with little left of the plan, but never without a yes of the

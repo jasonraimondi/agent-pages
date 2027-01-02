@@ -39,6 +39,8 @@ type Output = { code: number | null; printed: string; complaint: string };
 
 type Harness = {
   start(job: Job): Start;
+  /** For an output of any size: what `read` needs this line for. Of each use only the last line is kept. */
+  useOf?: (line: string) => string | undefined;
   read(output: Output): End & { session?: string };
 };
 
@@ -117,6 +119,9 @@ const textOf = (message: Record<string, unknown>) =>
     .map(({ text }) => asText(text))
     .join('\n');
 
+const isFromModel = (message: unknown): message is Record<string, unknown> =>
+  isRecord(message) && message.role === 'assistant';
+
 const pi: Harness = {
   start: ({ kind, model, cwd, session }) => ({
     bin: 'pi',
@@ -137,13 +142,17 @@ const pi: Harness = {
       '--no-approve',
     ],
   }),
+  // While a command runs, Pi prints the end of its output again and again, which can be gigabytes in one build.
+  useOf(line) {
+    const { type, message } = parseAnswer(line) ?? {};
+    if (type === 'agent_settled') return 'end';
+    return type === 'message_end' && isFromModel(message) ? 'message' : undefined;
+  },
   read(output) {
     const events = output.printed.split('\n').map(parseAnswer).filter(isRecord);
     const last = events
       .flatMap(({ type, message }) =>
-        type === 'message_end' && isRecord(message) && message.role === 'assistant'
-          ? [message]
-          : [],
+        type === 'message_end' && isFromModel(message) ? [message] : [],
       )
       .at(-1);
     if (!last) return silent(output);
