@@ -452,7 +452,9 @@ export type Pages = {
  * Tests that run at once must not share one: each would move the lists and get the news of the others.
  * Without the `env` of a fake Linear or a fake Slack, a server has nowhere to ask and no key.
  */
-export async function startPages(t: TestContext, env: Record<string, string> = {}): Promise<Pages> {
+export async function startPages(
+  t: TestContext, env: Record<string, string> = {}, script = join(import.meta.dirname, '..', 'agent-pages', 'serve.ts'),
+): Promise<Pages> {
   const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'page-harness-')));
   const home = join(scratch, 'home');
   symlinkSync('/usr/bin/true', join(scratch, 'open'));
@@ -460,7 +462,7 @@ export async function startPages(t: TestContext, env: Record<string, string> = {
   for (const folder of [userHome, notebook]) mkdirSync(folder);
   symlinkSync('/usr/bin/true', join(scratch, 'claude'));
   const herdr = fakeHerdr(scratch);
-  const server = guard(scratch, [process.execPath, join(import.meta.dirname, '..', 'agent-pages', 'serve.ts')], {
+  const server = guard(scratch, [process.execPath, script], {
     ...process.env,
     HOME: userHome,
     AI_NOTEBOOK_PATH: notebook,

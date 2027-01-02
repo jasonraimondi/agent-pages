@@ -12,6 +12,8 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { getRequestListener, type HttpBindings } from '@hono/node-server';
 import { RESPONSE_ALREADY_SENT } from '@hono/node-server/utils/response';
 import * as Effect from 'effect/Effect';
+import { countUse } from './src/telemetry/counting.ts';
+import type { Use } from './src/telemetry/features.ts';
 import { openUsage, readUsage, sharedUsage } from './src/usage/usage.ts';
 import { Hono } from 'hono';
 import { Attention } from './attention.ts';
@@ -260,9 +262,9 @@ function listen(server: Server, port: number): Promise<number> {
 /**
  * Runs the one server every page and agent session shares. The first page whose
  * mount matches gets the request. It reuses the last token so a tab left open
- * reconnects after a restart.
+ * reconnects after a restart. `record` gets each use of a feature, and without it nothing is counted.
  */
-export async function serve(pages: Page[]): Promise<void> {
+export async function serve(pages: Page[], record?: (use: Use) => void): Promise<void> {
   const saved = readServerInfo();
   const token = saved?.token ?? randomBytes(16).toString('hex');
   const ownVersion = version();
@@ -339,6 +341,7 @@ export async function serve(pages: Page[]): Promise<void> {
       rememberDevice(req, res, token);
       return sendToStartPage(res);
     }
+    if (record) countUse(res, req.method, rest, record);
     // A proxy on this machine connects from loopback for every device it serves.
     const proxied =
       req.headers['x-forwarded-for'] !== undefined ||

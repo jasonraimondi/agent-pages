@@ -1354,6 +1354,23 @@ describe('what all pages share in a browser', { concurrency: 4, skip: !chrome &&
     }
   });
 
+  test('a Brief says that Submit arrived when another server replaces the one whose reply never came', async (t) => {
+    const server = await restartable(t);
+    const page = await browser.page(t, await server.brief({}));
+    await page.click('[id="a/gate/Yes"]');
+    await until(() => page.texts('.item .saved'), ['Saved']);
+    const offline = page.fault('api/view', 'lost-request', Infinity);
+    const reply = page.fault('api/submit', 'hold-reply');
+    await page.click('#send .primary');
+    await reply.hit();
+    await server.stop();
+    await until(() => page.texts('.conn-banner'), ['Reconnecting to server…']);
+    offline.end();
+    server.start();
+    await until(() => page.texts('.item .state'), ['✓ Sent: Yes']);
+    assert.match((await page.texts('#send .count')).join(), /^Sent 1 answer/);
+  });
+
   test('a Brief that says that the key cannot be read lists the tickets once a new server can read it', async (t) => {
     const folder = mkdtempSync(join(tmpdir(), 'shell-linear-'));
     t.after(() => rmSync(folder, { recursive: true, force: true }));
