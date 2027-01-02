@@ -2144,7 +2144,7 @@ describe('what a brief shows in a browser', { concurrency: 4, skip: !chrome && !
     const { linear, url, root } = await withLinear(t);
     linear.issues = Array.from({ length: 30 }, (_, i) => pot(i + 1));
     linear.hasMore = true;
-    const page = await browser.page(t, url, { width: 390, touch: true });
+    const page = await browser.page(t, url, { width: 412, touch: true });
     const both = async () => {
       await page.click('#drawer-toggle');
       const shown = [await page.texts(BUTTON), await page.texts(ROW)];

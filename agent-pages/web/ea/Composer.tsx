@@ -2,7 +2,15 @@ import { useRef, useState, type ClipboardEvent, type DragEvent, type FormEvent }
 import type { AttachmentView } from '../../attach.ts';
 import { removeMarker } from '../shared/uploads.ts';
 import type { Talk } from './conversation.ts';
-import { fieldId, isMode, MODES, modesFor, ticketIn, type Work } from './conversation-types.ts';
+import {
+  ASK,
+  fieldId,
+  isMode,
+  MODES,
+  modesFor,
+  ticketIn,
+  type Work,
+} from './conversation-types.ts';
 import { ComposerView } from './Composer.view.tsx';
 
 type Props = {
@@ -29,6 +37,7 @@ export function Composer({
   const picker = useRef<HTMLInputElement>(null);
   const [dropping, setDropping] = useState(false);
   const ticket = ticketIn(id);
+  const modes = modesFor(id);
   const canAttach = !ticket && Boolean(talk.getView()?.links.attach);
 
   function take(files?: FileList | null) {
@@ -56,12 +65,14 @@ export function Composer({
       text={own.text}
       attachments={own.attachments}
       mode={own.mode}
-      modes={modesFor(id)}
+      modes={modes}
       dropping={dropping}
       picker={picker}
       canAttach={canAttach}
       canClose={closable && !own.text}
-      showModes={!ws}
+      showModes={!ws && modes.length > 1}
+      cards={id === ASK ? talk.getView()?.workstreams : undefined}
+      about={talk.aboutOf(id) ?? ''}
       disabled={Boolean(cannot && !ws)}
       submitLabel={ws ? 'Go on there' : ticket ? `Start ${ticket}` : 'Send'}
       hint={ws ? undefined : (isLocal && MODES[own.mode].localHint) || MODES[own.mode].hint}
@@ -74,6 +85,7 @@ export function Composer({
         const mode = e.currentTarget.value;
         if (isMode(mode)) talk.change(id, { mode });
       }}
+      onAbout={(e) => talk.change(id, { about: e.currentTarget.value || undefined })}
       onPaste={(e) => takeFrom(e, e.clipboardData?.files)}
       onDragOver={(e) => {
         if (canAttach) {

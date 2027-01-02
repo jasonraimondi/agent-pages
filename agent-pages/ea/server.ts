@@ -470,8 +470,8 @@ function notifyOfItems(
 
 /** Tells the user that the EA answered in a conversation, which can go on in the workstream that it was folded into. */
 function notifyOfReply(tabs: Tabs, id: string, dir: string, brief: Brief, workstream: string): void {
-  const { offBrief, folded } = conversationsIn(dir, brief);
-  const card = [...brief.workstreams, ...offBrief].find((ws) => ws.id === (folded[workstream] ?? workstream));
+  const { offBrief, questions, folded } = conversationsIn(dir, brief);
+  const card = [...brief.workstreams, ...offBrief, ...questions].find((ws) => ws.id === (folded[workstream] ?? workstream));
   if (!card) return;
   tabs.notify({
     id: `reply:${id}:${readEntries(dir).entries.length - 1}`,
@@ -578,7 +578,8 @@ const parseTicket = ({ ticket }: Record<string, unknown>): string | undefined =>
 type Starts = { ticket?: FindTicket; thread?: { id: string; find(): ThreadRef }; tenant?: string };
 
 /** `isLink` says that he chose a card for the thread, which can start the saved idea of that card too. */
-const howToStart = ({ size, place, ticket, thread }: Message, isLink: boolean): string => {
+const howToStart = ({ mode, size, place, ticket, thread }: Message, isLink: boolean): string => {
+  if (mode === 'ask') return 'It is a question, and it starts no work: read what you need, change nothing, make no workstream or task for it, and answer him. ';
   if (ticket) return `With it he starts work on the ${'url' in ticket ? `Linear ticket ${ticket.id}` : `ticket ${ticket.id} on this Mac, ${ticket.file}`}. ${ticketWarning(ticket)} `;
   if (place === 'local') return `He asks for a new ticket on this Mac from this idea, and for nothing else: a ${size} one. It needs no approval. Make it with ea-page make-ticket. `;
   if (size) return `He asks for the draft of a new Linear ticket from this idea, and for nothing else: a ${size} one. Create nothing before he approves the draft. `;
@@ -1130,7 +1131,7 @@ const view = (id: string, dir: string, site: Site, all: string | null) => {
   const { counts, unreadable } = pastCounts(dir, desk);
   // Before the conversations: a `wait` that takes a message in between then leaves the page asking for its new state.
   const unread = unreadIn(dir);
-  const { of, offBrief, saved, folded, ticketWork, threadLinks, unreadable: lostLines } = conversationsIn(dir, current.brief, all);
+  const { of, offBrief, saved, questions, folded, ticketWork, threadLinks, unreadable: lostLines } = conversationsIn(dir, current.brief, all);
   const history = historyOf(dir, numbered(join(dir, 'briefs')));
   const shownLine = <T extends Line | Kept>(line: T) =>
     line.attachments ? { ...line, attachments: line.attachments.map((a) => attachmentView(a, at)) } : line;
@@ -1154,7 +1155,7 @@ const view = (id: string, dir: string, site: Site, all: string | null) => {
   // An older server drops the kinds of answer it does not know, so the page offers each only when it finds its link.
   const links: Links = {
     draft: post('draft'), edit: post('draft'), explain: post('draft'), veto: post('draft'),
-    attach: post('attach'), note: post('note'), submit: post('submit'), message: post('message'),
+    attach: post('attach'), note: post('note'), submit: post('submit'), message: post('message'), ask: post('message'),
     dismiss: post('dismiss'), unlink: post('unlink'), parallel: post('parallel'), star: post('star'), later: post('later'),
     ea: { href: `${at}ea`, method: 'GET' }, start: post('start'),
     ...(agentPane && { focus: post('focus') }),
@@ -1209,6 +1210,7 @@ const view = (id: string, dir: string, site: Site, all: string | null) => {
     }),
     offBrief: offBrief.map((card) => ({ ...card, conversation: shownLines(card.conversation), ...threadsOf(card.id) })),
     saved: saved.map((idea) => ({ ...shownLine(idea), words: idea.words.map(shownLine) })),
+    questions: questions.map((question) => ({ ...question, lines: question.lines.map(shownLine) })),
     folded,
     ticketWork,
     ...ticketPlaces(tenant),
@@ -1290,7 +1292,7 @@ const newDeskRoutes = new Hono<Env<OnNewDesk>>()
       workstreams: [], notes: '', drafts: {}, sent: {}, undone: {}, contexts: {}, offBrief: [], saved: [], folded: {},
       maxMessage: MAX_TEXT, now: Date.now(), unread: null, related: {},
       ...ticketPlaces(tenant),
-      links: { message: { href: `${at}message`, method: 'POST' }, ...ticketsLink(tenant, at) } satisfies Links,
+      links: { message: { href: `${at}message`, method: 'POST' }, ask: { href: `${at}message`, method: 'POST' }, ...ticketsLink(tenant, at) } satisfies Links,
     });
   }))
   .route('/', ticketRoutes)

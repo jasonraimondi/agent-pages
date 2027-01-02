@@ -218,7 +218,11 @@
   .meter { font-size: var(--fs-note); color: var(--muted); }
   .requests .composer { padding: 0.75rem 1rem; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
   .saved-ideas, .tickets { min-width: 0; font-size: var(--fs-note); }
-  :is(.saved-ideas, .tickets) > summary { display: flex; gap: 0.5rem; padding: 0.3rem 0.25rem; color: var(--muted); cursor: pointer; }
+  .requests :is(.composer, .mode), .asked { min-width: 0; }
+  .requests .composer select { max-width: 100%; }
+  .asked > h2 { display: flex; align-items: baseline; gap: 0.6rem; margin-block-end: 0.5rem; }
+  .asked > h2 span { font-size: var(--small); font-weight: 400; color: var(--muted); }
+  :is(.saved-ideas, .tickets, .asked > details) > summary { display: flex; gap: 0.5rem; padding: 0.3rem 0.25rem; color: var(--muted); cursor: pointer; }
   .saved-ideas li, .tickets li { padding: 0.6rem 0.25rem; border-block-start: 1px solid var(--line-soft); }
   /* While it is closed, the buttons that open it stand for it. */
   .tickets:not([open]) { display: none; }
@@ -390,9 +394,11 @@
     .tools { gap: 0.25rem; }
     .tools button { padding-inline: 0.4rem; }
     .ways button { padding-inline: 0.65rem; }
+    /* Room for the count, which comes late and must not push the button to a row of its own. */
+    #open-tickets { min-width: 9.5em; }
     #drawer :is(a, .tickets-row) { padding-block: 0.7rem; }
     .item > summary { padding-block: 0.65rem; }
-    :is(.reference, .tasks, .past, .saved-ideas, .tickets) summary, .later > summary { padding-block: 0.7rem; }
+    :is(.reference, .tasks, .past, .saved-ideas, .tickets, .asked) summary, .later > summary { padding-block: 0.7rem; }
     .related a, .links a, .tasks li a, .tickets a, .ticket-states :is(a, .number), .message .ticket :is(a, .number), .threads a { padding-block: 0.65rem; }
     .reference li > a:only-child { display: inline-block; padding-block: 0.7rem; }
   }

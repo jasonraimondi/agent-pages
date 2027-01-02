@@ -18,6 +18,7 @@ import { networkInterfaces, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { parseMessage } from '../agent-pages/ea/conversation.ts';
 import { pastAnswers } from '../agent-pages/ea/log.ts';
 import { clipboardTypes } from '../agent-pages/message.mjs';
 import { lanHost } from '../agent-pages/store.ts';
@@ -3638,6 +3639,91 @@ test('a request that goes on in another workstream takes its messages there, als
   assert.deepEqual(linesOf(workstreams[0]), ['Same as the API work', 'From a page that is behind', 'On the new card']);
   await push(dir, workstream({ id: 'web' }));
   assert.deepEqual((await view(url)).offBrief.map((c: any) => [c.id, c.conversation.lines.length]), [['api', 3]]);
+});
+
+test('a question about no card has an entry of its own, is open until it is answered, and asks for no work', async () => {
+  const dir = join(scratch, 'question-alone');
+  const url = await push(dir, workstream());
+  const { send } = deskPages(url);
+  const same = { key: 'the-question-key', mode: 'ask', text: 'Which port does it use?' };
+  const [{ workstream: id }] = await Promise.all([send(same), send(same)]);
+  assert.equal(id, 'question-1');
+  const asked = async () => {
+    const { questions, offBrief, saved } = await view(url);
+    assert.deepEqual([offBrief, saved], [[], []]);
+    return questions.map((q: any) => [q.id, q.name, q.isAnswered, q.lines.map((l: any) => [l.text, l.state, l.isQuestion, l.mode])]);
+  };
+  const line = (state: string) => ['Which port does it use?', state, true, undefined];
+  assert.deepEqual(await asked(), [[id, 'Which port does it use?', false, [line('sent')]]]);
+  const next = async () => (await run('next', dir)).stdout;
+  assert.match(await next(), /^do read submission 1, a message on question-1 \(mode ask\)/m);
+  const { message, howToAnswer } = JSON.parse((await wait(dir)).stdout);
+  assert.deepEqual(message, { workstream: id, isNew: false, mode: 'ask', text: 'Which port does it use?' });
+  assert.match(howToAnswer, /It is a question, and it starts no work.* ea-page reply '.*question-alone' question-1 <file> --handled 1/);
+  // What an EA sees that takes the desk over before the answer.
+  assert.match(await next(), /^do act on submission 1, a message on question-1 \(mode ask\)/m);
+  assert.doesNotMatch(await next(), /do put request|do start task/);
+  await ok('progress', dir, id, 'Looking');
+  assert.equal((await asked())[0][2], false);
+  await ok('reply', dir, id, replyFile('Port 7000.'), '--handled', '1');
+  assert.deepEqual(await asked(), [[id, 'Which port does it use?', true, [line('acted'), ['Looking', undefined, undefined, undefined], ['Port 7000.', undefined, undefined, undefined]]]]);
+  assert.doesNotMatch(await next(), /question-1/);
+  await send({ mode: 'ask', text: 'And the host?' });
+  await ok('progress', dir, 'question-2', 'Told him in the chat', '--handled', '2');
+  assert.deepEqual((await asked()).map(([id, , isAnswered]: any[]) => [id, isAnswered]), [['question-2', true], [id, true]]);
+  await send({ mode: 'ask', text: 'And the path?' });
+  await ok('reply', dir, 'question-3', replyFile('/api.'));
+  // The answer alone closes it on the page, but the EA still has to mark it.
+  assert.deepEqual((await asked())[0].slice(0, 4), ['question-3', 'And the path?', true, [line('acted').with(0, 'And the path?'), ['/api.', undefined, undefined, undefined]]]);
+  assert.match(await next(), /^do read submission 3, a message on question-3 \(mode ask\)/m);
+});
+
+test('a question about a card stands in its conversation, and neither starts its idea nor opens a card that was dropped', async () => {
+  const dir = join(scratch, 'question-card');
+  const url = await push(dir, workstream());
+  const { send } = deskPages(url);
+  const { workstream: idea } = await send({ mode: 'later', text: 'A widget' });
+  await wait(dir);
+  const card = workstream({ id: idea, name: 'Widget', actions: [], concerns: [], questions: [] });
+  await push(dir, workstream(), card);
+  assert.equal((await send({ mode: 'ask', workstream: idea, text: 'How big?' })).workstream, idea);
+  assert.equal(JSON.parse((await wait(dir)).stdout).message.isNew, false);
+  await send({ mode: 'auto', workstream: idea, text: 'Build it' });
+  assert.equal(JSON.parse((await wait(dir)).stdout).message.isNew, true);
+  await send({ mode: 'ask', workstream: 'api', text: 'How far is it?' });
+  const { workstreams, questions } = await view(url);
+  assert.deepEqual(workstreams[0].conversation.lines.map((l: any) => [l.text, l.isQuestion]), [['How far is it?', true]]);
+  assert.deepEqual(questions, []);
+  await push(dir, workstream({ id: 'web' }));
+  const after = await view(url);
+  assert.deepEqual(after.offBrief.find((c: any) => c.id === 'api').status, 'left');
+  assert.deepEqual(after.questions, []);
+});
+
+test('a question that the EA folds into a card, or makes a card of, goes on there', async () => {
+  const dir = join(scratch, 'question-fold');
+  const url = await push(dir, workstream());
+  const { send } = deskPages(url);
+  await send({ mode: 'ask', text: 'Which port?' });
+  await send({ mode: 'ask', text: 'Which host?' });
+  await ok('fold', dir, 'question-1', 'api');
+  const folded = await view(url);
+  assert.deepEqual(linesOf(folded.workstreams[0]), ['Which port?']);
+  assert.deepEqual(folded.questions.map((q: any) => q.id), ['question-2']);
+  await push(dir, workstream(), workstream({ id: 'question-2', name: 'Host' }));
+  const taken = await view(url);
+  assert.deepEqual(linesOf(taken.workstreams[1]), ['Which host?']);
+  assert.deepEqual(taken.questions, []);
+});
+
+test('a question takes no ticket and no thread, which would start work', () => {
+  const ticket = { id: 'SHOP-1', url: 'https://linear.app/shop/issue/SHOP-1' };
+  const thread = { id: 'C1/1.2', url: 'https://shop.slack.com/archives/C1/p12' };
+  const parse = (starts: object, mode = 'ask') =>
+    parseMessage('/', { key: 'some-key-1', mode, text: 'Why?' }, { n: 1, known: new Set(), messages: [], ...starts });
+  assert.throws(() => parse({ ticket }), /only a new request/);
+  assert.throws(() => parse({ thread }), /only work that begins now/);
+  assert.equal(parse({ ticket }, 'plan').ticket, ticket);
 });
 
 test('an idea saved for later is in a list without an EA, and starting it twice makes one message on one card', async () => {

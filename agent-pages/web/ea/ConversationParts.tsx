@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import type { Talk } from './conversation.ts';
 import {
+  ASK,
   fieldId,
   NEW,
   TICKET,
@@ -22,7 +23,7 @@ export const deliveryOf = (talk: Talk, line: ShownLine) => ({
   delivery: line.state ? talk.stateText(line) : undefined,
 });
 
-const pendingRows = (talk: Talk, id: string | null) =>
+export const pendingRows = (talk: Talk, id: string) =>
   talk.pendingOf(id).map((message) => ({
     message,
     onEdit: () => talk.edit(message),
@@ -69,9 +70,12 @@ export function NewRequest(
       talk={talk}
       allowed={allowed}
       open={allowed && talk.composer(NEW).open}
-      pending={allowed ? pendingRows(talk, null) : []}
+      pending={allowed ? pendingRows(talk, NEW) : []}
       elsewhere={elsewhere}
       onOpen={() => talk.open(NEW)}
+      canAsk={Boolean(talk.getView()?.links.ask)}
+      asking={talk.composer(ASK).open}
+      onAsk={() => talk.open(ASK)}
     >
       {children}
     </NewRequestView>

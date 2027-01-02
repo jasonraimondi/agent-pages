@@ -1,5 +1,5 @@
 import { conflicts, nextWaiting, shownWorkstream } from '../../answer.mjs';
-import { NEW } from './conversation-types.ts';
+import { isOnTop } from './conversation-types.ts';
 import { holdStill, scrollBehavior } from '../shared/place.ts';
 import { $, draw, returnToPlace } from './desk.ts';
 import { unfold } from './folds.ts';
@@ -10,14 +10,27 @@ import { view } from './brief.ts';
 
 export let current: string | null = null;
 
+function goToCard(id: string) {
+  if (id === current) return;
+  current = id;
+  history.pushState(null, '', `#${encodeURIComponent(current)}`);
+  seenHash = location.hash;
+  draw();
+}
+
 export function goToMessage(id: string) {
-  if (id !== NEW && id !== current) {
-    current = id;
-    history.pushState(null, '', `#${encodeURIComponent(current)}`);
-    seenHash = location.hash;
-    draw();
-  }
+  if (!isOnTop(id)) goToCard(id);
   talk.goTo(id);
+}
+
+/** Shows the last line of a conversation, such as a question that he just asked at the top of the page. */
+export function goToConversation(id: string) {
+  goToCard(id);
+  $('#workstreams .lines')?.lastElementChild?.scrollIntoView({
+    block: 'center',
+    behavior: 'instant',
+  });
+  document.getElementById(`${id}/conversation`)?.focus({ preventScroll: true });
 }
 
 const composerBox = () => document.activeElement?.closest('.composer')?.getBoundingClientRect();
@@ -75,14 +88,18 @@ export function revealSend() {
 }
 
 let seenHash: string | null = null;
+// The question that a notification led to, until the page shows it.
+let namedQuestion: string | null = null;
 
 /** Picks the workstream to show, and makes the address name it. */
 export function select() {
-  // A push can come after the user went to another workstream and before `hashchange` says so.
-  if (location.hash !== seenHash) current = null;
   const goesOn = (id: string | null) => view!.folded?.[id!] ?? id;
-  current = goesOn(current);
   const named = goesOn(decodeURIComponent(location.hash.slice(1)));
+  const isQuestion = view!.questions?.some(({ id }) => id === named) ?? false;
+  if (isQuestion && location.hash !== seenHash) namedQuestion = named;
+  // A push can come after the user went to another workstream and before `hashchange` says so.
+  else if (location.hash !== seenHash) current = null;
+  current = goesOn(current);
   current =
     shownWorkstream(
       view!.workstreams.map((ws) => ws.id),
@@ -170,6 +187,17 @@ export function putOffInAddress() {
   return view!.later.includes(key!) && key!.startsWith(`${current}/`) ? key : null;
 }
 
+/** Shows the question that the address named, and says whether there was one. */
+export function showQuestion() {
+  const question = namedQuestion && document.getElementById(`${namedQuestion}/question`);
+  namedQuestion = null;
+  if (!question) return false;
+  unfold(question);
+  question.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+  question.focus({ preventScroll: true });
+  return true;
+}
+
 export function findConflict() {
   const onPage = $('.workstream:not([hidden]) .conflict, #overall .conflict');
   if (onPage) return onPage;
@@ -200,6 +228,7 @@ export function listenForCard() {
       nextWaiting([answersOf(view!.workstreams.find((ws) => ws.id === current)!)], 0);
     goingToItem = false;
     const isBack = returnToPlace();
+    if (showQuestion()) return;
     if (waits) return showItem(waits.key);
     const heading = document.getElementById(`${current}/heading`);
     if (!isBack) heading?.closest('.workstream')?.scrollIntoView({ behavior: scrollBehavior() });

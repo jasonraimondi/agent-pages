@@ -10,6 +10,9 @@ export type Idea = Omit<Saved, 'attachments' | 'words'> & {
   attachments?: AttachmentView[];
   words: ShownLine[];
 };
+export type AskedQuestion = Omit<Conversations['questions'][number], 'lines'> & {
+  lines: ShownLine[];
+};
 export type Work = {
   id: string;
   name: string;
@@ -26,14 +29,22 @@ export type BriefView = {
   workstreams: Work[];
   offBrief?: Work[];
   saved?: Idea[];
+  questions?: AskedQuestion[];
   now?: number;
   folded?: Conversations['folded'];
-  links: { message?: Link; attach?: Link };
+  links: { message?: Link; attach?: Link; ask?: Link };
   maxMessage: number;
   ticketPlaces?: Place[];
   lostLines?: number;
 };
-export type Typed = { text: string; mode: Mode; attachments: AttachmentView[]; name: string };
+export type Typed = {
+  text: string;
+  mode: Mode;
+  attachments: AttachmentView[];
+  name: string;
+  /** The card that a question is about. */
+  about?: string;
+};
 export type ComposerDraft = Typed & {
   open: boolean;
   error: string;
@@ -66,6 +77,7 @@ export const MODES: Record<Mode, { label: string; hint?: string; localHint?: str
     hint: 'Your EA puts it in the backlog. Start it when you want.',
   },
   ticket: { label: 'Make a ticket' },
+  ask: { label: 'Question', hint: 'Your EA looks it up and answers. It starts no work.' },
   plan: {
     label: 'Plan first',
     hint: 'Your EA reads the ticket and shows you a plan here. Nothing gets built and Linear does not change.',
@@ -88,15 +100,27 @@ const WORK_MODES: Mode[] = ['auto', 'brainstorm', 'research', 'build'];
 export const LONG_MS = 3 * 60_000;
 /** The key of the composer for a new request, which has no workstream yet. */
 export const NEW = '';
+// No id of a workstream holds a "/".
+/** The key of the composer for a question. */
+export const ASK = 'ask/';
+/** The composers that stand above the cards, whichever card is open. */
+export const isOnTop = (id: string) => id === NEW || id === ASK;
 
-// The composer that starts a ticket. No id of a workstream holds a "/".
+// The composer that starts a ticket.
 export const TICKET = 'ticket/';
 export const ticketIn = (id: string) =>
   id.startsWith(TICKET) ? id.slice(TICKET.length) : undefined;
 export const modesFor = (id: string): Mode[] =>
-  ticketIn(id) ? TICKET_MODES : id === NEW ? [...WORK_MODES, 'later'] : WORK_MODES;
+  ticketIn(id)
+    ? TICKET_MODES
+    : id === ASK
+      ? ['ask']
+      : id === NEW
+        ? [...WORK_MODES, 'later']
+        : WORK_MODES;
 
-export const fieldId = (id: string) => (id === NEW ? 'new-request' : `${id}/steer`);
+export const fieldId = (id: string) =>
+  id === NEW ? 'new-request' : id === ASK ? 'ask-question' : `${id}/steer`;
 
 export function duration(ms: number) {
   const minutes = Math.floor(ms / 60_000);
