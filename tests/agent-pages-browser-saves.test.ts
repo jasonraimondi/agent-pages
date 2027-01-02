@@ -1205,6 +1205,87 @@ describe('saves and conflicts in a browser', { concurrency: 4, skip: !chrome && 
     assert.deepEqual(await page.texts('.item[data-state=sent] .state'), ['✓ Sent: Yes']);
   });
 
+  /** Submits without a reply. Then the server answers a view that was asked for before the save was confirmed, and no other. */
+  async function submitBeforeOlderView(page: Page, what: 'answer' | 'note', meanwhile = async () => {}) {
+    const [draft, saved] = what === 'answer' ? ['api/draft', '.item .saved'] : ['api/note', '#overall .saved'];
+    await page.idle();
+    const save = page.fault(draft, 'hold-reply');
+    if (what === 'answer') await page.click('[id="a/gate/Yes"]');
+    else {
+      await page.click('#overall-notes');
+      await page.type('whole');
+    }
+    await save.hit();
+    const older = page.fault('api/view', 'hold');
+    await page.eval(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    await older.hit();
+    save.end();
+    await until(async () => (await page.texts(saved))[0], 'Saved');
+    const offline = page.fault('api/view', 'lost-request', Infinity);
+    const reply = page.fault('api/submit', 'hold-reply');
+    await page.click('#send .primary');
+    await reply.hit();
+    await meanwhile();
+    older.end();
+    await offline.hit();
+    return { offline, reply };
+  }
+  const sendBar = async (page: Page) => [await sentLine(page), ...(await page.texts('#send .primary'))];
+
+  for (const [what, sent] of [['answer', 'Sent 1 answer'], ['note', 'Sent your note']] as const) {
+    test(`a brief does not offer the ${what} again when only a view from before the save shows that Submit arrived`, async (t) => {
+      const pages = await startPages(t);
+      const page = await browser.page(t, await PAGES.brief.open(pages));
+      const { offline, reply } = await submitBeforeOlderView(page, what);
+      assert.deepEqual(await sendBar(page), [sent, 'Submit']);
+      reply.end();
+      await page.click('#send .primary');
+      await sleep(300);
+      assert.deepEqual(await sendBar(page), [sent, 'Submit']);
+      assert.equal(what === 'note' ? await page.value('#overall-notes') : await page.eval(() => document.querySelector<HTMLInputElement>('[id="a/gate/Yes"]')!.checked), what === 'note' ? 'whole' : true);
+      offline.end();
+      if (what === 'note') await until(() => page.value('#overall-notes'), '');
+      else await until(() => page.texts('.item .state'), ['✓ Sent: Yes']);
+      assert.equal(await sentLine(page), sent);
+      assert.equal(PAGES.brief.received(pages), 1);
+    });
+  }
+
+  test('a pick made after Submit still waits for the next one when a view from before the save shows that the first arrived', async (t) => {
+    const pages = await startPages(t);
+    const page = await browser.page(t, await PAGES.brief.two(pages));
+    const { offline, reply } = await submitBeforeOlderView(page, 'answer', async () => {
+      await page.click('[id="a/gate/No"]');
+      await until(() => PAGES.brief.picked(pages), ['No']);
+      await until(async () => (await page.texts('.item .saved'))[0], 'Saved');
+    });
+    assert.deepEqual(await sendBar(page), ['1 answer in a ready to submit. Blank items stay open.', 'Submit 1 answer']);
+    reply.end();
+    offline.end();
+    await page.click('#send .primary');
+    await until(async () => (await page.texts('.item .state'))[0], '✓ Sent: No');
+    assert.equal(PAGES.brief.received(pages), 2);
+  });
+
+  test('a note that another device writes again after a Submit without a reply still waits for the next one', async (t) => {
+    const pages = await startPages(t);
+    const url = await PAGES.brief.open(pages);
+    const [mine, other] = await Promise.all([browser.page(t, url), browser.page(t, url)]);
+    await mine.click('#overall-notes');
+    await mine.type('whole');
+    await until(() => other.value('#overall-notes'), 'whole');
+    await until(() => mine.texts('#overall .saved'), ['Saved']);
+    const offline = mine.fault('api/view', 'lost-request', Infinity);
+    mine.fault('api/submit', 'lost-reply');
+    await mine.click('#send .primary');
+    await until(() => other.value('#overall-notes'), '');
+    await other.click('#overall-notes');
+    await other.type('whole');
+    await until(() => deskOf(pages, 'both').notes, 'whole');
+    offline.end();
+    await until(() => sendBar(mine), ['your note ready to submit. Blank items stay open.', 'Submit your note']);
+  });
+
   test('a brief corrects "No reply" once it can load again, also for a note alone', async (t) => {
     const pages = await startPages(t);
     const page = await browser.page(t, await PAGES.brief.open(pages));
