@@ -1,9 +1,10 @@
 // What a look at Slack gives, and the rules that make its list of threads, whichever way Slack was read.
+import type { FaultKind } from '../src/slack/fault.ts';
 import { lineOf } from './line.ts';
 
 /** How far back a look goes. */
 export const DAYS = 7;
-const MAX_READS = 12;
+export const MAX_READS = 12;
 
 /** A conversation in Slack. `from`, `where` and `line` hold text of other people. */
 export type Thread = {
@@ -25,9 +26,17 @@ export type Look = {
   hasMore: boolean;
   /** Whether Slack showed that the searches were for the user. If not, somebody can wait who is not here. */
   isProven: boolean;
+  /** Whether Slack warned that a search was not complete. */
+  hasWarning?: boolean;
+  /** Until when Slack asked to wait, when that left threads unread. */
+  pausedUntil?: number;
+  /** Why Slack no longer took the key of the user's own app, when that left threads unread. */
+  keyProblem?: 'refused' | 'expires';
+  /** Why the model judged no thread. */
+  unjudged?: FaultKind;
 };
 
-const msOf = (ts: string) => Math.floor(Number(ts) * 1000);
+export const msOf = (ts: string) => Math.floor(Number(ts) * 1000);
 
 /** A message that a search found. `thread` is the time stamp of the first message of its thread, or null outside of one. */
 export type Hit = { channel: string; where: string; isDm: boolean; user: string; from: string; ts: string; thread: string | null; url: string };

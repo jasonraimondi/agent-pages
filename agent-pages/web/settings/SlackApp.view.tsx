@@ -35,9 +35,6 @@ export function SlackAppView({ wrong, about, missing, button, onCheck }: Props) 
           {button.label}
         </button>
       ) : null}
-      <p className="about">
-        The list does not use this app yet: Claude still reads Slack through its own connector.
-      </p>
     </>
   );
 }

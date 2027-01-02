@@ -1,9 +1,11 @@
-import type { ComponentType, ReactNode, ToggleEvent } from 'react';
+import { type ComponentType, Fragment, type ReactNode, type ToggleEvent } from 'react';
 import type { Thread } from '../../slack/look.ts';
 import type { FaultKind } from '../../src/slack/fault.ts';
+import type { Problem } from '../../src/slack/problem.ts';
 import { duration } from '../ea/conversation-types.ts';
 import { ConnectionBanner } from '../shared/ConnectionBanner.tsx';
 import type { Status } from '../shared/events.ts';
+import { slackAppProblem } from '../shared/slack-app.ts';
 
 const RETRY = 'Then try again here.';
 const PROBLEMS: Partial<Record<FaultKind, ReactNode>> = {
@@ -66,6 +68,49 @@ const PROBLEMS: Partial<Record<FaultKind, ReactNode>> = {
   ),
 };
 
+/** Why there are threads and no word from Claude about them. */
+const UNJUDGED: Partial<Record<FaultKind, ReactNode>> = {
+  claudeSignedOut: PROBLEMS.claudeSignedOut,
+  missing: PROBLEMS.missing,
+  slow: (
+    <>
+      <strong>Claude took too long.</strong> Try again later.
+    </>
+  ),
+  changed: (
+    <>
+      <strong>Claude had a tool that it may not have here, so the pages stopped it.</strong> They
+      need an update first.
+    </>
+  ),
+  refused: (
+    <>
+      <strong>Claude gave an error.</strong> The limit of your plan can be the reason.
+    </>
+  ),
+};
+const STOPPED = (
+  <>
+    <strong>Claude stopped before the end.</strong> Try again later.
+  </>
+);
+
+function AppProblem({ problem }: { problem: Problem }) {
+  return (
+    <>
+      <strong>Slack could not be read with your app.</strong> {slackAppProblem(problem)}
+      {problem.kind === 'scopes'
+        ? problem.missing.map((scope) => (
+            <Fragment key={scope}>
+              {' '}
+              <code>{scope}</code>
+            </Fragment>
+          ))
+        : null}
+    </>
+  );
+}
+
 const UNPROVEN =
   'Slack did not show who you are, because you sent no direct message in the last 7 days. Somebody can wait who is not here. Send a direct message, then check again.';
 
@@ -104,6 +149,10 @@ type Seen = Threads & {
   none: string;
   more: string[];
   isProven: boolean;
+  /** The time on the clock. */
+  pausedUntil?: string;
+  keyProblem?: 'refused' | 'expires';
+  unjudged?: FaultKind;
   unreadable: string[];
   isFoldOpen: boolean;
 };
@@ -120,6 +169,7 @@ function SeenView({
   onToggle: (e: ToggleEvent<HTMLDetailsElement>) => void;
 }) {
   const { waiting, unread, calm, isOld, time, none, more, isProven, unreadable, isFoldOpen } = seen;
+  const { pausedUntil, keyProblem, unjudged } = seen;
   return (
     <>
       {waiting.length ? (
@@ -135,6 +185,24 @@ function SeenView({
         </p>
       )}
       {more.length ? <p className="more">There can be more: {more.join(', and ')}.</p> : null}
+      {pausedUntil ? (
+        <p className="more">
+          Slack asked for a pause until {pausedUntil}, so the look ended before it had read all.
+        </p>
+      ) : null}
+      {keyProblem ? (
+        <p className="problem">
+          <strong>
+            The look ended before it had read all, because your Slack app stopped working.
+          </strong>{' '}
+          {slackAppProblem({ kind: keyProblem })}
+        </p>
+      ) : null}
+      {unjudged ? (
+        <p className="problem">
+          {UNJUDGED[unjudged] ?? STOPPED} So nobody judged the threads under “Not read”.
+        </p>
+      ) : null}
       {isProven ? null : <p className="more">{UNPROVEN}</p>}
       {unreadable.length ? (
         <p className="more">
@@ -167,7 +235,7 @@ export type Message =
       now: number;
       status: string | null;
       line: string | null;
-      problem: FaultKind | null;
+      problem: FaultKind | Problem | null;
       pressError: string;
       outcome: string;
       isBusy: boolean;
@@ -231,7 +299,7 @@ function Inbox({
           </p>
         ) : problem ? (
           <p className="problem">
-            {PROBLEMS[problem]}
+            {typeof problem === 'string' ? PROBLEMS[problem] : <AppProblem problem={problem} />}
             {seen ? ' The list below is old.' : ''}
           </p>
         ) : null}
@@ -240,7 +308,7 @@ function Inbox({
       <Left />
       <p className="notes foot">
         Direct messages, mentions of you, and threads you wrote in. Mentions of a group, @here and
-        @channel are not found.
+        @channel are not found, and messages by apps are not in the list.
       </p>
     </>
   );

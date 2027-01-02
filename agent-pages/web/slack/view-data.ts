@@ -1,11 +1,14 @@
 import type { Repository, ThreadCard } from '../../ea/server.ts';
 import type { Link } from '../../server.ts';
-import type { Look, Thread } from '../../slack/look.ts';
+import type { Thread } from '../../slack/look.ts';
+import type { Reader, Seen } from '../../slack/server.ts';
 import type { FaultKind } from '../../src/slack/fault.ts';
+import type { Problem } from '../../src/slack/problem.ts';
+import { isSlackAppProblem } from '../shared/slack-app.ts';
 
 type Work = { ref?: string; card?: Omit<ThreadCard, 'thread' | 'at'>; links: { start?: Link } };
 type SeenView = {
-  seen: Look;
+  seen: Seen;
   work: Record<string, Work>;
   repositories: (Repository & { isHere: boolean })[];
   unreadable: string[];
@@ -16,7 +19,8 @@ export type InboxView =
   | ({
       on: true;
       isLooking: boolean;
-      problem: FaultKind | null;
+      problem: FaultKind | Problem | null;
+      reader: Reader;
       now: number;
       askAgainIn?: number;
       links: { start: Link; check?: Link };
@@ -52,11 +56,20 @@ const isThread = (x: unknown): x is Thread =>
   (x.state === 'waits' || x.state === 'calm' || x.state === 'unread') &&
   (x.line === null || typeof x.line === 'string');
 
-const isLook = (x: unknown): x is Look =>
+const isFault = (x: unknown): x is FaultKind => typeof x === 'string' && Object.hasOwn(faults, x);
+
+const isReader = (x: unknown): x is Reader => x === 'connector' || x === 'app';
+
+const isLook = (x: unknown): x is Seen =>
   isRecord(x) &&
   typeof x.at === 'number' &&
   typeof x.hasMore === 'boolean' &&
   typeof x.isProven === 'boolean' &&
+  isReader(x.by) &&
+  (x.hasWarning === undefined || typeof x.hasWarning === 'boolean') &&
+  (x.pausedUntil === undefined || typeof x.pausedUntil === 'number') &&
+  (x.keyProblem === undefined || x.keyProblem === 'refused' || x.keyProblem === 'expires') &&
+  (x.unjudged === undefined || isFault(x.unjudged)) &&
   Array.isArray(x.threads) &&
   x.threads.every(isThread);
 
@@ -92,7 +105,8 @@ function isInboxView(x: unknown): x is InboxView {
     x.on === true &&
     typeof x.isLooking === 'boolean' &&
     typeof x.now === 'number' &&
-    (x.problem === null || (typeof x.problem === 'string' && Object.hasOwn(faults, x.problem))) &&
+    (x.problem === null || isFault(x.problem) || isSlackAppProblem(x.problem)) &&
+    isReader(x.reader) &&
     (x.askAgainIn === undefined || typeof x.askAgainIn === 'number') &&
     isLink(x.links.start) &&
     (x.links.check === undefined || isLink(x.links.check)) &&

@@ -18,7 +18,7 @@ export const FRONTEND: Channel = { id: 'C0FRONTEND', label: '#shop-frontend' };
 export const INES_DM: Channel = { id: 'D0000INES0', label: 'DM' };
 export const GROUP_DM: Channel = { id: 'C000GROUP0', label: 'Group DM' };
 
-export type Message = { channel: Channel; from: Person; ts: string; text: string; thread?: string };
+export type Message = { channel: Channel; from: Person; ts: string; text: string; thread?: string; /** Fields that only the answer of Slack about a thread has. */ more?: object };
 
 /** The time stamp of a message that is this many minutes old. */
 export const ago = (minutes: number, micros = '000100') => `${Math.floor(Date.now() / 1000) - Math.round(minutes * 60)}.${micros}`;
@@ -28,6 +28,14 @@ export type Behaviour = {
   messages: Message[];
   /** By `<channel id>/<time stamp of the thread>`, or `<channel id>` for direct messages outside of threads. */
   answers: Record<string, { waits: boolean; line: string }>;
+  /** For the judge, which gets no id: what it says of the conversation that holds this text. */
+  judged?: Record<string, { waits: boolean; line: string }>;
+  /** Servers that the judge starts with, although it may have none. `late` are there only from the start of the turn on. */
+  servers?: { name: string; late?: boolean }[];
+  /** Tools of a connection that the judge has although no server is listed. */
+  loaded?: string[];
+  /** The judge says nothing at the start of its turn. */
+  noStart?: boolean;
   /** Added to the answer as they are. */
   madeUp?: object[];
   tools?: string[];
@@ -181,7 +189,21 @@ ${quote(m.text)}
     });
   }
 
+  const isJudge = process.argv.includes('--strict-mcp-config');
+
+  function judge(text: string) {
+    log({ said: text });
+    if (!does.noStart) write({ type: 'system', subtype: 'init', tools: ['StructuredOutput', ...does.builtIn ?? []], mcp_servers: does.servers ?? [] });
+    if (does.hangAt === 'threads') return hang();
+    if (does.dies) process.exit(1);
+    if (does.extraCall) call(READ, {}, 'text');
+    const asked: { ref: string }[] = text.split('\n').filter((line) => line.startsWith('{')).map((line) => JSON.parse(line));
+    const answers = asked.flatMap(({ ref, ...rest }) => Object.entries(does.judged ?? {}).filter(([part]) => JSON.stringify(rest).includes(part)).map(([, answer]) => ({ ref, ...answer })));
+    write({ type: 'result', subtype: 'success', is_error: Boolean(does.fails), structured_output: { answers: [...answers, ...does.madeUp ?? []] }, permission_denials: [] });
+  }
+
   function onMessage(text: string) {
+    if (isJudge) return judge(text);
     turn += 1;
     log({ said: text });
     write({ type: 'system', subtype: 'init', tools: ['StructuredOutput', ...does.builtIn ?? [], ...tools.map((name) => PREFIX + name)], mcp_servers: [{ name: 'claude.ai Slack', status: 'connected' }] });
@@ -208,6 +230,7 @@ ${quote(m.text)}
     const { request_id, request: { subtype } } = message;
     const status = subtype === 'mcp_status' ? (slack.length > 1 ? slack.shift() : slack[0]) : null;
     const response = subtype === 'initialize' ? { account: does.signedOut ? { tokenSource: 'none' } : { subscriptionType: 'max' } }
+      : isJudge ? { mcpServers: (does.servers ?? []).filter(({ late }) => !late), mcpTools: does.loaded ?? [] }
       : subtype === 'mcp_status' ? { mcpServers: status ? [{ name: 'claude.ai Slack', status }] : [] }
       : { mcpTools: tools.map((name) => ({ name: PREFIX + name, serverName: 'claude.ai Slack', isLoaded: false })) };
     write({ type: 'control_response', response: { subtype: 'success', request_id, response } });
