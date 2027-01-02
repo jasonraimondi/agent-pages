@@ -27,6 +27,8 @@ export type DeskFacts = {
   ticketPlace?: Place;
   /** The numbers of the open tickets on this Mac. */
   tickets?: string[];
+  /** What to say of the helpers that work for this desk. */
+  helpers?: string[];
   /** Path to the latest brief JSON file when a brief exists on the desk. */
   latestBrief?: string;
   /** In the order of the brief, each with its workstream and the texts of the unfinished tasks it comes after. */
@@ -54,7 +56,7 @@ const what = ({ n, message }: Submission) =>
  * before the work, because another session may already be doing it.
  */
 export function nextLines(
-  { unread, unhandled, open, putOff, vetoable, drafts, requests, saved, ticketPlace, tickets, parallel, starred, latestBrief, tasks }: DeskFacts,
+  { unread, unhandled, open, putOff, vetoable, drafts, requests, saved, ticketPlace, tickets, parallel, starred, helpers = [], latestBrief, tasks }: DeskFacts,
   waiters: LiveWaiter[],
   handover: { alone: boolean; lines: string[] } = { alone: false, lines: [] },
 ): string[] {
@@ -98,6 +100,7 @@ export function nextLines(
     ...(room ? [] : ready.map((t) => `wait task ${t.id}: ${about(t)} (${working} tasks are in work, the most at once)`)),
     ...todo.filter(blocked).map((t) => `wait task ${t.id}: ${about(t)}`),
     ...doing.map((t) => `note task ${t.id} is in work: ${about(t)}`),
+    ...helpers,
   );
   if (putOff.length) lines.push(`note he put off ${putOff.join(', ')}: unanswered, so it approves nothing. Keep it on the brief word for word, and do not ask again or remind him`);
   if (saved) lines.push(`note ${saved} ${saved === 1 ? 'idea' : 'ideas'} the user saved for later on this desk`);

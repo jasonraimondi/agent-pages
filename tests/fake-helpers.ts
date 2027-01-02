@@ -1,14 +1,15 @@
-// Stands in for `claude`, `pi`, `agy` and `codex`: each answers in the form that the real one printed on 2026-12-31.
+// Stands in for `claude`, `pi`, `agy` and OpenUsage: each answers in the form that the real one printed.
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createInterface } from 'node:readline';
 
-export type Program = 'claude' | 'pi' | 'agy' | 'codex';
+export type Program = 'claude' | 'pi' | 'agy';
 type Answer = { status: string; summary: string; tests: string; openQuestions: string[] };
 export type Does = {
-  /** Percent left of the week. Null answers the question about the limit with nothing that a program can read. */
+  /** Percent left of the week. Null is for a plan that nobody can tell of. */
   left?: number | null;
+  /** How many minutes ago OpenUsage read the plan. That of `agy` is from long ago, unless this says otherwise. */
+  readAgo?: number;
   /** The same for Claude inside `agy`. */
   leftOfClaude?: number;
   answer?: Partial<Answer>;
@@ -38,7 +39,7 @@ export const CONVERSATION = 'c0ffee00-0000-4000-8000-000000000001';
 export function fakeHelpers(folder: string, first: Partial<Record<Program, Does>> = {}) {
   mkdirSync(folder, { recursive: true });
   const [behaviour, log] = ['behaviour.json', 'log'].map((name) => join(folder, name));
-  for (const name of ['claude', 'pi', 'agy', 'codex']) {
+  for (const name of ['claude', 'pi', 'agy', 'openusage']) {
     writeFileSync(join(folder, name), `#!/bin/sh\nexec '${process.execPath}' '${import.meta.filename}' '${folder}' ${name} "$@"\n`, { mode: 0o755 });
   }
   writeFileSync(log, '');
@@ -50,9 +51,28 @@ export function fakeHelpers(folder: string, first: Partial<Record<Program, Does>
   set({});
   return {
     set,
+    env: { AGENT_PAGES_OPENUSAGE: join(folder, 'openusage') },
     /** Each run of a model so far, without the questions about the limits. */
     starts: (): Start[] => readFileSync(log, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)),
   };
+}
+
+/** When each window of OpenUsage and of `agy` starts again. */
+export const RESETS = '2099-01-03T23:35:46.000Z';
+
+function showUsage(all: Partial<Record<Program, Does>>): void {
+  const account = ({ left = 80, leftOfClaude = 98, readAgo = 1 }: Does, windows: [session: string, week: string][]) => {
+    if (left === null) return null;
+    const limit = (of: number, windowSeconds: number) => ({ kind: 'consumption', limit: 100, utilization: (100 - of) / 100, resetsAt: RESETS, windowSeconds });
+    const resources = Object.fromEntries(windows.flatMap(([session, week], i) => [[session, limit(99, 18_000)], [week, limit(i ? leftOfClaude : left, 604_800)]]));
+    return { fetchedAt: new Date(Date.now() - readAgo * 60_000).toISOString(), resources };
+  };
+  const providers = {
+    'claude@12345678': account(all.claude ?? {}, [['session', 'weekly']]),
+    'codex@12345678': account(all.pi ?? {}, [['session', 'weekly']]),
+    'antigravity@12345678': account({ readAgo: 3 * 24 * 60, ...all.agy }, [['geminiSession', 'geminiWeekly'], ['nonGeminiSession', 'nonGeminiWeekly']]),
+  };
+  process.stdout.write(JSON.stringify({ schema: 'openusage.limits.v2', providers }));
 }
 
 function speak(folder: string, name: Program, args: string[]): void {
@@ -61,30 +81,8 @@ function speak(folder: string, name: Program, args: string[]): void {
   const valueOf = (flag: string) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined);
   const left = does.left === undefined ? 80 : does.left;
 
-  if (name === 'codex') {
-    createInterface(process.stdin).on('line', (line) => {
-      const { id, method } = JSON.parse(line);
-      if (method === 'initialize') write({ id, result: { userAgent: 'codex' } });
-      if (method !== 'account/rateLimits/read') return;
-      if (left === null) write({ id, error: { code: -32600, message: 'codex account authentication required to read rate limits' } });
-      else write({ id, result: { ordinaryUsageAllowed: true, rateLimits: { limitId: 'codex', primary: { usedPercent: 100 - left, windowDurationMins: 10080, resetsAt: 1799373243 }, secondary: null, rateLimitReachedType: null } } });
-    });
-    return;
-  }
-  if (name === 'claude' && args.includes('/usage')) {
-    const result = left === null ? 'Usage is not available right now.' : `You are currently using your subscription to power your Claude Code usage
-
-Current session: 10% used · resets Dec 31, 2026 at 11pm (America/New_York)
-Current week (all models): ${100 - left}% used · day 5 of 7 · resets Jan 3, 2027 at 2am (America/New_York)
-Current week (Fable): 97% used · resets Jan 3, 2027 at 2am (America/New_York)
-
-Last 24h · 4930 requests · 24 sessions
-  77%  Start fresh when you switch tasks · run /clear`;
-    write({ is_error: false, subtype: 'success', result });
-    return;
-  }
   if (name === 'agy' && args[0] === 'usage') {
-    const bucket = (id: string, window: string, of: number) => ({ id, window, remaining_fraction: of / 100, reset_time: '2027-01-03T23:35:46Z' });
+    const bucket = (id: string, window: string, of: number) => ({ id, window, remaining_fraction: of / 100, reset_time: RESETS });
     write(left === null ? { status: 'ERROR' } : { status: 'SUCCESS', command: { name: 'usage', data: { groups: [
       { name: 'Gemini Models', buckets: [bucket('gemini-weekly', 'weekly', left), bucket('gemini-5h', '5h', 99)] },
       { name: 'Claude and GPT models', buckets: [bucket('3p-weekly', 'weekly', does.leftOfClaude ?? 98), bucket('3p-5h', '5h', 97)] },
@@ -128,4 +126,8 @@ Last 24h · 4930 requests · 24 sessions
   }
 }
 
-if (import.meta.main) speak(process.argv[2], process.argv[3] as Program, process.argv.slice(4));
+if (import.meta.main) {
+  const [folder, name, ...args] = process.argv.slice(2);
+  if (name === 'openusage') showUsage(JSON.parse(readFileSync(join(folder, 'behaviour.json'), 'utf8')));
+  else speak(folder, name as Program, args);
+}

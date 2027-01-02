@@ -4,13 +4,13 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { readHandover, settle, writeHandover } from '../agent-pages/ea/handover.mts';
-import { dirId } from '../agent-pages/store.mts';
-import { CONVERSATION, type Does, fakeHelpers, type Program } from './fake-helpers.mts';
-import { until } from './page-harness.mts';
-import { addWorktree, makeRepo } from './scratch-repo.mts';
+import { readHandover, settle, writeHandover } from '../agent-pages/ea/handover.ts';
+import { dirId } from '../agent-pages/store.ts';
+import { CONVERSATION, type Does, fakeHelpers, type Program, RESETS } from './fake-helpers.ts';
+import { until } from './page-harness.ts';
+import { addWorktree, makeRepo } from './scratch-repo.ts';
 
-const CLI = join(import.meta.dirname, '..', 'agent-pages', 'helpers', 'cli.mts');
+const CLI = join(import.meta.dirname, '..', 'agent-pages', 'src', 'helpers', 'cli.ts');
 
 /** Two desks of the repository `shop`, one of `bakery`, and a home with fake helpers that nobody said yes to. */
 function setUp(t: TestContext, does: Partial<Record<Program, Does>> = {}) {
@@ -37,7 +37,7 @@ function setUp(t: TestContext, does: Partial<Record<Program, Does>> = {}) {
   const fakes = fakeHelpers(bin, does);
   const brief = join(root, 'brief.md');
   writeFileSync(brief, 'How many pages does the shop have?');
-  const env = { ...process.env, HOME: home, TMPDIR: tmp, AGENT_PAGES_HOME: pagesHome, PATH: `${bin}:${process.env.PATH}`, HC_TERMINAL_ID: 't1', REX_BLOCK: 'b1', AI_NOTEBOOK_PATH: root, DOTFILES_HOME: '/code/dotfiles', EA_HANDOVER: '' };
+  const env = { ...process.env, HOME: home, TMPDIR: tmp, AGENT_PAGES_HOME: pagesHome, PATH: `${bin}:${process.env.PATH}`, HC_TERMINAL_ID: 't1', REX_BLOCK: 'b1', AI_NOTEBOOK_PATH: root, DOTFILES_HOME: '/code/dotfiles', EA_HANDOVER: '', ...fakes.env };
   const start = (args: string[], more: NodeJS.ProcessEnv = {}) => {
     const child = spawn(process.execPath, [CLI, ...args], { env: { ...env, ...more }, cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
     t.after(() => child.kill('SIGTERM'));
@@ -57,24 +57,27 @@ function setUp(t: TestContext, does: Partial<Record<Program, Does>> = {}) {
 }
 
 test('limits tells what is left of each plan, by its fullest window', async (t) => {
-  const { helper } = setUp(t, { claude: { left: 56 }, codex: { left: 100 }, agy: { left: 88, leftOfClaude: 40 } });
+  const { helper } = setUp(t, { claude: { left: 56 }, pi: { left: 100 }, agy: { left: 88, leftOfClaude: 40 } });
   const { code, found } = await helper('limits');
   assert.equal(code, 0);
   assert.deepEqual(found, {
-    claude: { left: 56, week: 56, resets: 'Jan 3, 2027 at 2am (America/New_York)', running: 0 },
-    gpt: { left: 100, week: 100, resets: '2027-01-08T01:54:03.000Z', running: 0 },
-    gemini: { left: 88, week: 88, resets: '2027-01-03T23:35:46Z', running: 0 },
-    'claude-in-agy': { left: 40, week: 40, resets: '2027-01-03T23:35:46Z', running: 0 },
+    claude: { left: 56, week: 56, resets: RESETS, running: 0 },
+    gpt: { left: 99, week: 100, resets: RESETS, running: 0 },
+    gemini: { left: 88, week: 88, resets: RESETS, running: 0 },
+    'claude-in-agy': { left: 40, week: 40, resets: RESETS, running: 0 },
   });
 });
 
-test('a limit that a tool does not tell is unknown, and hides no other one', async (t) => {
-  const { helper } = setUp(t, { claude: { left: null }, codex: { left: null }, agy: { left: 88 } });
+test('a limit that nobody tells is unknown, an old number counts for nothing, and agy tells its own', async (t) => {
+  const { helper, fakes } = setUp(t, { claude: { left: null }, pi: { left: 70, readAgo: 61 }, agy: { left: 88 } });
   const { code, found } = await helper('limits');
   assert.equal(code, 0);
   assert.deepEqual([found.claude.left, found.gpt.left, found.gemini.left], [null, null, 88]);
-  assert.match(found.claude.why, /claude/);
-  assert.match(found.gpt.why, /authentication required/);
+  for (const plan of [found.claude, found.gpt]) assert.match(plan.why, /OpenUsage/);
+  fakes.set({ pi: { left: 70, readAgo: 59 }, agy: { left: null } });
+  const later = (await helper('limits')).found;
+  assert.deepEqual([later.gpt.left, later.gemini.left], [70, null]);
+  assert.match(later.gemini.why, /agy/);
 });
 
 type Pick = { family: string; model: string; reason: string; waits?: boolean; others: { family: string; why?: string }[] };
@@ -130,6 +133,7 @@ test('the table picks by kind of work, and a reviewer comes from another family 
     assert.equal(code, 64);
     assert.match(stderr, why);
   }
+  assert.match((await helper('stop')).stderr, /unknown command stop/, 'the server belongs to the pages');
 });
 
 test('under 15 percent the next choice is taken, an unknown limit comes after the known ones, and a used-up plan gets nothing', async (t) => {
@@ -142,13 +146,13 @@ test('under 15 percent the next choice is taken, an unknown limit comes after th
     [14, null, 14, 14, 'gpt:gpt-6.2-sol:high'],
     [10, 10, 10, 90, 'claude-in-agy:claude-opus-5-5-high'],
   ] as const) {
-    fakes.set({ claude: { left: claude }, codex: { left: codex }, agy: { left: agy, leftOfClaude } });
+    fakes.set({ claude: { left: claude }, pi: { left: codex }, agy: { left: agy, leftOfClaude } });
     const { found, stderr } = await helper('pick', desk, 'research-code');
     assert.equal(found && named(found), expected, `${claude} ${codex} ${agy}: ${stderr}`);
   }
-  fakes.set({ codex: { left: null }, claude: { left: 9 }, agy: { left: 9, leftOfClaude: 9 } });
+  fakes.set({ pi: { left: null }, claude: { left: 9 }, agy: { left: 9, leftOfClaude: 9 } });
   assert.match((await helper('pick', desk, 'research-code')).found.reason, /not known/);
-  fakes.set({ codex: { left: 0 }, claude: { left: 9 }, agy: { left: 9, leftOfClaude: 9 } });
+  fakes.set({ pi: { left: 0 }, claude: { left: 9 }, agy: { left: 9, leftOfClaude: 9 } });
   const { code, stderr } = await helper('pick', desk, 'research-code');
   assert.equal(code, 1);
   assert.match(stderr, /gpt: 0% .*\n.*gemini: 9% /);
@@ -158,7 +162,7 @@ test('GPT and Claude share the building by what is left for the week, GPT first 
   const { helper, desk, allow, fakes } = setUp(t);
   await allow('openai');
   for (const [claude, codex, place] of [[60, 55, 'second'], [61, 55, 'first'], [20, 90, 'second']] as const) {
-    fakes.set({ claude: { left: claude }, codex: { left: codex } });
+    fakes.set({ claude: { left: claude }, pi: { left: codex } });
     assert.match((await helper('pick', desk, 'build')).found.reason, new RegExp(`^${place} choice`), `${claude} ${codex}`);
   }
 });
@@ -233,13 +237,13 @@ test('without his yes nothing is started, also not by name, and no family does w
 });
 
 test('a run works in a worktree of the repository, with the model that was named and nothing of a used-up plan', async (t) => {
-  const { root, shop, desk, brief, helper, run, allow, fakes } = setUp(t, { codex: { left: 3 } });
+  const { root, shop, desk, brief, helper, run, allow, fakes } = setUp(t, { pi: { left: 3 } });
   await allow('openai');
   const worktree = addWorktree(shop, join(root, 'side'));
   const { code } = await helper('run', desk, 'pages', 'research-code', '--cwd', worktree, '--brief', brief, '--as', 'gpt:gpt-6-luna');
   assert.equal(code, 0, 'his word wins over the 15 percent');
   assert.deepEqual([fakes.starts()[0].cwd, valueIn(fakes.starts()[0].args, '--model')], [worktree, 'openai-codex/gpt-6-luna']);
-  fakes.set({ codex: { left: 0 } });
+  fakes.set({ pi: { left: 0 } });
   const refused = await run('research-code', '--as', 'gpt');
   assert.equal(refused.code, 1);
   assert.match(refused.stderr, /0% of its plan is left/);
@@ -314,7 +318,7 @@ test('the fourth helper on a plan goes to the next choice, or waits for a place 
   for (const { child } of [...three, waiting]) child.kill('SIGTERM');
   for (const { ended } of [three[0], three[1], waiting]) {
     const { code, found } = await ended;
-    assert.deepEqual([code, found.status], [3, 'failed']);
+    assert.deepEqual([code, found.status], [143, 'failed']);
     assert.match(found.summary, /stopped/);
   }
   assert.equal((await helper('limits')).found.gpt.running, 0);
@@ -380,7 +384,7 @@ test('a run can be resumed by the same family for the same kind of work, and a r
 
 test('ea-page next names who works on what, and a run that stopped without a record until the work starts again', async (t) => {
   const { root, start, run, fakes, shop, brief, desk, runs, pagesHome, home } = setUp(t, { claude: { hangs: true } });
-  const next = () => execFileSync(process.execPath, [join(CLI, '..', '..', 'ea', 'cli.mts'), 'next', desk], { encoding: 'utf8', cwd: root, env: { ...process.env, HOME: home, AGENT_PAGES_HOME: pagesHome } });
+  const next = () => execFileSync(process.execPath, [join(CLI, '..', '..', '..', 'ea', 'cli.ts'), 'next', desk], { encoding: 'utf8', cwd: root, env: { ...process.env, HOME: home, AGENT_PAGES_HOME: pagesHome } });
   const { child, ended } = start(['run', desk, 'pages', 'research-code', '--cwd', shop, '--brief', brief]);
   await until(() => Boolean(runs()[0]?.helper) && fakes.starts().length === 1, true);
   assert.match(next(), /^note claude \(opus:high\) works on pages \(research-code\) since /m);

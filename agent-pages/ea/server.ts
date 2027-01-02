@@ -294,6 +294,9 @@ const desks = (): Record<string, DeskEntry> => {
 /** The desks for what every page asks, which must go on without the list. */
 const knownDesks = () => unlessDamaged(home(), desks) ?? {};
 
+/** The folder of every desk, also of one without a brief. */
+export const deskDirs = (): string[] => Object.values(desks()).map(({ dir }) => dir);
+
 /** The desks of a tenant that have a brief, the one with the newest brief last. */
 const shownDesks = (tenant: string | null, all = knownDesks()) =>
   Object.entries(all)
@@ -665,7 +668,7 @@ const fullTokens = Number(process.env.EA_HANDOVER_TOKENS);
 const launcher = new Launcher({
   desk: (id) => desks()[id],
   ids: () => shownDesks(null).map(({ id }) => id),
-  dirs: () => Object.values(desks()).map(({ dir }) => dir),
+  dirs: deskDirs,
   isIdle(dir) {
     const { unread, unhandled, tasks } = deskFacts(dir);
     return unread.length + unhandled.length === 0 && !tasks.some((t) => t.state === 'doing');

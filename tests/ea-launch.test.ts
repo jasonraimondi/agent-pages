@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, uti
 import { basename, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { claimClose, execHerdr, isTrusted, recordPane } from '../agent-pages/ea/launch.ts';
+import { writeRun } from '../agent-pages/src/helpers/runs.ts';
 import { dirId } from '../agent-pages/store.ts';
 import { setUp } from './ea-harness.ts';
 import { type Pages, startPages, until } from './page-harness.ts';
@@ -318,6 +319,10 @@ test('an EA that agreed stays when something speaks against it', async (t) => {
       terminals.set('t200', { address: 't200', status: null, program: 'sleep', labels: {}, parent: own.address });
     }, /terminals that it started still run: t200/],
     'Herdr does not list': [({ herdr }) => { herdr.instead = ([command]) => (command === 'ls' ? silent : undefined); }, /does not say whether a terminal/],
+    'a helper of ea-helper': [({ dir }) => writeRun(dir, {
+      id: '1', task: 'menu', kind: 'research-code', family: 'gemini', model: 'gemini-4-neon-high', cwd: '/code/shop',
+      command: { pid: process.pid, at: new Date().toISOString() }, until: new Date(Date.now() + DAY).toISOString(),
+    }), /helpers still work for this desk: gemini on menu$/],
     'no label': [({ own }) => { delete own.labels['ea.by']; }, /not show this terminal/],
     'Herdr does not know the terminal': [({ herdr }) => { herdr.instead = ([command]) => (command === 'get' ? silent : undefined); }, /not show this terminal/],
     'an agreement after two hours': [told(new Date(Date.now() - 2 * 60 * 60_000).toISOString()), /did not ask/],

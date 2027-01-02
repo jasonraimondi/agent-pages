@@ -12,6 +12,7 @@ import { Caller, claimHandover, claimInPlace, type Handover, isMarked, placeOf, 
 import { type Launcher, recordFirstWrite, recordPane } from '../agent-pages/ea/launch.ts';
 import { eaOf, recordEa } from '../agent-pages/ea/memory.ts';
 import { setParallel } from '../agent-pages/ea/parallel.ts';
+import { type Run, writeRun } from '../agent-pages/src/helpers/runs.ts';
 import { ticketFolder } from '../agent-pages/local-tickets.ts';
 import { dirId } from '../agent-pages/store.ts';
 import { tenantKey } from '../agent-pages/tenant.ts';
@@ -301,9 +302,14 @@ test('a request ends when the memory falls, the EA ends or another session takes
   assert.equal(other.outcome().why, 'another session took the desk');
 });
 
+const helperRun = (command: Run['command']): Run =>
+  ({ id: '1', task: 'menu', kind: 'research-code', family: 'gpt', model: 'gpt-6.2-sol:high', cwd: '/code/shop', command, until: new Date(Date.now() + MINUTE).toISOString() });
+
 test('an offer is refused while something runs, Herdr is silent, or the note does not hold, and nothing starts', async (t) => {
   for (const [what, [prepare, why]] of Object.entries<[(set: ReturnType<typeof fullEa>, body: Record<string, unknown>) => void, RegExp]>({
     'a helper': [({ terminals }) => { terminals.get('t1')!.records = { a1: { state: 'working', title: 'Fix the menu' }, b: { state: 'done' } }; }, /still runs in it: Fix the menu$/],
+    'a helper of ea-helper': [({ dir }) => writeRun(dir, helperRun({ pid: process.pid, at: ago(0) })), /helpers still work for this desk: gpt on menu$/],
+    'a helper whose command was killed': [({ dir }) => writeRun(dir, { ...helperRun({ pid: 2 ** 30, at: ago(0) }), helper: { pid: process.pid, at: ago(0) } }), /gpt on menu$/],
     'a record in another shape': [({ terminals }) => { terminals.get('t1')!.records = ['x']; }, /still runs in it: something$/],
     'a terminal that it started': [({ terminals }) => {
       terminals.set('t2', { address: 't2', status: null, program: 'sleep', labels: {}, parent: 't1' });
@@ -335,9 +341,12 @@ test('an offer is refused while something runs, Herdr is silent, or the note doe
     assert.deepEqual(set.herdr.runs(), [], what);
   }
 
-  const { terminals, tend, offer, hand } = fullEa(t);
+  const { dir, terminals, tend, offer, hand } = fullEa(t);
   await tend();
   await new Promise((resolve) => setTimeout(resolve, 5));
+  const crashed = helperRun({ pid: 2 ** 30, at: ago(0) });
+  const over = { ...helperRun({ pid: process.pid, at: ago(0) }), id: '2', until: ago(1) };
+  for (const run of [crashed, over]) writeRun(dir, run);
   terminals.get('t1')!.records = { wait: { state: 'working' } };
   setTimeout(() => { terminals.get('t1')!.records = {}; }, 50);
   await offer();

@@ -182,22 +182,24 @@ An offer that no fresh EA takes within an hour of its last step is called off (`
 
 The label `ea.handover` of a terminal tells the EA after handover `h` from the one before it.
 
-## Helpers (`helpers/`)
+## Helpers (`src/helpers/`)
 
-`ea-helper` starts Claude, GPT (in Pi) or Gemini (in `agy`) without a terminal, waits, and prints one form of record for all three. `table.mts` holds who does what, in the order that the user approved, so a change of it needs his word. It asks no terminal host and no server.
+`ea-helper` starts Claude, GPT (in Pi) or Gemini (in `agy`) without a terminal, waits, and prints one form of record for all three. `table.ts` holds who does what, in the order that the user approved, so a change of it needs his word. It asks no terminal host and no server.
 
 These rules hold there:
 
-- **No yes, no start.** Files of a repository go to OpenAI or Google only with the yes of the user for that tenant and vendor (`consent.mts`, in `~/.cache/grill-page/vendors.json`). `--as` passes the order of the table and the 15%, and never the yes. `--cwd` has to be in the repository of the desk, or a yes for one would open another.
+- **No yes, no start.** Files of a repository go to OpenAI or Google only with the yes of the user for that tenant and vendor (`consent.ts`, in `~/.cache/grill-page/vendors.json`). `--as` passes the order of the table and the 15%, and never the yes. `--cwd` has to be in the repository of the desk, or a yes for one would open another.
 - **A helper that does not build only reads.** Pi gets four reading tools, and it builds nothing until it has a guard that keeps the rules of the user. It can still read every file of the user. `agy` gets his deny list and more, and without that list it does not start, because `--settings` replaces the saved one. Claude keeps his settings, and nobody is there to answer an `ask` rule, so it refuses.
-- **Ask the tool of a plan what is left of it** (`limits.mts`), and open no file with a credential. An unknown limit ranks after the known ones.
-- **Only an answer in the form that was asked for is `done`.** `agy` ends a refused step with exit 0 and `SUCCESS`, and a failed `claude -p` says `subtype: "success"`, so `harness.mts` reads the other fields. The commits in a record come from git.
+- **What is left of a plan comes from OpenUsage** (`plans.ts`, with the reader of the usage bars), which keeps old numbers, so one from over an hour ago counts as unknown. `agy` then says it itself. An unknown limit ranks after the known ones. Open no file with a credential for it.
+- **Only an answer in the form that was asked for is `done`.** `agy` ends a refused step with exit 0 and `SUCCESS`, and a failed `claude -p` says `subtype: "success"`, so `harness.ts` reads the other fields. The commits in a record come from git.
 
 `agy` starts in a folder of its own, so that the `AGENTS.md` of the repository stays out of its prompt. It can list a folder only with a command, and those are refused, so `files.txt` in that folder names the files of the repository.
 
+`run` writes its record also when a signal stops it, so only what `restore` gets in `run.ts` can be interrupted.
+
 Each run is a file in `<desk>/helpers/`. Without a record it holds one of the three places on its plan, counted over all desks, while its command or its helper lives and its time is not over. So a killed command frees no place early, and a handover (`offer`) and the end of an EA (`close`) wait for the helper.
 
-`tests/fake-helpers.mts` stands in for the four programs and prints what the real ones printed. After a change to `harness.mts` or `limits.mts`, also make a real run in a scratch repository with a scratch `AGENT_PAGES_HOME`, because a fake accepts every argument.
+`tests/fake-helpers.ts` stands in for the four programs and prints what the real ones printed. After a change to `harness.ts` or `plans.ts`, also make a real run in a scratch repository with a scratch `AGENT_PAGES_HOME`, because a fake accepts every argument.
 
 ## Work in parallel (`ea/parallel.ts`)
 
