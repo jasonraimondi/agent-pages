@@ -15,13 +15,14 @@ const counted = join(import.meta.dirname, 'counted-pages.ts');
 /** Written a second time on purpose: whatever else may leave has to be added here too. */
 const FEATURES = [
   'blocked.focus',
-  'brief.attach', 'brief.close_ticket', 'brief.later', 'brief.message', 'brief.parallel', 'brief.past', 'brief.star', 'brief.submit', 'brief.unlink',
+  'brief.attach', 'brief.close_ticket', 'brief.later', 'brief.message', 'brief.next', 'brief.parallel', 'brief.past', 'brief.star', 'brief.submit', 'brief.unlink',
   'counting.on',
   'ea.close_old', 'ea.focus', 'ea.start',
   'grill.abort', 'grill.attach', 'grill.dismiss', 'grill.focus', 'grill.move', 'grill.submit', 'grill.veto',
   'page.brief', 'page.grill', 'page.later', 'page.notebook', 'page.settings', 'page.slack',
   'repositories.reorder',
   'slack.check', 'slack.start',
+  'viewer.open',
 ];
 const WORDS: Record<string, string[]> = {
   outcome: ['ok', 'refused', 'failed'],
@@ -165,6 +166,8 @@ test('every feature on the list arrives, and nothing that anybody wrote goes wit
   await send('api/attention/focus', { id: alert.id });
   await send('api/tenants/order', { order: [tenantKey(repo), MARK] });
   await send(`api/${MARK}`, {}, 404);
+  for (const name of ['viewer.open', 'brief.next']) await send(`api/uses/${name}?title=${MARK}`, { feature: MARK, mode: MARK, outcome: MARK, ms: MARK, counts: { answered: MARK } }, 204);
+  for (const name of [MARK, '', 'page.brief', `viewer.open/${MARK}`, `viewer.open%20${MARK}`]) await send(`api/uses/${name}`, { feature: 'viewer.open' }, 404);
 
   const uses = () => store.arrived.flatMap(({ body }) => usesIn(body, since));
   await until(() => [...new Set(uses().map(({ feature }) => feature))].sort(), FEATURES);
@@ -187,6 +190,7 @@ test('every feature on the list arrives, and nothing that anybody wrote goes wit
   assert.deepEqual(of('grill.submit'), [{ outcome: 'ok', ...counts }]);
   assert.deepEqual(of('brief.message'), [{ outcome: 'ok', mode: 'auto' }, { outcome: 'ok', mode: 'ask' }, { outcome: 'refused' }]);
   assert.deepEqual(of('grill.veto'), [{ outcome: 'ok' }], 'the reason that he types is no second veto');
+  for (const name of ['viewer.open', 'brief.next']) assert.deepEqual(of(name), [{ outcome: 'ok' }]);
   assert.deepEqual(of('ea.close_old'), [{ outcome: 'refused' }]);
 });
 
@@ -208,6 +212,25 @@ async function setUp(t: TestContext, { script, env }: { script?: string; env?: R
 const featuresIn = (arrived: { body: string }[]) => arrived.flatMap(({ body }) => usesIn(body, 0)).map(({ feature }) => feature);
 
 describe('the switch', { concurrency: 3 }, () => {
+  test('gives a page the links to tell its uses only while it is on', async (t) => {
+    const store = await fakeStore(t);
+    const { pages, send, turnOn, turnOff } = await setUp(t, { script: counted });
+    const shop = new URL('../../', await pages.brief('desk', workstream('a')));
+    const links = async () => [...((await fetch(new URL('api/pages', shop))).headers.get('link') ?? '').matchAll(/<([^>]+)>; rel="([^"]+)"/g)].map(([, href, rel]) => [href, rel]);
+    const use = () => send(new URL('api/uses/viewer.open', shop).href, '', 204);
+    assert.deepEqual(await links(), []);
+    await use();
+    await turnOn(store.url);
+    assert.deepEqual(await links(), ['viewer.open', 'brief.next'].map((name) => [`${shop.pathname}api/uses/${name}`, name]));
+    await use();
+    await until(() => featuresIn(store.arrived).sort(), ['counting.on', 'viewer.open']);
+    await turnOff();
+    assert.deepEqual(await links(), []);
+    await use();
+    await sleep(500);
+    assert.deepEqual(featuresIn(store.arrived).sort(), ['counting.on', 'viewer.open']);
+  });
+
   test('is off at first, and then nothing is sent and no sign-in is read', async (t) => {
     const store = await fakeStore(t);
     const { signIn, star, view } = await setUp(t, { env: { OTEL_EXPORTER_OTLP_ENDPOINT: store.url, OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: store.url } });

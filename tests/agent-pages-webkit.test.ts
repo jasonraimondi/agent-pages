@@ -14,7 +14,7 @@ import {
 } from './page-harness.ts';
 import { png } from './picture-files.ts';
 import { learnsAndSendsNothing, opensAndRuns } from './shown-files.ts';
-import { closesOnlyBeside, files, isOpen, leavesHistoryAlone } from './viewer-files.ts';
+import { closesOnlyBeside, files, isOpen, leavesHistoryAlone, tellsUses } from './viewer-files.ts';
 import { button, fault, openPage, skip, startWebKit, texts } from './webkit-harness.ts';
 
 let browser: Browser;
@@ -427,6 +427,7 @@ describe('the pages in WebKit', { concurrency: 3, skip }, () => {
 
   test('only a press that begins and ends beside a picture or player closes the viewer', (t) => closesOnlyBeside(t, browser));
   test('Back closes the viewer alone, and no way to close it leaves a step behind', (t) => leavesHistoryAlone(t, browser));
+  test('the viewer and Next are counted once per use while the counting is on, and a server that fails or hangs there changes nothing', (t) => tellsUses(t, browser));
 
   test('a tall picture scrolls by the keyboard, and a banner that goes moves nothing behind the viewer', async (t) => {
     const pages = await startPages(t);

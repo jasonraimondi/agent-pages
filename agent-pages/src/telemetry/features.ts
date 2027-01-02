@@ -32,7 +32,12 @@ const COUNTED = {
   'POST api/attention/focus': 'blocked.focus',
   'POST api/tenants/order': 'repositories.reorder',
   'POST api/telemetry': 'counting.on',
+  'POST api/uses/viewer.open': 'viewer.open',
+  'POST api/uses/brief.next': 'brief.next',
 } as const;
+
+/** What no other request shows, so the page tells it, each at an address of its own. */
+export const IN_BROWSER = ['viewer.open', 'brief.next'] as const;
 
 export type Feature = (typeof COUNTED)[keyof typeof COUNTED];
 export type Counts = Record<

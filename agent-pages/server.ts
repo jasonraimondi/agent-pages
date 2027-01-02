@@ -13,6 +13,7 @@ import { getRequestListener, type HttpBindings } from '@hono/node-server';
 import { RESPONSE_ALREADY_SENT } from '@hono/node-server/utils/response';
 import * as Effect from 'effect/Effect';
 import { countUse } from './src/telemetry/counting.ts';
+import { IN_BROWSER } from './src/telemetry/features.ts';
 import { Telemetry } from './src/telemetry/telemetry.ts';
 import { chooseBuilders } from './src/helpers/builders.ts';
 import { helperSettings, takeBackFrom } from './src/helpers/settings.ts';
@@ -366,6 +367,7 @@ export async function serve(pages: Page[], telemetry = new Telemetry()): Promise
           const n = waiting(tenant) ?? (owner && canBegin?.(owner) ? 0 : null);
           return n === null ? [] : [{ name, href: base + mount, waiting: n, ...(aside && { aside: aside() }), ...(isIcon && { isIcon }) }];
         }),
+        telemetry.view().on ? { link: IN_BROWSER.map((feature) => `<${base}api/uses/${feature}>; rel="${feature}"`).join(', ') } : undefined,
       );
     }
     if (rest === 'api/tenants') {
@@ -433,6 +435,7 @@ export async function serve(pages: Page[], telemetry = new Telemetry()): Promise
       if (req.method === 'POST') {
         if (!fromPage(req)) throw new HttpError(403, 'only the page may set this');
         telemetry.choose(await readJsonBody(req));
+        tabs.linksChanged();
       } else if (req.method !== 'GET') return sendText(res, 405, 'method not allowed');
       return sendJson(res, { ...telemetry.view(), links: { choose: { href: `${base}api/telemetry`, method: 'POST' } } satisfies Links });
     }
@@ -456,6 +459,10 @@ export async function serve(pages: Page[], telemetry = new Telemetry()): Promise
           return sendText(res, 404, 'not found');
       }
       return sendJson(res, helperSettings(key, `${base}api/helpers`));
+    }
+    // The address says it all, so nothing reads what comes with it.
+    if ((rest === 'api/uses/viewer.open' || rest === 'api/uses/brief.next') && req.method === 'POST') {
+      return void res.writeHead(204).end();
     }
     if (rest === 'api/linear' || rest.startsWith('api/linear/')) {
       const owner = allTenants().find((t) => tenantKey(t) === tenant);
