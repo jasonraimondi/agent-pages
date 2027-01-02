@@ -311,6 +311,15 @@ describe('work on a Slack thread', { concurrency: 4 }, () => {
     assert.deepEqual(await linked((await fetch(page)).url), { 'request-1': [other.id] });
   });
 
+  test('a question with a Slack address is sent, and links nothing', async (t) => {
+    const { pages, say, linked } = await setUpWords(t);
+    for (const [n, body] of [{ workstream: 'checkout' }, {}].entries()) {
+      assert.equal((await say({ mode: 'ask', ...body })).status, 200);
+      assert.equal('thread' in pages.submission('desk', n + 1).submission.message, false);
+    }
+    assert.deepEqual(await linked(), {});
+  });
+
   test('an idea links nothing while it is saved, and its thread once it starts', async (t) => {
     const { say, linked, pages } = await setUpWords(t);
     await say({ mode: 'later' });

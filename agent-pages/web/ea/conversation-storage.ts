@@ -27,7 +27,10 @@ const hasText = (value: Record<string, unknown>) =>
   value.attachments.every(isAttachment);
 
 export const isTyped = (value: unknown): value is Omit<Typed, 'name'> & { name?: string } =>
-  isObject(value) && hasText(value) && (value.name === undefined || typeof value.name === 'string');
+  isObject(value) &&
+  hasText(value) &&
+  (value.name === undefined || typeof value.name === 'string') &&
+  (value.about === undefined || typeof value.about === 'string');
 
 export const isPending = (value: unknown): value is PendingMessage =>
   isObject(value) &&
@@ -43,7 +46,7 @@ export const isPending = (value: unknown): value is PendingMessage =>
   (value.taken === undefined || typeof value.taken === 'boolean') &&
   (value.old === undefined || typeof value.old === 'boolean');
 
-type Kind = 'typed' | 'outbox';
+type Kind = 'typed' | 'outbox' | 'read';
 const prefix = (desk: string, kind: Kind) => `ea-${kind}:${desk}:`;
 
 // What was typed or not yet sent outlives the tab. A browser that stores nothing still has it until then.

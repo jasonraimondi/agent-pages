@@ -2,7 +2,9 @@ import { insertMarker, uploadAttachment } from '../shared/uploads.ts';
 import { createOutbox } from './conversation-outbox.ts';
 import { failure, isAttachment, isTyped, storage } from './conversation-storage.ts';
 import {
+  ASK,
   fieldId,
+  isOnTop,
   LONG_MS,
   modesFor,
   NEW,
@@ -10,6 +12,7 @@ import {
   ticketIn,
   WISHES,
   duration,
+  type AskedQuestion,
   type BriefView,
   type ComposerDraft,
   type PendingMessage,
@@ -17,6 +20,7 @@ import {
   type Work,
 } from './conversation-types.ts';
 import { Conversation, Steer, NewRequest, TicketStart, DraftUpdate } from './ConversationParts.tsx';
+import { Questions } from './Questions.tsx';
 import { Saved } from './Saved.tsx';
 
 type Options = {
@@ -27,9 +31,19 @@ type Options = {
   sent: (id: string, canMove: boolean) => boolean;
   showTickets: () => void;
   goTo: (id: string) => void;
+  goToConversation: (id: string) => void;
 };
 
-function conversationState({ desk, getView, draw, load, sent, showTickets, goTo }: Options) {
+function conversationState({
+  desk,
+  getView,
+  draw,
+  load,
+  sent,
+  showTickets,
+  goTo,
+  goToConversation,
+}: Options) {
   const composers = new Map<string, ComposerDraft>();
   // The workstream whose earlier lines the user asked for.
   let expanded: string | null = null;
@@ -53,6 +67,9 @@ function conversationState({ desk, getView, draw, load, sent, showTickets, goTo 
   });
   for (const [id, typed] of saved('typed', isTyped))
     composers.set(id, { ...blank(id), ...typed, open: true });
+  // The last line of each answered question that was on the screen, and the questions that stay open until he leaves the page.
+  const read = new Map(saved('read', (value) => typeof value === 'string'));
+  const justRead = new Set<string>();
 
   function composer(id: string) {
     const own = composers.get(id) ?? blank(id);
@@ -62,8 +79,8 @@ function conversationState({ desk, getView, draw, load, sent, showTickets, goTo 
   function keep(id: string) {
     const own = composer(id);
     own.name = getView()?.workstreams.find((ws) => ws.id === id)?.name ?? own.name;
-    const { text, mode, attachments, name } = own;
-    save('typed', id, text.trim() ? { text, mode, attachments, name } : null);
+    const { text, mode, attachments, name, about } = own;
+    save('typed', id, text.trim() ? { text, mode, attachments, name, about } : null);
   }
   function change(id: string, values: Partial<ComposerDraft>) {
     Object.assign(composer(id), { error: '', lacksFile: false }, values);
@@ -80,6 +97,10 @@ function conversationState({ desk, getView, draw, load, sent, showTickets, goTo 
       WISHES[place].map((wish) => ({ ...wish, place, value: `${place}/${wish.size}` })),
     );
 
+  /** The card that he picked for his question, unless it is gone. */
+  const aboutOf = (id: string) =>
+    getView()?.workstreams.find((ws) => ws.id === composer(id).about)?.id;
+
   function send(id: string) {
     const { text: typed, mode, attachments, uploading } = composer(id);
     const ticket = ticketIn(id);
@@ -92,16 +113,24 @@ function conversationState({ desk, getView, draw, load, sent, showTickets, goTo 
         error: `This is ${(text.length - max).toLocaleString()} characters too long.`,
       });
     // A mode counts for one message, so that no later one starts a build by accident.
-    const isNew = id === NEW || Boolean(ticket);
-    change(id, { text: '', mode: blank(id).mode, attachments: [], open: !isNew });
+    const isNew = isOnTop(id) || Boolean(ticket);
+    const about = aboutOf(id);
+    change(id, {
+      text: '',
+      mode: blank(id).mode,
+      attachments: [],
+      open: !isNew,
+      about: undefined,
+    });
     if (isNew) close(id);
     post({
-      workstream: isNew ? null : id,
+      workstream: isNew ? (about ?? null) : id,
       ticket,
       mode,
       text,
       attachments: attachments.filter((a) => text.includes(a.marker)),
     });
+    if (about) goToConversation(about);
   }
 
   async function upload(id: string, file: File) {
@@ -178,7 +207,7 @@ function conversationState({ desk, getView, draw, load, sent, showTickets, goTo 
   }
 
   function edit({ key, text, mode, attachments, workstream, ticket }: PendingMessage) {
-    const id = ticket ? TICKET + ticket : (workstream ?? NEW);
+    const id = ticket ? TICKET + ticket : mode === 'ask' ? ASK : (workstream ?? NEW);
     if (ticket) showTickets();
     const own = composer(id);
     drop(key);
@@ -187,6 +216,7 @@ function conversationState({ desk, getView, draw, load, sent, showTickets, goTo 
       mode,
       attachments: [...attachments, ...own.attachments],
       open: true,
+      ...(id === ASK && { about: workstream ?? undefined }),
     });
     document.getElementById(fieldId(id))?.focus();
   }
@@ -201,6 +231,7 @@ function conversationState({ desk, getView, draw, load, sent, showTickets, goTo 
     getView,
     linkOf,
     composer,
+    aboutOf,
     change,
     send,
     upload,
@@ -214,8 +245,26 @@ function conversationState({ desk, getView, draw, load, sent, showTickets, goTo 
     messages: box.messages,
     landed: box.landed,
     ticketWishes,
-    pendingOf: (workstream: string | null) =>
-      box.messages().filter((m) => m.workstream === workstream && !m.size),
+    /** What is on its way from a composer on top or to a workstream. */
+    pendingOf: (id: string) =>
+      box
+        .messages()
+        .filter((m) => !m.size && (m.workstream ?? (m.mode === 'ask' ? ASK : NEW)) === id),
+    isRead: ({ id, isAnswered, lines }: AskedQuestion) =>
+      isAnswered && !justRead.has(id) && read.get(id) === lines.at(-1)?.id,
+    markRead({ id, lines }: AskedQuestion) {
+      const last = lines.at(-1)?.id;
+      if (last === undefined || read.get(id) === last) return;
+      read.set(id, last);
+      justRead.add(id);
+      save('read', id, last);
+    },
+    /** Folds the answers that he read, once he does not look. */
+    foldRead(this: void) {
+      if (!justRead.size) return;
+      justRead.clear();
+      draw();
+    },
     expand(id: string) {
       expanded = id;
       void load();
@@ -232,6 +281,8 @@ function conversationState({ desk, getView, draw, load, sent, showTickets, goTo 
     /** Follows a new view. What the user typed moves with a conversation that goes on in another workstream. */
     follow(this: void, view: BriefView) {
       skew = Date.now() - (view.now ?? Date.now());
+      const asking = composers.get(ASK);
+      if (asking?.about) asking.about = view.folded?.[asking.about] ?? asking.about;
       for (const [from, to] of Object.entries(view.folded ?? {})) {
         const typed = composers.get(from);
         composers.delete(from);
@@ -251,7 +302,7 @@ function conversationState({ desk, getView, draw, load, sent, showTickets, goTo 
     orphans(this: void, ids: Set<string>) {
       const wanted = new Map<string, string | undefined>([
         ...[...composers]
-          .filter(([id, own]) => id !== NEW && !ticketIn(id) && own.text.trim())
+          .filter(([id, own]) => !isOnTop(id) && !ticketIn(id) && own.text.trim())
           .map(([id, own]) => [id, own.name] satisfies [string, string]),
         ...box
           .messages()
@@ -301,7 +352,7 @@ export type Talk = ReturnType<typeof conversationState>;
  * `desk` names the desk in the storage of the browser. `getView` gives the last view, `draw` draws the page, `load` asks
  * for a new view, and `sent` runs with the workstream of a new request that the server took, and whether it took it at
  * the first try. It returns whether the user is on his way to it. `showTickets` opens the list of the tickets, and
- * `goTo` leads to the message field of a workstream.
+ * `goTo` leads to the message field of a workstream, and `goToConversation` to the last line there.
  */
 export function conversations(options: Options) {
   const state = conversationState(options);
@@ -319,9 +370,11 @@ export function conversations(options: Options) {
     flush: state.flush,
     busy: state.busy,
     unsent: state.unsent,
+    foldRead: state.foldRead,
     Conversation: Conversation.bind(null, state),
     Steer: Steer.bind(null, state),
     NewRequest: NewRequest.bind(null, state),
+    Questions: Questions.bind(null, state),
     Saved: Saved.bind(null, state),
     TicketStart: TicketStart.bind(null, state),
     DraftUpdate: DraftUpdate.bind(null, state),

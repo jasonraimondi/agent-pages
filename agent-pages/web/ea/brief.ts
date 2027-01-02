@@ -13,6 +13,7 @@ import {
   holdList,
   select,
   showItem,
+  showQuestion,
   putOffInAddress,
 } from './navigation.ts';
 import { notify, tellReplies } from './news.ts';
@@ -214,7 +215,8 @@ export function show(next: BriefView, asked: number) {
     const key = putOffInAddress();
     // Before the return, so that a reload finds the place where he was in the open part.
     if (key) unfold(document.getElementById(`${key}/summary`)!);
-    if (!returnToPlace() && key) showItem(key);
+    const isBack = returnToPlace();
+    if (!showQuestion() && !isBack && key) showItem(key);
   }
   if (before !== null && next.n > before.n) notify(before, fresh, freshCount);
   tellReplies(before !== null);

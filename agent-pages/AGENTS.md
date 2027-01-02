@@ -148,6 +148,8 @@ The same list says which terminals are live. The server adds an `address` to a s
 
 A message can carry a value that an open page of an older version does not know, and `web/ea/conversation-types.ts` cannot draw a mode without a label. So `conversationsOf` sends a new mode as a field of its own, as it does with `isPlan`.
 
+A question (the mode `ask`) starts no work, so whatever derives work from messages has to leave it out: `isNew` is false for it, `isIdea` skips it, and its id `question-<n>` is in `questions` of `conversationsOf` and not in `offBrief`, whose cards `ea-page next` asks the EA to take up. One that an EA folds into a card, or makes a card of, shows there. Which answers he read is in `localStorage`, so each browser folds them for itself.
+
 ## Starting and ending an EA (`src/launching/`)
 
 `src/launching/` starts an EA in Herdr when a message or submitted answers find none open on their desk (an idea saved for later starts none), and ends one that it started after 24 quiet hours. Each terminal from which an agent waits or writes on a desk is a file in `~/.cache/grill-page/panes/<desk id>/`, and an agent in any of them counts as an open EA for a day after its last act there, or for as long as it works or asks.

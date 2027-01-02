@@ -6,6 +6,7 @@ import { elements, rich } from '../shared/messages.tsx';
 import { Composer } from './Composer.tsx';
 import type { Talk } from './conversation.ts';
 import {
+  ASK,
   clockTime,
   fieldId,
   MODES,
@@ -49,6 +50,7 @@ export function LineView({ line, late, delivery }: Delivery) {
           </a>
         ) : null}
         {line.isPlan ? <span className="tag">{MODES.plan.label}</span> : null}
+        {line.isQuestion ? <span className="tag">{MODES.ask.label}</span> : null}
         {line.size ? <span className="tag">{MODES.ticket.label}</span> : null}
         {line.mode && line.mode !== 'auto' ? (
           <span className="tag">{MODES[line.mode].label}</span>
@@ -62,9 +64,9 @@ export function LineView({ line, late, delivery }: Delivery) {
   );
 }
 
-type Pending = { message: PendingMessage; onEdit: () => void; onRetry: () => void };
+export type Pending = { message: PendingMessage; onEdit: () => void; onRetry: () => void };
 
-function PendingView({ message, onEdit, onRetry }: Pending) {
+export function PendingView({ message, onEdit, onRetry }: Pending) {
   const { text, mode, refused, failed, ticket } = message;
   return (
     <li className="mine pending">
@@ -116,7 +118,9 @@ export function ConversationView({
 }: ConversationProps) {
   return (
     <>
-      <h3 id={`${id}/conversation`}>Conversation</h3>
+      <h3 id={`${id}/conversation`} tabIndex={-1}>
+        Conversation
+      </h3>
       {earlier ? (
         <button type="button" onClick={onEarlier}>{`Show ${earlier} earlier`}</button>
       ) : null}
@@ -175,6 +179,9 @@ type NewRequestProps = {
   pending: Pending[];
   elsewhere: Work[];
   onOpen: () => void;
+  canAsk: boolean;
+  asking: boolean;
+  onAsk: () => void;
   children?: ReactNode;
 };
 
@@ -185,6 +192,9 @@ export function NewRequestView({
   pending,
   elsewhere,
   onOpen,
+  canAsk,
+  asking,
+  onAsk,
   children,
 }: NewRequestProps) {
   if (!allowed) return <div className="ways">{children}</div>;
@@ -201,10 +211,18 @@ export function NewRequestView({
             New request
           </button>
         )}
+        {canAsk && !asking ? (
+          <button type="button" id={`${fieldId(ASK)}/open`} onClick={onAsk}>
+            Ask a question
+          </button>
+        ) : null}
         {children}
       </div>
       {open ? (
         <Composer talk={talk} id={NEW} label="What do you want to work on?" closable />
+      ) : null}
+      {canAsk && asking ? (
+        <Composer talk={talk} id={ASK} label="What do you want to know?" closable />
       ) : null}
       {pending.length ? (
         <ol className="lines">
