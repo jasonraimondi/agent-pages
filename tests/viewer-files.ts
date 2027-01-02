@@ -215,22 +215,29 @@ export async function tellsUses(t: TestContext, browser: Browser) {
   assert.deepEqual(told, each.map((name) => `POST ${name}`));
 
   const before = await texts(page, 'body');
-  for (const outcome of [500, 'lost-request', 'hold'] as const) {
+  for (const outcome of [500, 'lost-request'] as const) {
     const broken = await fault(page, 'api/uses/', outcome, 2);
-    const gaveUp = outcome === 'hold' && page.waitForEvent('requestfailed', (req) => req.url().includes('/api/uses/'));
     await look(page);
     await next();
     await broken.hit();
-    await gaveUp;
     await broken.end();
   }
+  await page.route('**/api/uses/*', () => {});
+  const gaveUp = page.waitForEvent('requestfailed', (req) => req.url().includes('/api/uses/'));
+  await look(page);
+  await next();
+  await gaveUp;
+  // Without the time limit the requests stay open, so a page that waits for one never moves.
+  await page.evaluate(() => { AbortSignal.timeout = () => new AbortController().signal; });
+  await look(page);
+  await next();
   assert.deepEqual(await texts(page, 'body'), before, 'the page tells nobody of it');
-  assert.equal(told.length, 9);
+  assert.equal(told.length, 11);
 
   await turn(false);
   await look(page);
   await next();
   await sleep(SETTLE_MS);
-  assert.equal(told.length, 9, 'off again');
+  assert.equal(told.length, 11, 'off again');
   assert.deepEqual(arrived(), ['counting.on', ...each]);
 }
