@@ -6,6 +6,7 @@ const COUNTED = {
   'GET ': 'page.grill',
   'GET slack/': 'page.slack',
   'GET later/': 'page.later',
+  'GET notebook/': 'page.notebook',
   'GET settings': 'page.settings',
   'POST ea/:id/api/submit': 'brief.submit',
   'POST ea/:id/api/message': 'brief.message',

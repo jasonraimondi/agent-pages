@@ -1,6 +1,12 @@
 import type { Links } from '../../server.ts';
 
-export type PageTab = { name: string; href: string; waiting: number; aside?: number };
+export type PageTab = {
+  name: string;
+  href: string;
+  waiting: number;
+  aside?: number;
+  isIcon?: boolean;
+};
 export type Tenant = {
   name: string;
   href: string;

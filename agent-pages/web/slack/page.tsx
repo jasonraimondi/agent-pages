@@ -4,6 +4,7 @@ import { refreshAttention } from '../shell/blocked.ts';
 import { refreshPages } from '../shell/navigation.ts';
 import { connectEvents, type Status } from '../shared/events.ts';
 import { ANSWER_MS, askLater, follow, request } from '../shared/requests.ts';
+import type { Seen } from '../../slack/server.ts';
 import { clockTime, duration } from '../ea/conversation-types.ts';
 import { GroupsView, InboxView, type Message } from './Inbox.view.tsx';
 import { starts } from './start.tsx';
@@ -12,6 +13,10 @@ import { inboxFrom, type InboxView as View } from './view-data.ts';
 const TICK_MS = 30_000;
 /** From this age on, the page says of a list when it was true. */
 const OLD_MS = 30 * 60_000;
+/** A wait up to this long needs no word. */
+const SHORT_WAIT_MS = 10_000;
+
+const READERS = { connector: 'through Claude’s connector', app: 'with your Slack app' };
 
 let view: View | null = null;
 let gotAt = 0;
@@ -78,24 +83,43 @@ function groups() {
   const unread = seen.threads.filter(({ state }) => state === 'unread');
   const calm = seen.threads.filter(({ state }) => state === 'calm');
   const isOld = problem !== null || now(view) - seen.at >= OLD_MS;
+  const more = [
+    ...(seen.hasMore ? ['Slack had more than one look takes'] : []),
+    ...(seen.hasWarning ? ['Slack warned that a search was not complete'] : []),
+    ...(unread.length ? [`${count(unread.length)} not read`] : []),
+  ];
   return {
     waiting,
     unread,
     calm,
     isOld,
-    isWhole: !seen.hasMore && unread.length === 0 && seen.isProven,
+    more,
+    isWhole: !more.length && seen.isProven,
     time: clockTime(seen.at),
   };
 }
 
 /** The end of a look for a screen reader. It has no age, which would be read out each time that it changes. */
-function outcome({ waiting, isWhole, time }: NonNullable<ReturnType<typeof groups>>) {
+function outcome(
+  { waiting, more, isWhole, time }: NonNullable<ReturnType<typeof groups>>,
+  { pausedUntil, keyProblem, unjudged }: Seen,
+) {
   const result = waiting.length
     ? `${count(waiting.length)} waiting on you.`
     : isWhole
       ? 'Nothing waited on you.'
       : 'No thread was found that waited on you.';
-  return `Looked at ${time}. ${result}${isWhole ? '' : ' Somebody can wait who is not here.'}`;
+  const doubt = more.length
+    ? ` There can be more: ${more.join(', and ')}.`
+    : isWhole
+      ? ''
+      : ' Somebody can wait who is not here.';
+  const why = [
+    ...(pausedUntil ? [' Slack asked for a pause.'] : []),
+    ...(keyProblem ? [' Your Slack app stopped working.'] : []),
+    ...(unjudged ? [' Claude judged no thread.'] : []),
+  ];
+  return `Looked at ${time}. ${result}${doubt}${why.join('')}`;
 }
 
 function message(threads: ReturnType<typeof groups>): Message {
@@ -106,24 +130,30 @@ function message(threads: ReturnType<typeof groups>): Message {
   const at = now(view);
   const age = seen ? at - seen.at : 0;
   const status = isBusy
-    ? `Looking in Slack… ${seen ? `This is from ${clockTime(seen.at)}.` : 'This takes about 20 seconds.'}`
+    ? `Looking in Slack… ${seen ? `This is from ${clockTime(seen.at)}.` : view.reader === 'app' ? 'This takes a few seconds, and up to two minutes when Slack asks for a pause.' : 'This takes about 20 seconds.'}`
     : !seen
       ? problem
         ? 'No list yet.'
         : 'Not looked yet.'
       : null;
-  const line =
+  const lookedAt =
     !seen || status
       ? null
       : problem !== null || age >= OLD_MS
-        ? `Last looked at ${clockTime(seen.at)}, ${duration(age)} ago.`
-        : `Looked ${duration(age)} ago, at the last 7 days.`;
+        ? `Last looked at ${clockTime(seen.at)}, ${duration(age)} ago, ${READERS[seen.by]}.`
+        : `Looked ${duration(age)} ago, at the last 7 days, ${READERS[seen.by]}.`;
+  const wait = isBusy ? 0 : (view.askAgainIn ?? 0);
+  const next =
+    wait > SHORT_WAIT_MS ? `The next check can begin at ${clockTime(view.now + wait)}.` : null;
   const list =
     seen && threads
       ? {
           ...threads,
-          ...seenWords(threads, seen.hasMore, isBusy),
+          none: noneOf(threads, isBusy),
           isProven: seen.isProven,
+          pausedUntil: seen.pausedUntil ? clockTime(seen.pausedUntil) : undefined,
+          keyProblem: seen.keyProblem,
+          unjudged: seen.unjudged,
           unreadable: view.unreadable,
           isFoldOpen: isFoldOpen || threads.calm.some(({ id }) => work.has(id)),
         }
@@ -133,32 +163,27 @@ function message(threads: ReturnType<typeof groups>): Message {
     seen: list,
     now: at,
     status,
-    line,
+    line: [lookedAt, next].filter(Boolean).join(' '),
     problem,
     pressError,
-    outcome: threads ? outcome(threads) : '',
+    outcome: threads && seen ? outcome(threads, seen) : '',
     isBusy,
     canCheck: Boolean(view.links.check),
   };
 }
 
-function seenWords(
-  { unread, isWhole, isOld, time }: NonNullable<ReturnType<typeof groups>>,
-  hasMore: boolean,
+/** What stands in the place of the threads that wait, while there are none. */
+function noneOf(
+  { more, isWhole, isOld, time }: NonNullable<ReturnType<typeof groups>>,
   isBusy: boolean,
 ) {
-  const more = [
-    ...(hasMore ? ['Slack had more than one look takes'] : []),
-    ...(unread.length ? [`${count(unread.length)} not read`] : []),
-  ];
-  const none = more.length
+  return more.length
     ? 'No thread that was read waits on you, but the look did not cover all.'
     : !isWhole
       ? 'No thread was found that waits on you, but it is not sure that the look was for you.'
       : isOld || isBusy
         ? `At ${time}, nothing waited on you.`
         : 'Nothing waits on you.';
-  return { more, none };
 }
 
 function toggle(e: ToggleEvent<HTMLDetailsElement>) {

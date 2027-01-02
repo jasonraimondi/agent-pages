@@ -329,7 +329,7 @@ test('only the press of the button in a tenant that has Slack on reads the key',
   assert.equal((await send(`${shop}slack/api/on`)).body.links.app.href, `${new URL(shop).pathname}slack/api/app`);
   for (const path of ['settings', 'slack/', 'slack/api/view', 'slack/api/on', 'slack/api/app', 'slack/api/app', '']) await send(shop + path);
   const { body } = await app();
-  assert.deepEqual([body.kind, body.links], ['unchecked', { check: { href: `${new URL(shop).pathname}slack/api/app/check`, method: 'POST' } }]);
+  assert.deepEqual([body.kind, body.links.check], ['unchecked', { href: `${new URL(shop).pathname}slack/api/app/check`, method: 'POST' }]);
   assert.equal((await press(shop, {})).status, 403, 'not from another site');
   assert.equal((await press(atlas)).status, 409, 'off in this tenant');
   assert.equal((await press(root)).status, 404);
@@ -344,7 +344,7 @@ test('while the key is read the server answers at once, each tenant sees it, and
   await turn(atlas, true);
   const start = performance.now();
   const { body } = await press();
-  assert.deepEqual([body.kind, body.links, body.askAgainIn > 0], ['asking', {}, true]);
+  assert.deepEqual([body.kind, body.links.check, body.askAgainIn > 0], ['asking', undefined, true]);
   await press(atlas);
   await until(() => slack.reads().length, 1);
   assert.equal((await app(atlas)).body.kind, 'asking');

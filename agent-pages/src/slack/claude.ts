@@ -13,7 +13,7 @@ const PREFIX = 'mcp__claude_ai_Slack__';
 export const SEARCH = `${PREFIX}slack_search_public_and_private`;
 export const READ = `${PREFIX}slack_read_thread`;
 /** The tool that Claude Code adds for an answer with a schema. */
-const ANSWER = 'StructuredOutput';
+export const ANSWER = 'StructuredOutput';
 /** Every other tool of the connector. A look stops when it has one that is not here, so a new one gets added by hand. */
 const DENIED = `
   add_list_comment add_list_record add_reaction complete_file_upload create_canvas create_conversation create_list
@@ -55,16 +55,19 @@ const SETTINGS = {
   permissions: { allow: [SEARCH, READ], deny: DENIED },
 };
 
-/** No text of a person may get in here. */
-export const ARGS = [
-  '-p',
-  ['--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'],
-  ['--model', 'haiku', '--effort', 'low'],
-  ['--setting-sources', '', '--restricted', '--tools', '', '--disable-slash-commands'],
-  ['--no-chrome', '--no-session-persistence', '--permission-mode', 'dontAsk'],
-  ['--max-budget-usd', '0.25', '--system-prompt', SYSTEM],
-  ['--json-schema', JSON.stringify(SCHEMA), '--settings', JSON.stringify(SETTINGS)],
-].flat();
+/** The arguments of a process without a tool or a setting of the user. No text of a person may get in here. */
+export const argsWith = (system: string, ...more: string[]) =>
+  [
+    '-p',
+    ['--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'],
+    ['--model', 'haiku', '--effort', 'low'],
+    ['--setting-sources', '', '--restricted', '--tools', '', '--disable-slash-commands'],
+    ['--no-chrome', '--no-session-persistence', '--permission-mode', 'dontAsk'],
+    ['--max-budget-usd', '0.25', '--system-prompt', system],
+    ['--json-schema', JSON.stringify(SCHEMA), ...more],
+  ].flat();
+
+export const ARGS = argsWith(SYSTEM, '--settings', JSON.stringify(SETTINGS));
 
 export type Call = { tool: string; input: Record<string, unknown> };
 type Turn = {
@@ -82,7 +85,7 @@ const hasTheTwo = (names: unknown[]) => {
   return tools.length === 2 && tools.includes(READ) && tools.includes(SEARCH);
 };
 
-const recordsIn = (value: unknown) => (Array.isArray(value) ? value.filter(isRecord) : []);
+export const recordsIn = (value: unknown) => (Array.isArray(value) ? value.filter(isRecord) : []);
 
 const textOf = (content: unknown): string =>
   typeof content === 'string'
@@ -91,22 +94,16 @@ const textOf = (content: unknown): string =>
         .map(({ text }) => (typeof text === 'string' ? text : ''))
         .join('\n');
 
-/**
- * The talk with the model in one `claude` process, which can only make the calls that the server names. It waits for
- * promises and not for a `Deferred`, which would go on with the next question before the rest of an answer is taken.
- */
-export class Claude {
+/** The questions to the process itself, which no model sees. */
+export class Controls {
   #write: Write;
   #replies = new Map<unknown, (response: Message) => void>();
-  #turn: Turn | null = null;
-  /** The user id that the model put in place of ME. Only the model says that it is his. */
-  me: string | null = null;
 
   constructor(write: Write) {
     this.#write = write;
   }
 
-  #ask = Effect.fnUntraced({ self: this }, function* (subtype: string) {
+  ask = Effect.fnUntraced({ self: this }, function* (subtype: string) {
     const reply = Promise.withResolvers<Message>();
     const id = `${this.#replies.size + 1}`;
     this.#replies.set(id, reply.resolve);
@@ -116,15 +113,43 @@ export class Claude {
     return response;
   });
 
-  /** Waits for Slack and checks the tools. A question that comes before that gets a well-formed answer without any search. */
-  connect = Effect.fnUntraced({ self: this }, function* () {
-    const { account } = yield* this.#ask('initialize');
+  requireSignIn = Effect.fnUntraced({ self: this }, function* () {
+    const { account } = yield* this.ask('initialize');
     if (isRecord(account) && account.tokenSource === 'none') {
       return yield* new Fault({ kind: 'claudeSignedOut' });
     }
+  });
+
+  /** Takes a message of the process if it is a reply to `ask`, and says whether it was. */
+  take({ type, response }: Message): boolean {
+    if (type !== 'control_response' || !isRecord(response)) return false;
+    this.#replies.get(response.request_id)?.(response);
+    return true;
+  }
+}
+
+/**
+ * The talk with the model in one `claude` process, which can only make the calls that the server names. It waits for
+ * promises and not for a `Deferred`, which would go on with the next question before the rest of an answer is taken.
+ */
+export class Claude {
+  #write: Write;
+  #controls: Controls;
+  #turn: Turn | null = null;
+  /** The user id that the model put in place of ME. Only the model says that it is his. */
+  me: string | null = null;
+
+  constructor(write: Write) {
+    this.#write = write;
+    this.#controls = new Controls(write);
+  }
+
+  /** Waits for Slack and checks the tools. A question that comes before that gets a well-formed answer without any search. */
+  connect = Effect.fnUntraced({ self: this }, function* () {
+    yield* this.#controls.requireSignIn();
     const deadline = (yield* Clock.monotonicTimeNanos) + CONNECT_NS;
     for (;;) {
-      const { mcpServers } = yield* this.#ask('mcp_status');
+      const { mcpServers } = yield* this.#controls.ask('mcp_status');
       const status = recordsIn(mcpServers).find(({ name }) => name === SERVER)?.status;
       if (status === 'connected') break;
       if (status === 'needs-auth') return yield* new Fault({ kind: 'signedOut' });
@@ -134,7 +159,7 @@ export class Claude {
       }
       yield* Effect.sleep(POLL_MS);
     }
-    const { mcpTools } = yield* this.#ask('get_context_usage');
+    const { mcpTools } = yield* this.#controls.ask('get_context_usage');
     if (!hasTheTwo(recordsIn(mcpTools).map(({ name }) => name))) {
       return yield* new Fault({ kind: 'changed' });
     }
@@ -163,10 +188,7 @@ export class Claude {
 
   take = ({ type, ...message }: Message): FaultKind | undefined => {
     const turn = this.#turn;
-    if (type === 'control_response' && isRecord(message.response)) {
-      this.#replies.get(message.response.request_id)?.(message.response);
-      return;
-    }
+    if (this.#controls.take({ type, ...message })) return;
     if (type === 'system' && message.subtype === 'init') {
       return Array.isArray(message.tools) && hasTheTwo(message.tools) ? undefined : 'changed';
     }

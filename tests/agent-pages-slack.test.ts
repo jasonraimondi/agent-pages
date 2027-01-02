@@ -220,6 +220,37 @@ test('a direct message of his own without an answer is not listed', async (t) =>
   assert.deepEqual((await look()).threads, []);
 });
 
+test('a later reply that no search found gives the thread its name and time', async (t) => {
+  const root = ago(30);
+  const { look } = setUp(t, {
+    messages: [
+      { channel: SUPPORT, from: MARA, ts: root, text: `<@${ME.id}|robin> can you decide?` },
+      { channel: SUPPORT, from: TOBIAS, ts: ago(4), thread: root, text: 'It is urgent.' },
+    ],
+    answers: { [`${SUPPORT.id}/${root}`]: { waits: true, line: 'Asks for a decision.' } },
+  });
+  const seen = await look();
+  assert.deepEqual(brief(seen), ['Tobias Lind, #support: waits']);
+  assert.ok(Math.abs(Date.now() - seen.threads[0].at - 4 * 60_000) < 60_000);
+});
+
+test('a conversation that he answered stands by its time among the others', async (t) => {
+  const day = mentionDay();
+  day.messages.push({ channel: INES_DM, from: INES, ts: ago(8), text: 'Done?' }, { channel: INES_DM, from: ME, ts: ago(5), text: 'Yes.' });
+  const { look } = setUp(t, day);
+  assert.deepEqual(brief(await look()), ['Ines Okafor, Direct message: calm', 'Mara Quist, #support: waits']);
+});
+
+test('a look that was called off before it began ends its process, and no look leaves a listener', async (t) => {
+  const { look: whole, claude } = setUp(t);
+  const listeners = () => ['exit', 'SIGTERM', 'SIGINT', 'SIGHUP'].map((name) => process.listenerCount(name));
+  const before = listeners();
+  await assert.rejects(look(AbortSignal.abort()), { kind: 'stopped' });
+  await until(() => claude.starts().some(({ pid }) => isAlive(pid)), false);
+  await whole();
+  assert.deepEqual(listeners(), before);
+});
+
 for (const does of ['skip', 'fail', 'more', 'cut'] as const) {
   test(`a thread without a whole answer of Slack is not read, never not waiting (${does})`, async (t) => {
     const day = shopDay();
@@ -622,14 +653,14 @@ test('the tab is there only in a tenant that has Slack on, and stays in that ten
   const { pages, shop, atlas, send } = await setUpServer(t);
   await pages.briefIn('/projects/atlas', 'atlas-desk', workstream('b'));
   const names = async (base: string) => (await tabsOf(base)).map(([name]: string[]) => name);
-  for (const base of [shop, atlas]) assert.deepEqual(await names(base), ['Briefs', 'Grills', 'Later']);
+  for (const base of [shop, atlas]) assert.deepEqual(await names(base), ['Briefs', 'Grills', 'Later', 'Notebook']);
   await send('slack/api/on', { on: true });
   assert.deepEqual((await tabsOf(shop))[1], ['Slack', `${new URL(shop).pathname}slack/`, 0]);
-  assert.deepEqual(await names(atlas), ['Briefs', 'Grills', 'Later']);
+  assert.deepEqual(await names(atlas), ['Briefs', 'Grills', 'Later', 'Notebook']);
   const res = await fetch(`${shop}slack/`, { redirect: 'manual' });
   assert.deepEqual([res.status, res.headers.get('content-type')?.split(';')[0]], [200, 'text/html']);
   await send('slack/api/on', { on: false });
-  assert.deepEqual(await names(shop), ['Briefs', 'Grills', 'Later']);
+  assert.deepEqual(await names(shop), ['Briefs', 'Grills', 'Later', 'Notebook']);
 });
 
 test('each tenant has its own choice, and only one that has it on gets the list or can look', async (t) => {
