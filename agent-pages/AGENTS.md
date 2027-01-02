@@ -310,3 +310,9 @@ A ticket on this Mac is a file `MAC-<n>.json` in the notebook, in one folder for
 - A message that starts one holds its `file` in place of a `url`, and only the server names that path.
 - The files stay in the list whatever the setting is. `ofLinear` keeps their numbers, also those of deleted ones, out of the query to Linear, which could refuse it. A ticket of a Linear team with the key `MAC` whose number a file has or had is named and not listed, because a number leads to one ticket everywhere on the page. While the folder cannot be read, Linear is asked for no number of that form, but none is hidden either.
 - The attachments of an idea are only paths into its desk, which git does not keep.
+
+## Pull requests on cards
+
+Only a repository enabled in waits.json asks for linked pull requests. The brief follows its own link and the stream announces results. Only src/pulls/pulls.ts runs gh, with a read-only query built from validated links and a clean environment. Keep private results behind the token and out of logs and the start page. Tests always supply AGENT_PAGES_GH.
+
+The newest desk of each enabled repository also looks while an EA waits. Only open PRs by the active account on unfinished cards can wake it, including drafts. Require matching head and counts at least 55 seconds apart, with a pass or failure and nothing running. The server replaces news.json. Only wait records URL, commit and result in news.told.json inside tell, after checking the desk and handover. Wait skips results older than ten minutes. Next shows the latest result and the time of the look without claiming it. These two files hold derived data. A damaged one counts as empty, so a result can be repeated. Checks authorize nothing.

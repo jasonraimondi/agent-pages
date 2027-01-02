@@ -1,3 +1,4 @@
+import { askPulls } from './Pulls.tsx';
 import { conflicts, lostConnection } from '../../answer.mjs';
 import { askLater, follow, request } from '../shared/requests.ts';
 import { $, tick, draw } from './desk.ts';
@@ -133,6 +134,7 @@ export function load({ resend = true } = {}) {
         problem = null;
         askViewLater();
         linear.follow();
+        void askPulls();
         // A save the server refused, or one made on the brief before this one.
         if (resend) retryPending();
         if (!askedEa) {

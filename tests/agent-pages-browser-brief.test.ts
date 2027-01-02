@@ -20,6 +20,30 @@ describe('what a brief shows in a browser', { concurrency: 4, skip: !chrome && !
   before(async () => { browser = await startBrowser(); });
   after(() => browser?.stop());
 
+  test('late pull checks keep the caret and its place', async (t) => {
+    const pages = await startPages(t);
+    const url = await pages.brief('checks', workstream('c', { ...questions(...'pqrstuv'), sources: [{label:'Change',url:'https://github.com/o/r/pull/7'}] }));
+    const page = await browser.page(t, url+'#c');
+    const slow = page.fault('api/pulls', 'hold', Infinity);
+    await page.eval(async () => { await (await fetch('../api/waits',{method:'POST',body:JSON.stringify({on:true})})).text(); });
+    await page.click('[id="c/t/notes"]');
+    await page.type('half');
+    await page.press('ArrowLeft');
+    const place = () => page.eval(() => [document.activeElement?.id, Math.round(document.getElementById('c/t/notes')!.getBoundingClientRect().top)]);
+    await slow.hit();
+    const before = await place();
+    slow.end();
+    await page.until(() => document.querySelector('.pulls')?.textContent?.includes('green'), true);
+    assert.deepEqual(await place(), before);
+    assert.equal(await page.eval(caret), 3);
+    const failed = page.fault('api/pulls', 503, Infinity);
+    await pages.brief('checks', workstream('c', { ...questions(...'pqrstuv'), sources: [{label:'Change',url:'https://github.com/o/r/pull/7'}] }));
+    await failed.hit();
+    await page.idle();
+    assert.match((await page.texts('.pulls')).join(' '), /green/);
+    failed.end();
+  });
+
   test('Next goes through every open item, on to the next workstreams, and round again', async (t) => {
     const pages = await startPages(t);
     const url = await pages.brief('next', workstream('a', questions('p', 'q', 'r')), workstream('b'), workstream('c', threeKinds));

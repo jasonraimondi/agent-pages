@@ -1,4 +1,6 @@
 @layer page {
+  .pulls { margin-block: .5rem; }
+  .unproven { border-inline-start: .25rem solid #dfac28; padding-inline-start: .5rem; }
   :root {
     /* What scrolls into view stops below the drawer's button and above the Submit bar, not behind them. */
     scroll-padding-block-start: calc(var(--bar) + 1px + var(--attention-h) + var(--banners-h));
