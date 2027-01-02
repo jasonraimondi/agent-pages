@@ -117,16 +117,16 @@ describe('the Slack page', { concurrency: 4, skip: !chrome && !process.env.CI &&
       return [heading.textContent, [...group.querySelectorAll('h3')].map((e) => e.textContent), [...group.querySelectorAll('input, button')].map((e) => e.id || (e as HTMLInputElement).name || e.textContent)];
     }));
     assert.deepEqual(await groups(), [
-      ['This repository: shop on every device', ['Slack', 'Tickets'], ['slack', 'linear-on', 'tickets-local', 'linear-off']],
+      ['This repository: shop on every device', ['What cards wait on', 'Slack', 'Tickets'], ['waits', 'slack', 'linear-on', 'tickets-local', 'linear-off']],
       ['All repositories on every device', ['Old EA sessions', 'Your Slack app'], ['close-old', 'Check the key']],
       ['This browser for all repositories, at this address', ['Theme', 'Notifications'], ['scheme', 'scheme', 'scheme', 'notifications']],
     ]);
     assert.deepEqual((await page.texts('main p')).filter((text) => /every device|for (all|this) repositor/i.test(text)), []);
     assert.deepEqual(await page.eval(() => [...new Set([...document.querySelectorAll('main :is(input, button)')].map((e) =>
       document.getElementById(e.closest('[role=group], [role=radiogroup]')?.getAttribute('aria-labelledby') ?? '')?.textContent))]),
-    ['Slack', 'Tickets', 'Old EA sessions', 'Your Slack app', 'Theme', 'Notifications']);
+    ['What cards wait on', 'Slack', 'Tickets', 'Old EA sessions', 'Your Slack app', 'Theme', 'Notifications']);
     const levels = await page.eval(() => [...document.querySelectorAll('h1, h2, h3, h4')].map((e) => Number(e.tagName[1])));
-    assert.deepEqual(levels, [1, 2, 3, 3, 2, 3, 3, 2, 3, 3]);
+    assert.deepEqual(levels, [1, 2, 3, 3, 3, 2, 3, 3, 2, 3, 3]);
   });
 
   test('a late answer about Slack moves no place for tickets that can be pressed, and a press before the answers does nothing', async (t) => {
@@ -307,13 +307,13 @@ describe('the Slack page', { concurrency: 4, skip: !chrome && !process.env.CI &&
     assert.equal(await page.eval(() => document.documentElement.scrollWidth), 320);
   });
 
-  test('the settings where no repository is listed say once where Slack and Tickets can be set, and show neither', async (t) => {
+  test('the settings where no repository is listed say once where repository settings can be changed and hide them', async (t) => {
     const { root } = await setUp(t);
     for (const key of ['no-tenant', 'gone-123456']) {
       const page = await openSettings(t, `${root}t/${key}/`);
-      const only = ['Slack and Tickets can be set only for a repository that has a brief or grill on these pages. Open one from the list of all, then its settings.'];
+      const only = ['Card checks, Slack and Tickets can be set only for a repository that has a brief or grill on these pages. Open one from the list of all, then its settings.'];
       await until(() => page.texts('#repository :is(p, h3, label)'), only);
-      const late = ['api/on', 'api/linear'].map((path) => page.fault(path, 'hold'));
+      const late = ['api/waits', 'api/on', 'api/linear'].map((path) => page.fault(path, 'hold'));
       await page.eval(() => location.reload());
       await Promise.all(late.map((fault) => fault.hit()));
       assert.deepEqual(await page.texts('#repository :is(p, h3, label)'), only, 'nothing shows first and goes away');

@@ -10,12 +10,18 @@
 <link rel="stylesheet" href="settings/page.css">
 </head>
 <body>
-<header><a id="back" href="./"><span aria-hidden="true">←</span> Back</a></header>
+<header><a id="back" href="./"><span aria-hidden="true">←</span> Back</a><div id="settings-usage"></div></header>
 <main>
   <h1>Settings</h1>
   <section id="repository" aria-labelledby="repository-heading">
     <h2 id="repository-heading"><span>This repository<span id="repository-name"></span></span> <span class="reach">on every device</span></h2>
-    <p id="no-repository" class="about">Slack and Tickets can be set only for a repository that has a brief or grill on these pages. Open one from <a href="/">the list of all</a>, then its settings.</p>
+    <p id="no-repository" class="about">Card checks, Slack and Tickets can be set only for a repository that has a brief or grill on these pages. Open one from <a href="/">the list of all</a>, then its settings.</p>
+    <div id="waits-setting" class="setting" role="group" aria-labelledby="waits-heading">
+      <h3 id="waits-heading">What cards wait on</h3>
+      <label class="option">Check it for me here <input id="waits" type="checkbox" role="switch" aria-disabled="true" aria-describedby="waits-about"></label>
+      <p id="waits-about" class="about">The page asks GitHub for the state of the pull requests that cards link, with the login of this Mac. It only reads. When the checks of one end, your EA hears it. Nothing is merged without you.</p>
+      <div class="problem"><p id="waits-problem" role="status"></p></div>
+    </div>
     <div id="slack-setting" class="setting" role="group" aria-labelledby="slack-heading">
       <h3 id="slack-heading">Slack</h3>
       <label class="option">Show who waits on me here <input id="slack" type="checkbox" role="switch" aria-disabled="true" aria-describedby="slack-about"></label>

@@ -14,6 +14,8 @@ import { dirId } from '../agent-pages/store.ts';
 import { tenantPath } from '../agent-pages/tenant.ts';
 
 const checkout = join(import.meta.dirname, '..');
+process.env.AGENT_PAGES_OPENUSAGE = '/missing/openusage';
+
 if (process.env.AGENT_PAGES_TEST_ROOT !== checkout) {
   const { globalSetup, globalTeardown } = await import('./build-pages.ts');
   await globalSetup();
@@ -466,6 +468,7 @@ export async function startPages(t: TestContext, env: Record<string, string> = {
     AGENT_PAGES_HOST: '127.0.0.1',
     AGENT_PAGES_URL: '',
     AGENT_PAGES_PORT: '0',
+    AGENT_PAGES_GH: join(import.meta.dirname, 'fake-gh.mts'),
     AGENT_PAGES_LINEAR_URL: 'http://127.0.0.1:9/',
     AGENT_PAGES_LINEAR_SECRET: '',
     AGENT_PAGES_SLACK_URL: 'http://127.0.0.1:9/',

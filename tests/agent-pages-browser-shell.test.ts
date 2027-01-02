@@ -1,3 +1,4 @@
+import { fakeUsage } from './fake-usage.ts';
 import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { appendFileSync, cpSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -29,6 +30,67 @@ let browser: Browser;
 describe('what all pages share in a browser', { concurrency: 4, skip: !chrome && !process.env.CI && 'no Chrome' }, () => {
   before(async () => { browser = await startBrowser(); });
   after(() => browser?.stop());
+
+  test('pull checks start off and persist for this repository', async (t) => {
+    const pages = await startPages(t);
+    const page = await browser.page(t, await pages.brief('checks', workstream('a', decision)));
+    await page.click('#header-icons a[aria-label=Settings]');
+    await page.until(() => document.querySelector('#waits')?.getAttribute('aria-disabled'), 'false');
+    assert.equal(await page.eval(() => document.querySelector<HTMLInputElement>('#waits')!.checked), false);
+    await page.click('#waits');
+    await page.until(() => document.querySelector('#waits')?.getAttribute('aria-disabled'), 'false');
+    await page.eval(() => { document.body.dataset.old = 'yes'; location.reload(); });
+    await page.until(() => !document.body?.dataset.old && document.querySelector<HTMLInputElement>('#waits')?.checked, true);
+  });
+
+  test('plan usage shows the fullest live limit and dates old readings', async (t) => {
+    const pages = await startPages(t, fakeUsage(t));
+    const url = await pages.round('usage', questions('ready'));
+    for (const [name, width] of [['grills', 390], ['grills', 1280], ['settings', 390]] as const) {
+      const page = await browser.page(t, url, { width });
+      if (name === 'settings') {
+        await page.eval(() => { location.href = new URL('settings', location.href).href; });
+        await page.until(() => document.querySelector('h1')?.textContent, 'Settings');
+      }
+      await until(() => page.eval(() => document.querySelector('.usage button')?.textContent?.includes('81%')), true);
+      assert.match(await page.eval(() => document.querySelector('.usage button')!.textContent!), /ChatGPT.*81%.*Mar 15/);
+      assert.equal(await page.eval(() => !!document.querySelector('.usage :popover-open')), false);
+      await page.eval(() => document.querySelector<HTMLButtonElement>('.usage button')!.focus());
+      await page.press('Enter');
+      await until(() => page.eval(() => !!document.querySelector('.usage :popover-open')), true);
+      const details = await page.eval(() => document.querySelector('.usage :popover-open')!.textContent!);
+      assert.match(details, /Session.*Unknown.*Weekly.*19% left.*2099.*Spark.*Unknown/);
+      await page.press('Escape');
+      await until(() => page.eval(() => !document.querySelector('.usage :popover-open') && document.activeElement?.matches('.usage button')), true);
+    }
+  });
+
+  test('plan usage stays when a later request fails', async (t) => {
+    const pages = await startPages(t, fakeUsage(t));
+    const page = await browser.page(t, await pages.round('usage', questions('ready')));
+    const bar = () => page.eval(() => document.querySelector('.usage button')?.textContent?.includes('81%'));
+    await until(bar, true);
+    await page.eval(() => document.querySelector<HTMLButtonElement>('.usage button')!.focus());
+    await page.eval(async () => {
+      window.fetch = () => Promise.reject(new TypeError('offline'));
+      document.dispatchEvent(new Event('visibilitychange'));
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    });
+    assert.equal(await bar(), true);
+    assert.equal(await page.eval(() => document.activeElement?.matches('.usage button')), true);
+  });
+
+  test('without OpenUsage there is no row, and the tabs stay in reach', async (t) => {
+    const pages = await startPages(t);
+    const page = await browser.page(t, await pages.round('usage', questions('ready')));
+    await until(() => page.eval(() => localStorage.getItem('has-usage')), 'no');
+    assert.equal(await page.eval(() => document.querySelectorAll('.usage').length), 0);
+    assert.equal(await page.eval(() => getComputedStyle(document.documentElement).getPropertyValue('--usage-h')), '0rem');
+    assert.equal(await page.eval(() => {
+      const { x, y, width, height } = document.querySelector('#pages a')!.getBoundingClientRect();
+      return height > 20 && Boolean(document.elementFromPoint(x + width / 2, y + height / 2)?.closest('#pages a'));
+    }), true);
+  });
 
   const tenantCircles = (page: Page) => page.eval(() =>
     [...document.querySelectorAll('#tenants a .circle')].map((el) => el.textContent!.trim()));

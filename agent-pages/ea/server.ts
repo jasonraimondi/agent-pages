@@ -1,3 +1,7 @@
+import { report } from '../src/pulls/report.ts';
+import { liveWaiters } from '../waiter.ts';
+import { recordChecks } from '../src/pulls/news.ts';
+import { choose, enabled, lines, pulls, urls } from '../src/pulls/pulls.ts';
 import { existsSync, mkdirSync, realpathSync } from 'node:fs';
 import type { ServerResponse } from 'node:http';
 import { isAbsolute, join } from 'node:path';
@@ -1156,6 +1160,7 @@ const view = (id: string, dir: string, site: Site, all: string | null) => {
     ea: { href: `${at}ea`, method: 'GET' }, start: post('start'),
     ...(agentPane && { focus: post('focus') }),
     ...ticketLinks,
+    ...(tenant && enabled(tenantKey(tenant)) && current.brief.workstreams.some(ws => urls(ws).length) && { pulls: { href: at + 'pulls', method: 'GET' } }),
     // A page from before the choice shows its button by this link, and names no place.
     ...(tenant && defaultPlace(tenantKey(tenant)) && { makeTicket: post('message') }),
   };
@@ -1185,6 +1190,7 @@ const view = (id: string, dir: string, site: Site, all: string | null) => {
       const count = counts.get(ws.id) ?? 0;
       return {
         ...ws,
+        report: report(ws),
         sessions: ws.sessions.map((s) => ({ ...s, ...addressOf(s.terminal) })),
         ...(handoff && { handoff: { path: handoff, href: ofWorkstream('handoff', ws) } }),
         ...((count > 0 || unreadable > 0) && {
@@ -1299,6 +1305,42 @@ const newDeskRoutes = new Hono<Env<OnNewDesk>>()
   }))
   .all('*', notFound);
 
+type PullTabs = Pick<Tabs, 'send'>;
+function watchPulls(tabs: PullTabs, id: string, dir: string, tenant: string, opening = false) {
+  const cards = (safeCurrentBrief(dir)?.brief.workstreams ?? []).map(ws => ({ ws, links: urls(ws) })).filter(c => c.links.length);
+  if (!cards.length) return cards;
+  const notify = () => {
+    tabs.send(id, { kind: 'pulls' });
+    try {
+      recordChecks(dir, tenant);
+    } catch {
+      console.error('Cannot save pull check news');
+    }
+  };
+  for (const { ws, links } of cards) {
+    for (const link of links) {
+      const refresh = ws.status === 'done' && pulls.get(link)?.pull?.state === 'OPEN';
+      pulls.ask([link], notify, opening || refresh);
+    }
+  }
+  setTimeout(() => void pulls.flush(), 100).unref();
+  return cards;
+}
+
+export function waitingForChecks(tabs: PullTabs) {
+  const newest = new Set<string>();
+  for (const { id, dir, tenant } of shownDesks(null).reverse()) {
+    if (!tenant || newest.has(tenant)) continue;
+    newest.add(tenant);
+    if (!enabled(tenantKey(tenant))) continue;
+    try {
+      if (liveWaiters(dir).length) watchPulls(tabs, id, dir, tenant);
+    } catch {
+      console.error('Cannot look for a waiting EA');
+    }
+  }
+}
+
 const deskRoutes = new Hono<Env<OnDesk>>()
   .use(async (c, next) => {
     const id = idIn(c.env);
@@ -1314,6 +1356,13 @@ const deskRoutes = new Hono<Env<OnDesk>>()
   .get('/events', onDesk(({ req, res, site }, { id }) => site.tabs.open(req, res, id)))
   .get('/api/view', onDesk(({ res, query, site }, { id, dir }) => sendJson(res, view(id, dir, site, query.get('all')))))
   .route('/', ticketRoutes)
+  .get('/api/pulls', onDesk(({ res, site, query, tenant: key }, { id, dir, tenant }) => {
+    if (!tenant || key !== tenantKey(tenant) || !enabled(key)) return sendJson(res, []);
+    const cards = watchPulls(site.tabs, id, dir, tenant, query.has('open'));
+    const doneAt = cards.some(({ ws }) => ws.status === 'done') ? historyOf(dir, numbered(join(dir, 'briefs'))).doneAt : undefined;
+    const now = Date.now();
+    sendJson(res, cards.map(({ ws, links }) => [ws.id, lines(links, ws.status === 'done', now, doneAt?.get(ws.id))]));
+  }))
   .get('/api/unread', onDesk(({ res }, { dir }) => sendJson(res, unreadIn(dir))))
   .get('/api/source', onDesk(({ res, query }, { dir }) => sendSource(res, dir, query)))
   .get('/api/handoff', onDesk(({ res, query }, { dir }) => sendHandoff(res, handoffOf(dir, query.get('workstream')))))
@@ -1437,6 +1486,17 @@ const routes = new Hono<PageEnv>()
   .all('/api/close-old', sent(({ res, site }) =>
     sendJson(res, { on: closesOld(), links: { choose: { href: `${site.base}${MOUNT}api/close-old`, method: 'POST' } } satisfies Links })))
   .use(refuseHead)
+  .get('/api/waits', sent(({ res, tenant, site }) => {
+    if (!tenant || !site.tenants().some(t => tenantKey(t) === tenant)) return sendJson(res, { links: {} });
+    sendJson(res, { on: enabled(tenant), links: { choose: { href: site.base + MOUNT + 'api/waits', method: 'POST' } } });
+  }))
+  .post('/api/waits', pageOnly('set this'), sent(async ({ req, res, tenant, site }) => {
+    if (!tenant || !site.tenants().some(t => tenantKey(t) === tenant)) throw new HttpError(404, 'no such tenant');
+    const on = parseOn(await readJsonBody(req));
+    choose(tenant, on);
+    site.tabs.linksChanged();
+    sendJson(res, { on, links: { choose: { href: site.base + MOUNT + 'api/waits', method: 'POST' } } });
+  }))
   .get('/', sent(({ res, tenant, site }) => {
     const newest = shownDesks(tenant).at(-1);
     res.writeHead(302, { location: `${site.base}${MOUNT}${newest?.id ?? NEW_DESK + tenant}/`, 'cache-control': 'no-store' });
@@ -1454,6 +1514,7 @@ export const eaPage: Page = {
   run(tabs) {
     openTabs = tabs;
     sweepDesks();
+    setInterval(() => waitingForChecks(tabs), 60_000).unref();
     setInterval(() => void launcher.askQuietOnes(), quietSeconds > 0 ? Math.min(QUIET_CHECK_MS, quietSeconds * 250) : QUIET_CHECK_MS).unref();
     void tend();
   },

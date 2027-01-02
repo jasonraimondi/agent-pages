@@ -8,6 +8,7 @@ type Track = { state: unknown; words: string; since: number; changed: number };
 export type History = {
   /** The last name of each workstream that any brief had, by id. */
   names: Map<string, string>;
+  doneAt: Map<string, number>;
   /** The ids of the workstreams that a brief had as done without the draft of a ticket, or with a task that had begun. */
   started: Set<string>;
   /** When each task of the newest brief got its state, and when a brief last changed it, in milliseconds. */
@@ -30,7 +31,7 @@ function stampOf(dir: string, n: number): string {
 export function historyOf(dir: string, numbers: number[]): History {
   let known = cache.get(dir);
   if (!known || numbers.filter((n) => n <= known!.last).length !== known.count || stampOf(dir, known.last) !== known.stamp) {
-    known = { names: new Map(), started: new Set(), tasks: new Map(), last: 0, count: 0, stamp: '' };
+    known = { doneAt: new Map(), names: new Map(), started: new Set(), tasks: new Map(), last: 0, count: 0, stamp: '' };
     cache.set(dir, known);
   }
   for (const n of numbers) {
@@ -46,7 +47,10 @@ export function historyOf(dir: string, numbers: number[]): History {
       const at = Date.parse(String(pushedAt)) || statSync(path).mtimeMs;
       const before = known.tasks;
       known.tasks = new Map();
+      const doneBefore = known.doneAt;
+      known.doneAt = new Map();
       for (const ws of records(workstreams)) {
+        if (ws.status === 'done') known.doneAt.set(String(ws.id), doneBefore.get(String(ws.id)) ?? at);
         known.names.set(String(ws.id), String(ws.name));
         const isDone = ws.status === 'done' && !records(ws.questions).some(({ draft }) => draft);
         if (isDone || records(ws.tasks).some(({ state }) => state === 'doing' || state === 'done')) known.started.add(String(ws.id));

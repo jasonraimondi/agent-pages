@@ -1,3 +1,6 @@
+import { createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import { Usage } from '../shell/Usage.tsx';
 import {
   chooseScheme,
   followScheme,
@@ -57,6 +60,7 @@ notifications?.addEventListener('change', async () => {
 });
 
 // Whether the server ends the old session of an EA by itself.
+const loadWaits = serverSwitch('waits', './ea/api/waits');
 const loadCloseOld = serverSwitch('close-old', './ea/api/close-old');
 const loadSlackSwitch = serverSwitch('slack', './slack/api/on', ({ name, on, links }) => {
   showRepository(name);
@@ -65,6 +69,7 @@ const loadSlackSwitch = serverSwitch('slack', './slack/api/on', ({ name, on, lin
   showSlackApp(on ? links.app : undefined);
 });
 async function loadSlack() {
+  void loadWaits();
   await loadSlackSwitch();
   slackIsIn();
 }
@@ -75,6 +80,8 @@ appAnchor?.addEventListener('click', (e) => {
   // A new entry in the history would make Back stay on this page.
   location.replace(appAnchor.href);
 });
+
+createRoot(document.querySelector('#settings-usage')!).render(createElement(Usage));
 
 // Going back in the history keeps the open session or workstream, which the address of the referrer lacks.
 const back = document.querySelector<HTMLAnchorElement>('#back');

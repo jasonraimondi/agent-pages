@@ -40,6 +40,7 @@ function workstreamProps(ws: Card) {
   return {
     ws,
     headingId,
+    reportClass: ws.report?.startsWith('Done,') ? 'unproven' : undefined,
     open,
     status,
     aside,
