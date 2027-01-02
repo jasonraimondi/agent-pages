@@ -71,6 +71,7 @@ export type BriefView = Pick<Desk, 'notes' | 'drafts' | 'sent' | 'undone'> &
   };
 export type Agent = EaState & {
   memory?: Memory | null;
+  quiet?: string[];
   handover?: HandoverNews & { links?: Links };
 };
 export type Item = Asked['item'] & { draft?: BriefQuestion['draft'] };

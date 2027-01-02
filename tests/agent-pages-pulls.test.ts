@@ -56,6 +56,20 @@ test('only a finished card without a pull shows the newest report and notices lo
   assert.equal((await reports())[0],'Done, not proven: the report “Winter sales” is gone.');
 });
 
+test('a brief says that work is quiet only while its repository has the watch on', async t => {
+  const pages = await startPages(t);
+  const url = await pages.brief('quiet', workstream('a'));
+  const since = new Date(Date.now()-20*60_000).toISOString();
+  const entry = {kind:'quiet',who:'helper',key:'a1 1',helper:'a1',since,at:since,tasks:[]};
+  writeFileSync(join(pages.folder('quiet'),'news.json'),JSON.stringify([entry]));
+  const quiet = async () => (await fetch(url+'api/ea').then(r=>r.json())).quiet;
+  assert.equal(await quiet(),undefined);
+  const setting = new URL('../api/waits',url);
+  await fetch(setting,{method:'POST',headers:{origin:setting.origin},body:JSON.stringify({on:true})});
+  const time = new Date(since).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'});
+  assert.match((await quiet())[0],new RegExp(`A helper has been silent since .*${time}. Your EA was asked at .*${time} and has not answered.`));
+});
+
 function stamp(path:string){
   const d=statSync(path).mtime;
   return d.toLocaleDateString('en-US',{month:'short',day:'numeric'})+', '+d.toTimeString().slice(0,5);
