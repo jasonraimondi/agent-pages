@@ -23,6 +23,7 @@ import * as files from '../src/rounds/files.ts';
 import { type Round, skipped } from '../src/rounds/round.ts';
 import { changeSession, changeSessions, groupOf, GROUPS, readSessions as savedSessions, type Session } from '../src/rounds/sessions.ts';
 import type { End, Status } from '../src/rounds/stages.ts';
+import { noteRound, noteVeto } from '../src/telemetry/counting.ts';
 import { builtPage, dirId as sessionId } from '../store.ts';
 import { requireOwner, shows, tenantKey, tenantOf, tenantPath } from '../tenant.ts';
 import { shellQuote, type Unread, unreadAnswers } from '../unread.ts';
@@ -220,15 +221,17 @@ const sessionById = (id: unknown): Session => {
 const close = (tabs: Tabs, body: Record<string, unknown>, end: End) => {
   const session = sessionById(body.session);
   const { id, dir } = session;
-  if (end === 'submit' && run(files.isSubmittedBy(dir, body.round, body.key))) return;
+  if (end === 'submit' && run(files.isSubmittedBy(dir, body.round, body.key))) return undefined;
   const round = withEnd(run(files.roundFor(dir, body.round, end)), end, body);
   run(files.writeRound(dir, round));
   run(changeSession(id, { updated: Date.now() }));
   announce(tabs, session, { kind: round.status });
+  return round;
 };
 
 const ends = (end: End) => sent(async ({ req, res, site }) => {
-  close(site.tabs, await readJsonBody(req), end);
+  const round = close(site.tabs, await readJsonBody(req), end);
+  if (round && end === 'submit') noteRound(res, round);
   sendJson(res, { ok: true });
 });
 
@@ -400,7 +403,11 @@ const routes = new Hono<PageEnv>()
   .post('/api/push', sent(async ({ req, res, site }) => sendJson(res, await push(site.tabs, req))))
   .post('/api/draft', saves(withDraft))
   .post('/api/round-note', saves(withNote))
-  .post('/api/veto', saves(withVeto))
+  .post('/api/veto', sent(async ({ req, res, site }) => sendJson(res, { ok: true, ...await save(site.tabs, req, (round, body) => {
+    const changed = withVeto(round, body);
+    noteVeto(res, round, changed);
+    return changed;
+  }) })))
   .post('/api/attach', sent(async ({ req, res, query, site }) => sendJson(res, await attach(req, query, site.base))))
   .post('/api/submit', ends('submit'))
   .post('/api/abort', ends('abort'))

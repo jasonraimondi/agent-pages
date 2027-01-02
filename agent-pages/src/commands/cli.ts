@@ -11,11 +11,15 @@ import { positional, UsageError } from './arguments.ts';
 export type Command = (args: string[]) => Effect.Effect<number, Error>;
 export type Commands = Record<string, Command>;
 
-/** Runs one command of a page and exits with its code. `stop` and `serve` are the same for each page. */
+/**
+ * Runs one command of a page and exits with its code. `stop` and `serve` are the same for each page, and a program
+ * without a server lacks them.
+ */
 export async function runCli(
   name: string,
   usage: string,
   load: () => Promise<Commands>,
+  { hasServer = true } = {},
 ): Promise<void> {
   const [command, ...args] = process.argv.slice(2);
   const help: Command = () =>
@@ -26,12 +30,15 @@ export async function runCli(
   const shared: Commands = {
     '-h': help,
     '--help': help,
-    stop: (rest) => {
-      positional(rest, 0);
-      return Effect.as(stopRunning, 0);
-    },
+    ...(hasServer && {
+      stop: (rest: string[]) => {
+        positional(rest, 0);
+        return Effect.as(stopRunning, 0);
+      },
+    }),
   };
-  const isShared = !command || command === 'serve' || Object.hasOwn(shared, command);
+  const isServe = hasServer && command === 'serve';
+  const isShared = !command || isServe || Object.hasOwn(shared, command);
   const commands = isShared ? shared : await load();
   const explain = (err: UsageError) =>
     Effect.sync(() => {
@@ -41,7 +48,7 @@ export async function runCli(
     });
   let found: Effect.Effect<number, Error>;
   try {
-    if (command === 'serve') {
+    if (isServe) {
       positional(args, 0);
       await import('../../serve.ts');
       return;

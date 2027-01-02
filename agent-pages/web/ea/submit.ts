@@ -94,13 +94,19 @@ export const hasNoteToSubmit = () =>
   (overall.known.notes !== '' || changedInput(overall).length > 0 || isHolding(overall));
 
 /** Notes that the server took a Submit, because the view that shows it can take long. What he changed since is not part of it. */
-function confirmTaken({ keys, notes }: Submission) {
+function confirmTaken({ keys, notes }: Submission, isFromView = false) {
   const now = tick();
   for (const key of keys) {
     const answer = answers.get(key);
-    if (answer?.isSubmitted && !unsaved(answer)) confirmSubmitted(answer, now);
+    if (answer?.isSubmitted && !unsaved(answer) && (!isFromView || answer.unsure))
+      confirmSubmitted(answer, now);
   }
-  if (overall.input.notes === notes && changedInput(overall).length === 0 && !isHolding(overall)) {
+  if (
+    overall.input.notes === notes &&
+    changedInput(overall).length === 0 &&
+    !isHolding(overall) &&
+    (!isFromView || overall.unsure)
+  ) {
     overall.known.notes = '';
     overall.confirmedAt.notes = now;
   }
@@ -270,6 +276,10 @@ export function clearRefusal() {
 }
 export function checkSubmission(asked: number) {
   const keys: readonly (string | undefined)[] | undefined = view!.submitKeys;
-  if (keys?.includes(submitted?.key)) tellSent();
-  else if (refused && refused!.failedAt < asked && isSettled()) refused = null;
+  if (submitted && keys?.includes(submitted.key)) {
+    // A view asked for before the last save leaves the answer open, although it shows that the Submit took it. In any
+    // other view a draft is a newer one, maybe of another page.
+    confirmTaken(submitted, true);
+    tellSent();
+  } else if (refused && refused!.failedAt < asked && isSettled()) refused = null;
 }
