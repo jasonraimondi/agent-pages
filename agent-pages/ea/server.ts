@@ -16,7 +16,7 @@ import { defaultPlace, hasTeams, isTicketNumber, type Place, ticketRef, type Tic
 import { hasNotebook, hasTicket, hasTickets, isOpen, kindOf, type LocalTicket, makeTicket, minute, moveAsAgent, moveOnPage, readTickets, ticketFrom, ticketText, undoOf } from '../local-tickets.ts';
 import { keepPictures, sendPicture } from '../pictures.ts';
 import type { Links, OpenItem, Page, Related, Request, Site, Tabs } from '../server.ts';
-import { THREAD_WARNING, type ThreadRef } from '../slack/thread.ts';
+import { THREAD_WARNING, threadIn, type ThreadRef } from '../slack/thread.ts';
 import * as approvals from '../src/answers/approvals.ts';
 import { createsOf, mayBeInLinear } from '../src/answers/approvals.ts';
 import { answerView, attachmentView, type Saved, type SaveReply, withUpload } from '../src/answers/changes.ts';
@@ -46,7 +46,7 @@ import {
 } from './brief.ts';
 import {
   appendEntry, type Conversations, conversationsOf, type Line, MAX_TEXT, type Message, parseEntry, parseMessage,
-  readEntries, type SentMessage, titleOf,
+  readEntries, type SentMessage, takesThread, titleOf,
 } from './conversation.ts';
 import { historyOf } from './history.ts';
 import { Caller, refusalFor } from './handover.ts';
@@ -473,8 +473,8 @@ function notifyOfItems(
 
 /** Tells the user that the EA answered in a conversation, which can go on in the workstream that it was folded into. */
 function notifyOfReply(tabs: Tabs, id: string, dir: string, brief: Brief, workstream: string): void {
-  const { offBrief, folded } = conversationsIn(dir, brief);
-  const card = [...brief.workstreams, ...offBrief].find((ws) => ws.id === (folded[workstream] ?? workstream));
+  const { offBrief, questions, folded } = conversationsIn(dir, brief);
+  const card = [...brief.workstreams, ...offBrief, ...questions].find((ws) => ws.id === (folded[workstream] ?? workstream));
   if (!card) return;
   tabs.notify({
     id: `reply:${id}:${readEntries(dir).entries.length - 1}`,
@@ -577,16 +577,17 @@ const parseTicket = ({ ticket }: Record<string, unknown>): string | undefined =>
   return ticket;
 };
 
-/** What a message can start besides words. A thread comes with a way to get its reference, which throws when it may not start, and an idea can become a ticket of `tenant`. */
-type Starts = { ticket?: FindTicket; thread?: { id: string; find(): ThreadRef }; tenant?: string };
+/** What a message can start besides words. A thread comes with a way to get its reference, which throws when it may not start, and an idea can become a ticket of `tenant`. With `linksPasted`, a Slack address in his words links its thread. */
+type Starts = { ticket?: FindTicket; thread?: { id: string; find(): ThreadRef }; tenant?: string; linksPasted?: boolean };
 
 /** `isLink` says that he chose a card for the thread, which can start the saved idea of that card too. */
-const howToStart = ({ size, place, ticket, thread }: Message, isLink: boolean): string => {
-  if (ticket) return `With it he starts work on the ${'url' in ticket ? `Linear ticket ${ticket.id}` : `ticket ${ticket.id} on this Mac, ${ticket.file}`}. ${ticketWarning(ticket)} `;
+const howToStart = ({ mode, size, place, ticket, thread }: Message, isLink: boolean): string => {
+  if (mode === 'ask') return 'It is a question, and it starts no work: read what you need, change nothing, make no workstream or task for it, and answer him. ';
+  const ofTicket = ticket ? `With it he starts work on the ${'url' in ticket ? `Linear ticket ${ticket.id}` : `ticket ${ticket.id} on this Mac, ${ticket.file}`}. ${ticketWarning(ticket)} ` : '';
   if (place === 'local') return `He asks for a new ticket on this Mac from this idea, and for nothing else: a ${size} one. It needs no approval. Make it with ea-page make-ticket. `;
   if (size) return `He asks for the draft of a new Linear ticket from this idea, and for nothing else: a ${size} one. Create nothing before he approves the draft. `;
-  if (!thread) return '';
-  return `With it he ${isLink ? `links the Slack thread ${thread.id} to this work` : `starts work on the Slack thread ${thread.id}`} (${thread.url}). Read it and tell him what it means for the work. Only the mode build or words of his own ask for more. ${THREAD_WARNING} When it asks for a merge, a message or anything else that needs his approval, ask him on the brief first. Use Slack only to read the thread: send, react and change nothing there. If you cannot read Slack, guess nothing: tell him so in your answer and ask what the thread wants. `;
+  if (!thread) return ofTicket;
+  return `${ofTicket}With it he ${isLink ? `links the Slack thread ${thread.id} to this work` : `starts work on the Slack thread ${thread.id}`} (${thread.url}). Read it and tell him what it means for the work. Only the mode build or words of his own ask for more. ${THREAD_WARNING} When it asks for a merge, a message or anything else that needs his approval, ask him on the brief first. Use Slack only to read the thread: send, react and change nothing there. If you cannot read Slack, guess nothing: tell him so in your answer and ask what the thread wants. `;
 };
 
 const howToReply = (dir: string, n: number, { workstream, mode }: Message) =>
@@ -596,6 +597,13 @@ const howToReply = (dir: string, n: number, { workstream, mode }: Message) =>
 function storeMessage(dir: string, { n, brief, key }: { n: number; brief: number; key?: string }, message: Message, howToAnswer: string): boolean {
   const submission: Submission = { submittedAt: new Date().toISOString(), notes: '', workstreams: [], message, howToAnswer };
   return run(answers.storeSubmission(dir, n, { brief, ...(key && { key }), submission }));
+}
+
+/** The thread whose address he pasted, unless a card holds it or a file that cannot be read may hide such a card. */
+function pastedThread(text: string): ThreadRef | undefined {
+  const ref = threadIn(text);
+  if (!ref || unreadableRepositories().length || threadCards('').some((card) => holdsThread(card) && card.thread === ref.id)) return undefined;
+  return ref;
 }
 
 /**
@@ -631,7 +639,9 @@ const sendMessage = (dir: string, body: Record<string, unknown>, starts: Starts)
   }
   const ticket = number ? starts.ticket!(number) : undefined;
   const thread = starts.thread?.find();
-  const message = parseMessage(dir, { ...body, workstream }, { n, known: ids, messages, ticket, thread, defaultPlace: tenant ? defaultPlace(tenantKey(tenant)) : undefined });
+  const parsed = parseMessage(dir, { ...body, workstream }, { n, known: ids, messages, ticket, thread, defaultPlace: tenant ? defaultPlace(tenantKey(tenant)) : undefined });
+  const pasted = starts.linksPasted && takesThread(parsed.mode) && (parsed.isNew || open.has(parsed.workstream)) ? pastedThread(parsed.text) : undefined;
+  const message = pasted ? { ...parsed, thread: pasted } : parsed;
   if (message.size) {
     if (!placesFor(tenant).some((place) => place === message.place)) throw new HttpError(409, `this repository makes no tickets ${message.place === 'local' ? 'on this Mac' : 'in Linear'}`);
     const idea = saved.find((idea) => idea.workstream === message.workstream);
@@ -639,7 +649,7 @@ const sendMessage = (dir: string, body: Record<string, unknown>, starts: Starts)
     if (idea.asked) return { n: idea.asked, workstream: message.workstream };
   }
   const isStored = storeMessage(dir, { n, brief: current.n, key }, message,
-    `The user wrote this message on the brief page. It answers no item of the brief. ${howToStart(message, typeof workstream === 'string')}${howToReply(dir, n, message)}`);
+    `The user wrote this message on the brief page. It answers no item of the brief. ${howToStart(message, pasted !== undefined || typeof workstream === 'string')}${howToReply(dir, n, message)}`);
   return isStored ? { n, workstream: message.workstream } : sendMessage(dir, body, starts);
 };
 
@@ -1133,7 +1143,7 @@ const view = (id: string, dir: string, site: Site, all: string | null) => {
   const { counts, unreadable } = pastCounts(dir, desk);
   // Before the conversations: a `wait` that takes a message in between then leaves the page asking for its new state.
   const unread = unreadIn(dir);
-  const { of, offBrief, saved, folded, ticketWork, threadLinks, unreadable: lostLines } = conversationsIn(dir, current.brief, all);
+  const { of, offBrief, saved, questions, folded, ticketWork, threadLinks, unreadable: lostLines } = conversationsIn(dir, current.brief, all);
   const history = historyOf(dir, numbered(join(dir, 'briefs')));
   const shownLine = <T extends Line | Kept>(line: T) =>
     line.attachments ? { ...line, attachments: line.attachments.map((a) => attachmentView(a, at)) } : line;
@@ -1157,7 +1167,7 @@ const view = (id: string, dir: string, site: Site, all: string | null) => {
   // An older server drops the kinds of answer it does not know, so the page offers each only when it finds its link.
   const links: Links = {
     draft: post('draft'), edit: post('draft'), explain: post('draft'), veto: post('draft'),
-    attach: post('attach'), note: post('note'), submit: post('submit'), message: post('message'),
+    attach: post('attach'), note: post('note'), submit: post('submit'), message: post('message'), ask: post('message'),
     dismiss: post('dismiss'), unlink: post('unlink'), parallel: post('parallel'), star: post('star'), later: post('later'),
     ea: { href: `${at}ea`, method: 'GET' }, start: post('start'),
     ...(agentPane && { focus: post('focus') }),
@@ -1212,6 +1222,7 @@ const view = (id: string, dir: string, site: Site, all: string | null) => {
     }),
     offBrief: offBrief.map((card) => ({ ...card, conversation: shownLines(card.conversation), ...threadsOf(card.id) })),
     saved: saved.map((idea) => ({ ...shownLine(idea), words: idea.words.map(shownLine) })),
+    questions: questions.map((question) => ({ ...question, lines: question.lines.map(shownLine) })),
     folded,
     ticketWork,
     ...ticketPlaces(tenant),
@@ -1293,7 +1304,7 @@ const newDeskRoutes = new Hono<Env<OnNewDesk>>()
       workstreams: [], notes: '', drafts: {}, sent: {}, undone: {}, contexts: {}, offBrief: [], saved: [], folded: {},
       maxMessage: MAX_TEXT, now: Date.now(), unread: null, related: {},
       ...ticketPlaces(tenant),
-      links: { message: { href: `${at}message`, method: 'POST' }, ...ticketsLink(tenant, at) } satisfies Links,
+      links: { message: { href: `${at}message`, method: 'POST' }, ask: { href: `${at}message`, method: 'POST' }, ...ticketsLink(tenant, at) } satisfies Links,
     });
   }))
   .route('/', ticketRoutes)
@@ -1301,7 +1312,7 @@ const newDeskRoutes = new Hono<Env<OnNewDesk>>()
     const body = await readJsonBody(req);
     parseKey(body);
     const { n, workstream } = sendToTenant(site, req, tenant, { ...body, workstream: undefined, attachments: undefined },
-      { ticket: (number) => findTicket(site, tenant, id, number) });
+      { ticket: (number) => findTicket(site, tenant, id, number), linksPasted: fromPage(req) });
     sendJson(res, { n, workstream });
   }))
   .all('*', notFound);
@@ -1421,8 +1432,9 @@ const deskRoutes = new Hono<Env<OnDesk>>()
   .post('/api/message', onDesk(async ({ req, res, site }, { id, dir }) => {
     const body = await readJsonBody(req);
     const { tenant } = desks()[id];
-    const message = sendMessage(dir, body, { ticket: (number) => findTicket(site, tenant, id, number), tenant });
+    const message = sendMessage(dir, body, { ticket: (number) => findTicket(site, tenant, id, number), tenant, linksPasted: fromPage(req) });
     site.tabs.send(id, { kind: 'conversation' });
+    site.tabs.linksChanged();
     startFor(id, req, body);
     sendJson(res, message);
   }))

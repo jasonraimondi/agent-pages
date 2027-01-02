@@ -148,6 +148,8 @@ The same list says which terminals are live. The server adds an `address` to a s
 
 A message can carry a value that an open page of an older version does not know, and `web/ea/conversation-types.ts` cannot draw a mode without a label. So `conversationsOf` sends a new mode as a field of its own, as it does with `isPlan`.
 
+A question (the mode `ask`) starts no work, so whatever derives work from messages has to leave it out: `isNew` is false for it, `isIdea` skips it, and its id `question-<n>` is in `questions` of `conversationsOf` and not in `offBrief`, whose cards `ea-page next` asks the EA to take up. One that an EA folds into a card, or makes a card of, shows there. Which answers he read is in `localStorage`, so each browser folds them for itself.
+
 ## Starting and ending an EA (`src/launching/`)
 
 `src/launching/` starts an EA in Herdr when a message or submitted answers find none open on their desk (an idea saved for later starts none), and ends one that it started after 24 quiet hours. Each terminal from which an agent waits or writes on a desk is a file in `~/.cache/grill-page/panes/<desk id>/`, and an agent in any of them counts as an open EA for a day after its last act there, or for as long as it works or asks.
@@ -248,7 +250,8 @@ Six rules hold there:
 
 On a thread of the list the user starts new work in a repository, or links the thread to an open card (`web/slack/start.tsx`). Both are messages with a `thread`, which `sendThread` in `ea/server.ts` stores on the newest desk of that repository. `threadLinks` of `ea/conversation.ts` reads the links back from the messages of the user, so a link follows a fold, and a brief has no field for it that an agent could drop. A message with `unlinked` takes a link back.
 
-- The page sends the `ref` of a thread, his words, the mode and where it goes. `findThread` in `slack/server.ts` takes the thread from the server's own list, and `threadRef` builds the id and the address from its numbers. Nothing else of Slack may reach a message, and the message route of a brief takes no thread.
+- The page sends the `ref` of a thread, his words, the mode and where it goes. `findThread` in `slack/server.ts` takes the thread from the server's own list, and `threadRef` builds the id and the address from its numbers. Nothing else of Slack may reach a message, and the message route of a brief takes no thread from the page.
+- The address of a Slack message in his words links its thread to the card of that message, also while Slack is off, because nothing asks Slack. `threadIn` in `slack/thread.ts` reads it. Only a message that a page sent makes such a link (`linksPasted`), never what an agent wrote or sent, nor a line that he quotes with `>` or an address in code. Where `sendThread` would refuse the thread, and with the addresses of two messages, his message goes without a link, because his words must not get lost over it. A saved idea gets its link when it starts.
 - A thread starts only while no card holds it, in any repository. A card holds it while it is open on the newest brief of its repository. The server checks this at the start alone: when an EA opens a finished card again, or pushes on an older desk, two open cards can have the thread, and the list shows the one that holds it and was linked last.
 - A card on an older desk holds nothing, because nobody may ever finish it, but the list calls it "In an older brief" and not "Earlier work": two EAs of one repository each have a desk, so that one can still be at work. "Unlink" there starts no EA.
 - A link to the card of a ticket draft goes through `isIdea` like any message: only the mode `build` starts the idea. When the draft goes, the idea is back under "Saved for later", and the thread is free.

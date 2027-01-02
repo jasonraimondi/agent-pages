@@ -26,7 +26,8 @@ const USAGE = `usage:
       --repo resolves the desk's tenant from <path> instead of the working directory.
   ea-page reply <dir> <workstream> <file> [--handled N[,N...]]
       Answer the user in the conversation of a workstream with the Markdown in
-      <file>. <workstream> is an id of the brief, or the id of a new request.
+      <file>. <workstream> is an id of the brief, or the id of a new request or
+      of a question.
       --handled marks the messages it deals with as acted on. The others stay
       as they are, here and with progress.
   ea-page progress <dir> <workstream> "<line>" [--handled N[,N...]]

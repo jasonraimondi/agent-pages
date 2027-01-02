@@ -329,6 +329,133 @@ describe('conversations in a browser', { concurrency: 4, skip: !chrome && !proce
     assert.equal(await page.eval(() => document.activeElement!.closest('.landed') !== null), true);
   });
 
+  const asked = (page: Page) => page.texts('.asked > h2 span');
+  const pickCard = (page: Page, card: string) => page.eval((value) => {
+    const select = document.querySelector('.requests .composer select') as HTMLSelectElement;
+    select.value = value;
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  }, card);
+
+  test('a question about no card survives a reload and a lost reply, and folds away once he read the answer', async (t) => {
+    const pages = await startPages(t);
+    const page = await browser.page(t, await pages.brief('ask', workstream('api', decision)), { width: 390 });
+    await page.click('button', 'Ask a question');
+    assert.equal(await page.eval(focused), 'ask-question');
+    await page.type('Which port?');
+    await page.reload();
+    assert.equal(await page.value('#ask-question'), 'Which port?');
+    const lost = page.fault('api/message', 'lost-reply');
+    await page.click('.requests .composer button', 'Send');
+    await lost.hit();
+    await until(() => page.texts('.asked .delivery'), ['Sent']);
+    assert.deepEqual(await asked(page), ['1 open']);
+    assert.deepEqual(await page.texts('.asked .tag'), ['Question']);
+    assert.equal(await page.eval(focused), 'ask-question/open');
+    assert.equal(pages.submission('ask').submission.message.workstream, 'question-1');
+    assert.equal(existsSync(join(pages.folder('ask'), 'submissions', '2.json')), false);
+
+    await pages.write('ask', { kind: 'message', workstream: 'question-1', text: 'Port 7000.', handled: [1] });
+    await until(() => page.texts('.asked .theirs .formatted'), ['Port 7000.']);
+    assert.deepEqual(await asked(page), ['none open']);
+    await page.until(() => Object.keys(localStorage).some((key) => key.startsWith('ea-read:')), true);
+    await page.reload();
+    await until(() => page.texts('.asked summary'), ['Answered (1)']);
+    assert.deepEqual(await page.texts('.asked .theirs'), []);
+    await page.click('.asked summary');
+    await until(() => page.texts('.asked .theirs .formatted'), ['Port 7000.']);
+  });
+
+  test('an answer stays open until its end was on the screen, and then until he leaves the page', async (t) => {
+    const pages = await startPages(t);
+    const page = await browser.page(t, await pages.brief('unread', workstream('api', decision)), { width: 390, height: 700 });
+    await page.click('button', 'Ask a question');
+    await page.type('Why?');
+    await page.click('.requests .composer button', 'Send');
+    await until(() => page.texts('.asked .delivery'), ['Sent']);
+    await pages.write('unread', { kind: 'message', workstream: 'question-1', text: Array(60).fill('A long answer.').join('\n\n') });
+    await until(async () => (await page.texts('.asked .theirs')).length, 1);
+    const leave = () => page.eval(() => {
+      for (const isHidden of [true, false]) {
+        Object.defineProperty(document, 'hidden', { configurable: true, value: isHidden });
+        document.dispatchEvent(new Event('visibilitychange'));
+      }
+    });
+    await page.reload();
+    await leave();
+    assert.deepEqual(await page.texts('.asked summary'), []);
+    await page.eval(() => document.querySelector('.asked')!.scrollIntoView({ block: 'end' }));
+    await page.until(() => Object.keys(localStorage).some((key) => key.startsWith('ea-read:')), true);
+    assert.deepEqual(await page.texts('.asked summary'), []);
+    await leave();
+    await until(() => page.texts('.asked summary'), ['Answered (1)']);
+    await pages.write('unread', { kind: 'message', workstream: 'question-1', text: 'One more thing.' });
+    await until(async () => (await page.texts('.asked .theirs .formatted')).at(-1), 'One more thing.');
+  });
+
+  test('a question about a card keeps the card over a reload, and then stands in the conversation there', async (t) => {
+    const pages = await startPages(t);
+    const page = await browser.page(t, await pages.brief('about', workstream('api', decision), workstream('web', { ...decision, name: 'A card with a name that is far wider than the page of a phone' })), { width: 390 });
+    await page.click('button', 'Ask a question');
+    assert.equal(await page.eval(() => document.documentElement.scrollWidth), 390);
+    await page.type('How far is it?');
+    await pickCard(page, 'web');
+    await page.reload();
+    assert.equal(await page.value('.requests .composer select'), 'web');
+    const refused = page.fault('api/message', 409);
+    await page.click('.requests .composer button', 'Send');
+    await refused.hit();
+    await until(() => page.texts('#drawer-toggle .current'), ['A card with a name that is far wider than the page of a phone']);
+    await page.click('.lines button', 'Edit');
+    assert.equal(await page.eval(focused), 'ask-question');
+    assert.deepEqual([await page.value('#ask-question'), await page.value('.requests .composer select')], ['How far is it?', 'web']);
+    await page.click('.requests .composer button', 'Send');
+    await until(() => states(page), ['Sent']);
+    assert.deepEqual(await messagesOf(page), ['How far is it?']);
+    assert.deepEqual(await page.texts('.workstream .lines .tag'), ['Question']);
+    assert.equal(await page.eval(focused), 'web/conversation');
+    assert.deepEqual(await asked(page), []);
+    assert.deepEqual(pages.submission('about').submission.message, { workstream: 'web', isNew: false, mode: 'ask', text: 'How far is it?' });
+  });
+
+  test('a notification of an answer leads to the question, and leaves him on his card', async (t) => {
+    const pages = await startPages(t);
+    const url = await pages.brief('told', workstream('api', decision), workstream('web', decision));
+    const page = await browser.page(t, `${url}#web`, { before: () => {
+      localStorage.setItem('notifications', 'on');
+      (window as any).told = [];
+      class Fake { static permission = 'granted'; onclick?: () => void; title: string; constructor(title: string) { this.title = title; (window as any).told.push(this); } close() {} }
+      (window as any).Notification = Fake;
+    } });
+    await page.click('button', 'Ask a question');
+    await page.type('Which port?');
+    await page.click('.requests .composer button', 'Send');
+    await until(() => page.texts('.asked .delivery'), ['Sent']);
+    await pages.write('told', { kind: 'message', workstream: 'question-1', text: 'Port 7000.' });
+    await page.until(() => (window as any).told.map(({ title }: { title: string }) => title), ['Which port?: your EA replied']);
+    await until(() => asked(page), ['none open']);
+    await page.eval(() => (window as any).told[0].onclick());
+    await page.until(focused, 'question-1/question');
+    assert.deepEqual(await page.texts('.workstream h2'), ['web']);
+  });
+
+  test('a server of an older version, which knows no questions, gets no button for one', async (t) => {
+    const pages = await startPages(t);
+    const url = await pages.brief('older', workstream('api', decision));
+    const page = await browser.page(t, url, { before: () => {
+      const real = window.fetch;
+      window.fetch = async (...args) => {
+        const res = await real(...args);
+        if (!String(args[0]).endsWith('api/view') || !(window as any).__isOlder) return res;
+        const { links: { ask, ...links }, questions, ...view } = await res.json();
+        return Response.json({ ...view, links });
+      };
+    } });
+    assert.deepEqual(await page.texts('.ways button'), ['New request', 'Ask a question']);
+    await page.eval(() => { (window as any).__isOlder = true; });
+    await pages.brief('older', workstream('api', decision));
+    await until(() => page.texts('.ways button'), ['New request']);
+  });
+
   test('a request that arrives while he does something else on the page does not move him', async (t) => {
     const pages = await startPages(t);
     const page = await browser.page(t, await pages.brief('busy', workstream('api', decision), workstream('web')));
