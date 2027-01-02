@@ -4,9 +4,10 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { readHandover, settle, writeHandover } from '../agent-pages/ea/handover.ts';
 import { dirId } from '../agent-pages/store.ts';
-import { tenantPath } from '../agent-pages/tenant.ts';
+import { tenantKey, tenantPath } from '../agent-pages/tenant.ts';
 import { CONVERSATION, type Does, fakeHelpers, type Program, RESETS } from './fake-helpers.ts';
 import { startPages, until, workstream } from './page-harness.ts';
 import { addWorktree, makeRepo } from './scratch-repo.ts';
@@ -293,9 +294,85 @@ test('a yes that the user takes back in the settings stops the next run, for tha
   assert.equal(old.code, 1);
   assert.match(old.stderr, /took his yes for openai back/);
   assert.deepEqual(await yes(shop), ['google']);
+  writeFileSync(join(desk, 'submissions', '6.json'), JSON.stringify({ brief: 1, submission: { submittedAt: 'yesterday', notes: 'Yes', workstreams: [] } }));
+  assert.match((await allow(desk, 'openai', 6)).stderr, /took his yes for openai back/);
   sent(5);
+  const vendorsFile = join(pages.folder('home'), 'vendors.json');
+  const saved = readFileSync(vendorsFile, 'utf8');
+  for (const takenBack of [7, 'yesterday']) {
+    const all = JSON.parse(saved);
+    all[tenantKey(shop)].takenBack.openai = takenBack;
+    writeFileSync(vendorsFile, JSON.stringify(all));
+    assert.equal((await allow(desk, 'openai', 5)).code, 1, `taken back ${takenBack}`);
+  }
+  writeFileSync(vendorsFile, saved);
   assert.equal((await allow(desk, 'openai', 5)).code, 0);
   assert.equal((await run(desk, 'gpt')).code, 0, 'a new yes counts');
+
+  const lock = join(pages.folder('home'), 'helpers.lock');
+  const before = readFileSync(vendorsFile, 'utf8');
+  writeFileSync(lock, `${process.pid}\n`);
+  let isBack = false;
+  const back = settings(shop, '/take-back', { vendor: 'google' }).finally(() => { isBack = true; });
+  const again = start(['allow', bakeryDesk, 'google', '--submission', '5'], env);
+  await sleep(1_500);
+  assert.deepEqual([isBack, again.child.exitCode, readFileSync(vendorsFile, 'utf8')], [false, null, before], 'both wait for the lock');
+  rmSync(lock);
+  assert.deepEqual([(await back).status, (await again.ended).code], [200, 0]);
+  assert.deepEqual([await yes(shop), await yes(bakery)], [['openai'], ['openai', 'google']]);
+  assert.equal(JSON.parse(readFileSync(vendorsFile, 'utf8'))[tenantKey(bakery)].google.submission, 5);
+});
+
+/** Takes the yes away as the settings do, without the lock. */
+function dropYes(pagesHome: string, tenant: string, vendor: string) {
+  const path = join(pagesHome, 'vendors.json');
+  const all = JSON.parse(readFileSync(path, 'utf8'));
+  delete all[tenantKey(tenant)][vendor];
+  writeFileSync(path, JSON.stringify(all));
+}
+
+test('a helper does not begin when its yes is taken back while its plan is looked up or the lock is held', async (t) => {
+  const { start, allow, desk, shop, pagesHome, brief, fakes, runs } = setUp(t, { agy: { slow: 3 } });
+  const begin = (...args: string[]) => start(['run', desk, 'pages', 'research-code', '--cwd', shop, '--brief', brief, ...args]);
+  const lock = join(pagesHome, 'helpers.lock');
+  const refused = async ({ ended }: ReturnType<typeof start>, vendor: string) => {
+    const { code, stdout, stderr } = await ended;
+    assert.deepEqual([code, stdout, fakes.starts(), runs()], [1, '', [], []]);
+    assert.match(stderr, new RegExp(`nobody may have this work now:\\n.*no yes of the user for ${vendor} in shop`));
+  };
+  await allow('openai', 'google');
+
+  const looking = begin('--as', 'gemini');
+  await sleep(1_500);
+  dropYes(pagesHome, shop, 'google');
+  await refused(looking, 'google');
+
+  writeFileSync(lock, `${process.pid}\n`);
+  const locked = begin('--as', 'gpt');
+  await sleep(2_000);
+  assert.equal(locked.child.exitCode, null);
+  dropYes(pagesHome, shop, 'openai');
+  rmSync(lock);
+  await refused(locked, 'openai');
+});
+
+test('a run that waits for a place starts no helper once its yes is taken back', async (t) => {
+  const { start, allow, desk, otherDesk, shop, pagesHome, brief, fakes } = setUp(t, { pi: { hangs: true } });
+  await allow('openai');
+  const begin = (dir: string) => start(['run', dir, 'pages', 'research-code', '--cwd', shop, '--brief', brief, '--as', 'gpt']);
+  const three = [begin(otherDesk), begin(otherDesk), begin(otherDesk)];
+  await until(() => fakes.starts().length, 3);
+  const waiting = begin(desk);
+  await until(() => /waits for a place/.test(waiting.text.stderr), true);
+  dropYes(pagesHome, shop, 'openai');
+  three[0].child.kill('SIGTERM');
+  await until(() => waiting.child.exitCode !== null || fakes.starts().length > 3, true);
+  assert.equal(fakes.starts().length, 3);
+  const { code, stderr } = await waiting.ended;
+  assert.equal(code, 1);
+  assert.match(stderr, /no yes of the user for openai in shop/);
+  for (const { child } of three) child.kill('SIGTERM');
+  for (const { ended } of three) await ended;
 });
 
 test('a run works in a worktree of the repository, with the model that was named and nothing of a used-up plan', async (t) => {

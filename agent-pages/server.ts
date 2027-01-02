@@ -450,7 +450,7 @@ export async function serve(pages: Page[], telemetry = new Telemetry()): Promise
           chooseBuilders(key, (await readJsonBody(req)).builders);
           break;
         case 'POST api/helpers/take-back':
-          takeBackFrom(key, (await readJsonBody(req)).vendor);
+          await Effect.runPromise(takeBackFrom(key, (await readJsonBody(req)).vendor));
           break;
         default:
           return sendText(res, 404, 'not found');

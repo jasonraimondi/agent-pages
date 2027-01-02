@@ -33,7 +33,7 @@ type Work = {
 };
 
 /** Why a family may not work in a repository at all, whoever asks for it. */
-function refusalOf(family: Family, kind: Kind, tenant: string): string | undefined {
+export function refusalOf(family: Family, kind: Kind, tenant: string): string | undefined {
   const { vendor } = FAMILIES[family];
   const unable = unableTo(family, kind);
   if (unable || vendor === 'anthropic' || hasYes(tenantKey(tenant), vendor)) return unable;

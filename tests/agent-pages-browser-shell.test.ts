@@ -1230,6 +1230,45 @@ describe('what all pages share in a browser', { concurrency: 4, skip: !chrome &&
     assert.deepEqual(await flat(), [`${gpt} No`, allowed[1]]);
   });
 
+  test('a change of the helpers that gets no answer says so after a while and blocks no later one', async (t) => {
+    const pages = await startPages(t);
+    const yes = { desk: '/desk', submission: 1, at: '2026-01-02T12:00:00Z' };
+    const url = await pages.brief('held-helpers', workstream('a', decision));
+    writeFileSync(join(pages.folder('home'), 'vendors.json'), JSON.stringify({ [tenantKey('/projects/shop')]: { openai: yes } }));
+    const page = await browser.page(t, url);
+    const problem = async () => (await page.texts('#helpers [role=status]')).join('');
+    const number = () => page.value('#builders');
+    const choose = (value: string) => page.eval((next) => {
+      const select = document.querySelector<HTMLSelectElement>('#builders')!;
+      select.value = next;
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    }, value);
+    await page.click('#header-icons a[aria-label=Settings]');
+    await page.until(() => document.querySelector<HTMLSelectElement>('#builders')?.value, '3');
+    await page.idle();
+    await page.eval(() => {
+      const timeout = AbortSignal.timeout.bind(AbortSignal);
+      AbortSignal.timeout = (ms) => timeout(ms === 15_000 ? 1_000 : ms);
+    });
+
+    const number5 = page.fault('api/helpers', 'hold');
+    await choose('5');
+    await number5.hit();
+    await until(problem, 'Not saved: the server did not answer.');
+    await until(number, '3');
+    const back = page.fault('api/helpers/take-back', 'hold');
+    await page.click('#vendor-openai button');
+    await back.hit();
+    await until(problem, 'Not saved: the server did not answer.');
+    await page.until(() => document.querySelector('#vendor-openai button')?.getAttribute('aria-disabled'), 'false');
+
+    await choose('4');
+    await until(problem, '');
+    await page.click('#vendor-openai button');
+    await page.until(() => document.querySelector('#vendor-openai button') === null, true);
+    assert.deepEqual(JSON.parse(readFileSync(join(pages.folder('home'), 'builders.json'), 'utf8')), { [tenantKey('/projects/shop')]: 4 });
+  });
+
   test('a late answer about Tickets moves no other setting', async (t) => {
     const pages = await startPages(t);
     const page = await browser.page(t, await pages.brief('late-settings', workstream('a', decision)));

@@ -1033,7 +1033,7 @@ test('next asks for tasks side by side while "Work in parallel" is on and fewer 
 
   await push(dir, tasks(3));
   assert.deepEqual(await lines(), [
-    'wait task d: Task d (3 tasks are in work, the most at once)', last, ...inWork('a', 'b', 'c'), isOn,
+    'wait task d: Task d (3 tasks are in work, and at most 3 may be)', last, ...inWork('a', 'b', 'c'), isOn,
   ]);
   await setParallel(url, false);
   assert.deepEqual(await lines(), ['do start task d: Task d', last, ...inWork('a', 'b', 'c')]);
@@ -1073,7 +1073,7 @@ test('next starts as many tasks as the setting of the repository allows, and ano
 
   await helperSettings(urls[2], '', { builders: 1 });
   assert.deepEqual(await allowed(), [[4, 5], [4, 5], [0, 1]]);
-  assert.match(await next(desks[2]), /^wait task b: Task b \(1 task is in work, the most at once\)$/m);
+  assert.match(await next(desks[2]), /^wait task b: Task b \(1 task is in work, and at most 1 may be\)$/m);
 
   for (const builders of [0, 7, 2.5, '4', null, undefined]) assert.equal((await helperSettings(urls[0], '', { builders })).status, 400, String(builders));
   assert.equal((await helperSettings(urls[0], '', { builders: 2 }, {})).status, 403);
@@ -1102,6 +1102,9 @@ test('a task on which a helper only reads takes no place, and one on which anoth
   rmSync(join(dir, 'helpers', '2.json'));
   helper('1', 'review', { until: new Date(0).toISOString() });
   assert.match(await next(dir), /^wait task d/m, 'a review that is over');
+  await helperSettings(url, '', { builders: 1 });
+  assert.match(await next(dir), /^wait task d: Task d \(3 tasks are in work, and at most 1 may be\)$/m, 'a number that is lowered');
+  await helperSettings(url, '', { builders: 3 });
 });
 
 /** Presses the star of a card as a page does. */
@@ -1205,7 +1208,7 @@ test('next names the tasks of starred cards first, and a star makes no task read
     ...starts('d', 'g').map((line) => `${line} (starred)`),
   ]);
   await push(dir, ...cards(3));
-  assert.deepEqual((await lines()).slice(0, 2), ['d', 'g'].map((id) => `wait task ${id}: Task ${id} (starred) (3 tasks are in work, the most at once)`));
+  assert.deepEqual((await lines()).slice(0, 2), ['d', 'g'].map((id) => `wait task ${id}: Task ${id} (starred) (3 tasks are in work, and at most 3 may be)`));
   await setParallel(url, false);
 
   await push(dir, ...cards(1, { status: 'done' }));

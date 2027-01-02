@@ -1,7 +1,7 @@
 // How many tasks may be in work at once in this repository, and which vendors its files may go to.
 import type { Vendor } from '../../src/helpers/table.ts';
 import { render } from '../shared/render.tsx';
-import { follow, request } from '../shared/requests.ts';
+import { ANSWER_MS, follow, request } from '../shared/requests.ts';
 import { Helpers } from './Helpers.tsx';
 import { helpersFrom, type Helpers as Settings } from './responses.ts';
 import { errorMessage } from './server-switch.ts';
@@ -66,7 +66,7 @@ function choose(builders: number) {
   known = { ...known, builders };
   wanted = builders;
   change(
-    () => follow(link, { builders }),
+    () => follow(link, { builders }, AbortSignal.timeout(ANSWER_MS)),
     (now) => now.builders === wanted,
   );
 }
@@ -76,7 +76,7 @@ function takeBack(vendor: Vendor) {
   if (!link) return;
   leaving.add(vendor);
   change(
-    () => follow(link, { vendor }),
+    () => follow(link, { vendor }, AbortSignal.timeout(ANSWER_MS)),
     (now) => now.vendors.some((one) => one.vendor === vendor && !one.isAllowed),
   );
 }

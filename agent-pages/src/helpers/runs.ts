@@ -82,19 +82,26 @@ export function busyHelpers(dir: string): string | undefined {
 export const stillRuns = (resumeId: string) =>
   new Error(`the run with the id ${resumeId} still runs, and a session gets one helper at a time`);
 
-/** Writes the file of a run that begins, unless its plan has no place left. It fails when its session still has a helper. */
-export const takePlace = (dirs: string[], dir: string, run: Run) =>
+/** Runs `act` while no other process starts a helper or changes a yes. */
+export const withHelpersLock = <A>(act: () => A) =>
   withLock(
     { path: join(home(), 'helpers.lock'), name: 'lock of the helpers', timeoutMs: LOCK_MS },
-    attempt(() => {
-      const { resumeId } = run;
-      const isTaken = (other: Run) => other.resumeId === resumeId && isRunning(other);
-      if (resumeId && dirs.flatMap(runsOf).some(isTaken)) throw stillRuns(resumeId);
-      if (runningOn(dirs, run.family).length >= MOST_ON_A_PLAN) return false;
-      writeRun(dir, run);
-      return true;
-    }),
+    attempt(act),
   ).pipe(Effect.provideService(Processes, ofThisMachine));
+
+/**
+ * Writes the file of a run that begins, unless its plan has no place left or `isAllowed` says no by now. It fails when
+ * its session still has a helper.
+ */
+export const takePlace = (dirs: string[], dir: string, run: Run, isAllowed: () => boolean) =>
+  withHelpersLock(() => {
+    const { resumeId } = run;
+    const isTaken = (other: Run) => other.resumeId === resumeId && isRunning(other);
+    if (resumeId && dirs.flatMap(runsOf).some(isTaken)) throw stillRuns(resumeId);
+    if (!isAllowed() || runningOn(dirs, run.family).length >= MOST_ON_A_PLAN) return false;
+    writeRun(dir, run);
+    return true;
+  });
 
 /** How long `ea-page next` tells of a helper that stopped without a record. */
 const TELL_MS = 24 * 60 * 60_000;

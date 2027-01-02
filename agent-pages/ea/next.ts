@@ -100,7 +100,7 @@ export function nextLines(
   if (expected && !waiters.length) lines.push(`do start a wait: ${expected} and no wait is running`);
   if (open) lines.push(`wait ${open} open for the user`);
   lines.push(
-    ...(room ? [] : ready.map((t) => `wait task ${t.id}: ${about(t)} (${working} ${working === 1 ? 'task is' : 'tasks are'} in work, the most at once)`)),
+    ...(room ? [] : ready.map((t) => `wait task ${t.id}: ${about(t)} (${working} ${working === 1 ? 'task is' : 'tasks are'} in work, and at most ${builders} may be)`)),
     ...todo.filter(blocked).map((t) => `wait task ${t.id}: ${about(t)}`),
     ...doing.map((t) => `note task ${t.id} is in work: ${about(t)}${parallel && onlyRead.includes(t.id) ? ', and takes no place, because its helper builds nothing' : ''}`),
     ...helpers,

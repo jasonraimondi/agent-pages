@@ -7,7 +7,7 @@ import { deskDirs, requireSubmission, tenantOfDesk } from '../../ea/server.ts';
 import { tenantKey, tenantName, tenantOf } from '../../tenant.ts';
 import { readSubmission } from '../answers/files.ts';
 import { saveYes } from '../helpers/consent.ts';
-import { pick } from '../helpers/pick.ts';
+import { pick, refusalOf } from '../helpers/pick.ts';
 import { readPlans } from '../helpers/plans.ts';
 import { runHelper } from '../helpers/run.ts';
 import { isRunning, type Run, runningOn, runsOf, stillRuns, takePlace } from '../helpers/runs.ts';
@@ -23,7 +23,6 @@ import {
   VENDORS,
 } from '../helpers/table.ts';
 import { failThrown, print } from '../run.ts';
-import { attempt } from '../waiting/command.ts';
 import { flag, positional, UsageError } from './arguments.ts';
 import type { Command, Commands } from './cli.ts';
 import { caller, deskDir } from './ea/desk.ts';
@@ -108,16 +107,16 @@ const allow: Command = (args) => {
     throw new UsageError('--submission takes the number of the submission that holds his yes');
   }
   const n = Number(submission);
-  return attempt(() => {
+  return Effect.gen(function* () {
     const { dir, tenant } = deskOf(dirArg);
     requireDesk(dir);
     requireSubmission(dir, n);
     const at = new Date().toISOString();
     const { submittedAt } = readSubmission(dir, n).submission;
-    saveYes(tenantKey(tenant), vendor, { desk: dir, submission: n, at }, submittedAt);
+    yield* saveYes(tenantKey(tenant), vendor, { desk: dir, submission: n, at }, submittedAt);
     console.log(`The files of ${tenantName(tenant)} may go to ${vendor}, on submission ${n}.`);
     return 0;
-  });
+  }).pipe(failThrown);
 };
 
 function namedChoice(value: string, kind: Kind): Choice {
@@ -177,7 +176,7 @@ const run: Command = (args) => {
     }
     const leftOf = yield* readPlans;
 
-    /** Runs the work once there is a place for it, and gives nothing when another run took that. */
+    /** Runs the work once there is a place for it, and gives nothing when another run took that or the yes is gone. */
     const begin = ({ family, model, reason }: Choice & { reason: string }) =>
       Effect.uninterruptibleMask((restore) =>
         Effect.gen(function* () {
@@ -196,7 +195,9 @@ const run: Command = (args) => {
             // `agy` names its conversation itself, at the end.
             ...((resumeId || FAMILIES[family].harness !== 'agy') && { resumeId: session }),
           };
-          if (!(yield* takePlace(deskDirs(), dir, begun))) return null;
+          // The user can take his yes back while a plan is looked up or the lock is waited for.
+          const isAllowed = () => !refusalOf(family, kind, tenant);
+          if (!(yield* takePlace(deskDirs(), dir, begun, isAllowed))) return null;
           console.error(`${family} (${model}) begins: ${reason}`);
           const how = { seconds, session, isResumed: Boolean(resumeId) };
           const record = yield* runHelper(dir, begun, brief, how, restore);

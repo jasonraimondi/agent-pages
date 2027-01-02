@@ -17,8 +17,8 @@ export const helperSettings = (tenant: string, at: string) => ({
   links: { choose: { href: at, method: 'POST' } satisfies Link },
 });
 
-export function takeBackFrom(tenant: string, named: unknown): void {
+export function takeBackFrom(tenant: string, named: unknown) {
   const vendor = VENDORS.find((one) => one === named);
   if (!vendor) throw new InputError(`vendor is one of ${VENDORS.join(', ')}`);
-  takeYesBack(tenant, vendor);
+  return takeYesBack(tenant, vendor);
 }

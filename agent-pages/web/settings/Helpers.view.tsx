@@ -65,8 +65,8 @@ export function HelpersView({ builders, most, vendors, error, onChoose, onTakeBa
       </ul>
       <p id="vendors-about" className="about">
         Claude may always read them. These two get files only after your yes, and your EA asks you
-        for it on a brief. When you take a yes back, no new helper of that company starts here. One
-        that works already goes on to its end.
+        for it on a brief. A yes shows here once your EA has stored it. When you take a yes back, no
+        new helper of that company starts here. One that works already goes on to its end.
       </p>
       <div className="problem">
         <p role="status">{error}</p>
