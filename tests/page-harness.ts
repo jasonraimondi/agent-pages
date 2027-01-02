@@ -475,6 +475,7 @@ export async function startPages(
     AGENT_PAGES_LINEAR_SECRET: '',
     AGENT_PAGES_SLACK_URL: 'http://127.0.0.1:9/',
     AGENT_PAGES_SLACK_SECRET: '',
+    AGENT_PAGES_TELEMETRY_SECRET: '',
     PATH: `${scratch}:${process.env.PATH}`,
     ...env,
   });

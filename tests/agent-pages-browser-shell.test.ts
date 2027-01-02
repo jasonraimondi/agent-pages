@@ -10,6 +10,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { dirId } from '../agent-pages/store.ts';
 import { tenantPath } from '../agent-pages/tenant.ts';
 import { fakeLinear, SHOP, turnOn } from './fake-linear.ts';
+import { fakeSignIn, fakeStore, SIGN_IN } from './fake-store.ts';
 import { wav } from './media-files.ts';
 import { png } from './picture-files.ts';
 import {
@@ -1089,6 +1090,84 @@ describe('what all pages share in a browser', { concurrency: 4, skip: !chrome &&
       });
     });
     assert.deepEqual(shown, system);
+  });
+
+  test('the settings send uses to the address that the user typed, say what came of it, and give the address free when it is off', async (t) => {
+    const signIn = fakeSignIn(t);
+    const store = await fakeStore(t, (res) => res.writeHead(store.arrived.at(-1)!.headers.authorization === SIGN_IN ? 200 : 401).end('{}'));
+    signIn.set(null);
+    const pages = await startPages(t, signIn.env);
+    const page = await browser.page(t, await pages.brief('usage-store', workstream('a', decision)), { width: 320, touch: true });
+    const state = async () => (await page.texts('#counting [role=status]')).join('');
+    const controls = () => page.eval(() => {
+      const [on, address] = ['#counting-on', '#counting-address'].map((id) => document.querySelector<HTMLInputElement>(id)!);
+      return [on.checked, on.getAttribute('aria-disabled'), address.value, address.readOnly];
+    });
+    await page.click('#header-icons a[aria-label=Settings]');
+    await until(state, 'Nothing is sent.');
+    assert.deepEqual(await controls(), [false, 'false', '', false]);
+    await page.click('#counting-on');
+    await until(state, 'Not saved: the address has to begin with https:// or http://.');
+    await page.click('#counting-address');
+    await page.type(store.url);
+    await page.eval(() => { dispatchEvent(new Event('focus')); });
+    await page.idle();
+    assert.deepEqual(await controls(), [false, 'false', store.url, false], 'an answer of the server leaves what he typed');
+
+    const refused = page.fault('api/telemetry', 500);
+    await page.click('#counting-on');
+    await refused.hit();
+    await until(state, 'Not saved: refused.');
+    assert.deepEqual(await controls(), [false, 'false', store.url, false]);
+
+    await page.click('#counting-on');
+    await until(async () => /^Not sent since .*: 1Password gave no sign-in\./.test(await state()), true);
+    assert.match((await page.texts('#counting-address-about'))[0], /the field AGENT_PAGES_TELEMETRY_AUTH of the item dotfiles in the vault Agents/);
+    assert.deepEqual(await controls(), [true, 'false', store.url, true]);
+    assert.equal(await page.eval(() => document.documentElement.scrollWidth), 320);
+    const press = async (was: boolean) => {
+      await page.click('#counting-on');
+      await until(controls, [!was, 'false', store.url, !was]);
+    };
+    signIn.set('Basic bm8=');
+    await press(true);
+    await until(state, 'Nothing is sent.');
+    await press(false);
+    await until(async () => /^Not sent since .*: the store refused the sign-in\./.test(await state()), true);
+    signIn.set(SIGN_IN);
+    await press(true);
+    await press(false);
+    await until(async () => /^Last sent: \d+:\d\d/.test(await state()), true);
+    assert.equal(await page.eval(() => document.documentElement.outerHTML.includes('bWFy')), false);
+  });
+
+  test('a press of the switch for uses that fails says so until it is saved, and one whose reply is lost does not', async (t) => {
+    const signIn = fakeSignIn(t);
+    signIn.lock();
+    const store = await fakeStore(t);
+    const pages = await startPages(t, signIn.env);
+    const page = await browser.page(t, await pages.brief('usage-press', workstream('a', decision)));
+    const state = async () => (await page.texts('#counting [role=status]')).join('');
+    await page.click('#header-icons a[aria-label=Settings]');
+    await until(state, 'Nothing is sent.');
+    await page.click('#counting-address');
+    await page.type(store.url);
+
+    const lost = page.fault('api/telemetry', 'lost-reply');
+    await page.click('#counting-on');
+    await lost.hit();
+    await until(state, 'Waiting for the next use.');
+
+    const refused = page.fault('api/telemetry', 500);
+    await page.click('#counting-on');
+    await refused.hit();
+    await until(state, 'Not saved: refused.');
+    const before = await page.eval(() => performance.getEntriesByType('resource').filter((e) => e.name.endsWith('api/telemetry')).length);
+    await until(async () => (await page.eval(() => performance.getEntriesByType('resource').filter((e) => e.name.endsWith('api/telemetry')).length)) > before + 2, true);
+    assert.equal(await state(), 'Not saved: refused.', 'the page asked again and kept the reason');
+    await page.click('#counting-on');
+    await until(state, 'Nothing is sent.');
+    signIn.unlock();
   });
 
   test('a late answer about Tickets moves no other setting', async (t) => {

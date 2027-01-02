@@ -6,6 +6,7 @@ import { after, before, describe, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { Browser } from 'playwright';
 import { fakeLinear, issue, SHOP, turnOn } from './fake-linear.ts';
+import { fakeSignIn, fakeStore } from './fake-store.ts';
 import { MP4, wav } from './media-files.ts';
 import {
   action, caret, decision, focused, linkOnOtherSite, NOTES, picksOfAll, question, questions, spots, startPages, terminal, threeKinds, until, workstream,
@@ -39,6 +40,22 @@ describe('the pages in WebKit', { concurrency: 3, skip }, () => {
     await page.emulateMedia({ colorScheme: 'dark' });
     await page.locator('#theme').getByText('Light', { exact: true }).click();
     await until(colors, ['rgb(36, 37, 41)', 'rgb(250, 250, 250)']);
+  });
+
+  test('a phone types the address of the store, turns the counting on and sees that it was sent', async (t) => {
+    const store = await fakeStore(t);
+    const pages = await startPages(t, fakeSignIn(t).env);
+    const page = await openPage(t, browser, await pages.round('usage', questions('a')), 'phone');
+    await page.goto(new URL('settings', page.url()).href);
+    await until(() => texts(page, '#counting [role=status]'), ['Nothing is sent.']);
+    await page.tap('#counting-address');
+    await page.keyboard.type(store.url);
+    await page.tap('#counting-on');
+    await until(async () => /^Last sent: /.test((await texts(page, '#counting [role=status]')).join()), true);
+    assert.equal(store.arrived[0].headers['stream-name'], 'agent_pages');
+    assert.equal(await page.locator('#counting-address').getAttribute('readonly'), '');
+    // Safari zooms in on a field with smaller text.
+    assert.ok(await page.locator('#counting-address').evaluate((e) => parseFloat(getComputedStyle(e).fontSize)) >= 16);
   });
 
   test('an old link on another website leads to the page at the bare address', async (t) => {

@@ -9,6 +9,7 @@ import {
   turnNotificationsOff,
   turnNotificationsOn,
 } from '../../settings.mjs';
+import { drawCounting, loadCounting } from './usage-store.tsx';
 import { drawLinear, loadLinear, slackIsIn } from './linear.tsx';
 import { showRepository } from './repository.ts';
 import { serverSwitch } from './server-switch.ts';
@@ -100,11 +101,14 @@ addEventListener('storage', draw);
 addEventListener('focus', () => {
   draw();
   void loadCloseOld();
+  void loadCounting();
   void loadSlack();
   void loadLinear();
 });
 draw();
 void loadCloseOld();
+drawCounting();
+void loadCounting();
 void loadSlack();
 drawLinear();
 void loadLinear();

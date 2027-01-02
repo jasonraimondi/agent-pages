@@ -1,6 +1,7 @@
 import type { Link } from '../../server.ts';
 import type { Reader } from '../../slack/server.ts';
 import type { Outcome } from '../../src/slack/problem.ts';
+import type { Delivery } from '../../src/telemetry/telemetry.ts';
 import { isSlackAppProblem } from '../shared/slack-app.ts';
 
 const record = (value: unknown): value is Record<string, unknown> =>
@@ -63,6 +64,51 @@ function isApp(x: unknown): x is AppState {
 
 export function appFrom(x: unknown): AppState {
   return isApp(x) ? x : unreadable();
+}
+
+export type CountingState = {
+  on: boolean;
+  address: string;
+  delivery?: Delivery;
+  askAgainIn?: number;
+  links: { choose: Link };
+};
+
+function isDelivery(x: unknown): x is Delivery {
+  if (!record(x)) return false;
+  switch (x.kind) {
+    case 'waiting':
+      return true;
+    case 'failed':
+      return typeof x.at === 'number' && typeof x.status === 'number';
+    case 'sent':
+    case 'lost':
+    case 'foreign':
+    case 'refused':
+    case 'moved':
+    case 'silent':
+    case 'unreadable':
+    case 'wrongForm':
+      return typeof x.at === 'number';
+    default:
+      return false;
+  }
+}
+
+function isCounting(x: unknown): x is CountingState {
+  return (
+    record(x) &&
+    record(x.links) &&
+    link(x.links.choose) &&
+    typeof x.on === 'boolean' &&
+    typeof x.address === 'string' &&
+    (x.delivery === undefined || isDelivery(x.delivery)) &&
+    (x.askAgainIn === undefined || typeof x.askAgainIn === 'number')
+  );
+}
+
+export function countingFrom(x: unknown): CountingState {
+  return isCounting(x) ? x : unreadable();
 }
 
 export type LinearProblem =

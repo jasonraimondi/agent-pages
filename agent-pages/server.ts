@@ -13,13 +13,13 @@ import { getRequestListener, type HttpBindings } from '@hono/node-server';
 import { RESPONSE_ALREADY_SENT } from '@hono/node-server/utils/response';
 import * as Effect from 'effect/Effect';
 import { countUse } from './src/telemetry/counting.ts';
-import type { Use } from './src/telemetry/features.ts';
+import { Telemetry } from './src/telemetry/telemetry.ts';
 import { openUsage, readUsage, sharedUsage } from './src/usage/usage.ts';
 import { Hono } from 'hono';
 import { Attention } from './attention.ts';
 import { repositoryLinks } from './github.ts';
 import { focusPane } from './hosts.ts';
-import { HttpError, InputError, isRecord, readBody, readJsonBody, sendAsset, sendJson, sendText } from './http.ts';
+import { fromPage, HttpError, InputError, isRecord, readBody, readJsonBody, sendAsset, sendJson, sendText } from './http.ts';
 import { Linear } from './linear.ts';
 import { ticketFolder } from './local-tickets.ts';
 import { sendShown, shownBy, shownHref } from './shown.ts';
@@ -262,9 +262,9 @@ function listen(server: Server, port: number): Promise<number> {
 /**
  * Runs the one server every page and agent session shares. The first page whose
  * mount matches gets the request. It reuses the last token so a tab left open
- * reconnects after a restart. `record` gets each use of a feature, and without it nothing is counted.
+ * reconnects after a restart.
  */
-export async function serve(pages: Page[], record?: (use: Use) => void): Promise<void> {
+export async function serve(pages: Page[], telemetry = new Telemetry()): Promise<void> {
   const saved = readServerInfo();
   const token = saved?.token ?? randomBytes(16).toString('hex');
   const ownVersion = version();
@@ -341,7 +341,7 @@ export async function serve(pages: Page[], record?: (use: Use) => void): Promise
       rememberDevice(req, res, token);
       return sendToStartPage(res);
     }
-    if (record) countUse(res, req.method, rest, record);
+    countUse(res, req.method, rest, (use) => telemetry.record(use));
     // A proxy on this machine connects from loopback for every device it serves.
     const proxied =
       req.headers['x-forwarded-for'] !== undefined ||
@@ -426,6 +426,13 @@ export async function serve(pages: Page[], record?: (use: Use) => void): Promise
       const pane = attention.alerts().find((a) => a.id === id)?.pane;
       if (!pane) throw new HttpError(404, 'that agent no longer waits, or has no pane');
       return sendJson(res, { result: await focusPane(pane) });
+    }
+    if (rest === 'api/telemetry') {
+      if (req.method === 'POST') {
+        if (!fromPage(req)) throw new HttpError(403, 'only the page may set this');
+        telemetry.choose(await readJsonBody(req));
+      } else if (req.method !== 'GET') return sendText(res, 405, 'method not allowed');
+      return sendJson(res, { ...telemetry.view(), links: { choose: { href: `${base}api/telemetry`, method: 'POST' } } satisfies Links });
     }
     if (rest === 'api/linear' || rest.startsWith('api/linear/')) {
       const owner = allTenants().find((t) => tenantKey(t) === tenant);

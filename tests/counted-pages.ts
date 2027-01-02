@@ -1,6 +1,6 @@
-// Serves the real pages and sends each use of a feature to the store that the test names.
+// Serves the real pages, and sends the uses of a test without the usual wait.
 import { pages } from '../agent-pages/page-list.ts';
 import { serve } from '../agent-pages/server.ts';
-import { sendUses } from '../agent-pages/src/telemetry/sending.ts';
+import { Telemetry } from '../agent-pages/src/telemetry/telemetry.ts';
 
-await serve(pages, sendUses(process.env.STORE_OF_THE_TEST!, 100));
+await serve(pages, new Telemetry({ everyMs: 100, readAgainMs: Number(process.env.READ_AGAIN_MS ?? 600_000) }));
