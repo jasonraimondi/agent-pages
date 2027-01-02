@@ -633,6 +633,8 @@ describe('conversations in a browser', { concurrency: 4, skip: !chrome && !proce
     const shows = async (expected: string[], selector = '.handover') => {
       await until(async () => {
         await page.eval(() => { document.dispatchEvent(new Event('visibilitychange')); });
+        // Asked again before the answers are there, the requests pile up under load, and the page falls ever further behind.
+        await page.idle();
         return page.texts(selector);
       }, expected);
     };
