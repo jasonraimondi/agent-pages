@@ -4,7 +4,7 @@ import { tickets } from './tickets.ts';
 import { ticketsOf } from '../../ea/ticket-state.mjs';
 import { openFolds, $, deskChannel, draw, menu } from './desk.ts';
 import { toggleFold } from './folds.ts';
-import { current, goToMessage, keepPlace } from './navigation.ts';
+import { current, goToConversation, goToMessage, keepPlace } from './navigation.ts';
 import { view } from './brief.ts';
 import { load } from './loading.ts';
 
@@ -31,6 +31,7 @@ export const talk = conversations({
   },
   showTickets,
   goTo: goToMessage,
+  goToConversation,
 });
 if (talk.openTickets().length) openFolds.add('tickets');
 

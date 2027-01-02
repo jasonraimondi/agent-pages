@@ -26,13 +26,18 @@ export function notify(before: BriefView, fresh: Card[], count: number) {
   );
 }
 
+const talksOf = ({ workstreams, questions = [] }: BriefView) => [
+  ...workstreams.map(({ id, name, conversation }) => ({ id, name, lines: conversation?.lines })),
+  ...questions,
+];
+
 let lastReply = -1;
 
 /** Tells the user of what the EA wrote since the last view. A progress update is no reason to disturb him. */
 export function tellReplies(isUpdate: boolean) {
   const known = lastReply;
-  for (const ws of view!.workstreams) {
-    const replies = (ws.conversation?.lines ?? []).filter(
+  for (const ws of talksOf(view!)) {
+    const replies = (ws.lines ?? []).filter(
       (line) => line.from === 'ea' && line.kind === 'message',
     );
     const newest = Math.max(-1, ...replies.map((line) => Number(line.id.slice(1))));

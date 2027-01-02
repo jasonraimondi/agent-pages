@@ -21,7 +21,7 @@ Show Jason one **brief** covering every workstream: current state, actions only 
 
 ## Messages
 
-`message` is `{ workstream, isNew, mode, text, attachments?, ticket?, size?, place?, thread?, unlinked? }`. `workstream` is an id of the brief, or for a request an id the server made (`request-7`) whose card he already sees. The page shows him *received* until a write names the message with `--handled N`. For work that takes minutes and is no build, write a progress line at the start, so he sees that you began, and pass `--handled N` with the answer.
+`message` is `{ workstream, isNew, mode, text, attachments?, ticket?, size?, place?, thread?, unlinked? }`. `workstream` is an id of the brief, or an id the server made: for a request (`request-7`), whose card he already sees, or for a question about no card (`question-7`), which he sees under "Questions". The page shows him *received* until a write names the message with `--handled N`. For work that takes minutes and is no build, write a progress line at the start, so he sees that you began, and pass `--handled N` with the answer.
 
 | `mode` | What to do |
 |---|---|
@@ -30,6 +30,7 @@ Show Jason one **brief** covering every workstream: current state, actions only 
 | `brainstorm` | Talk it through: options, a recommendation, your questions. Change nothing. |
 | `research` | Look into it, read-only, and reply with the findings. |
 | `build` | Plan, build, have it reviewed and open a draft PR. Show him the plan only when it holds a choice of his. |
+| `ask` | A question: look it up, read-only, and answer with `ea-page reply … --handled N`. It authorizes no change and gets no workstream, also with an id like `question-7`. When the answer calls for work, offer it in the reply. |
 | `later` | Add a one-line idea entry with the request id to the notebook's `backlog.md`, then `ea-page progress … "In the backlog" --handled N`. It needs no workstream yet. He starts the idea with a later message on that id that has `isNew`, or that asks for the work in his own words ("just build it"): take the entry out then. His other words about the draft of a ticket start nothing. |
 | `ticket` | He wants a ticket from the idea with this id. `place` says where, whatever the setting is: for `linear`, show him a draft ([Making a ticket from an idea](#making-a-ticket-from-an-idea)); for `local`, make it at once ([Tickets on this Mac](#tickets-on-this-mac)). |
 
@@ -42,7 +43,7 @@ Show Jason one **brief** covering every workstream: current state, actions only 
 - **`ea-page reply <desk> <workstream> <file> [--handled N]`** answers him in the conversation, in Markdown. Use it for whatever you would say in chat.
 - **`ea-page progress <desk> <workstream> "<line>" [--handled N]`** adds a timed line. Write one when you start a build, and each time a subagent starts, reports or fails. Write it yourself, because he reads each line as yours.
 - **A brief** carries state and everything that waits on him. A decision only he can make is always a question on the brief. When your reply mentions it, push the brief first, so that he finds it.
-- **Take up each other request** in your next brief as a workstream with exactly its id, which keeps his card and its conversation. If it belongs to a workstream you have, run `ea-page fold <desk> <request> <workstream>` instead.
+- **Take up each other request** (`request-7`) in your next brief as a workstream with exactly its id, which keeps his card and its conversation. If it belongs to a workstream you have, run `ea-page fold <desk> <request> <workstream>` instead.
 - Pass `--handled N` on the write that deals with message `N`: your answer, also when a question on the brief follows from it. For a build, push the brief with the task as `doing`, then pass it on the progress line that names what you build.
 
 ## Updating a Linear ticket

@@ -8,7 +8,7 @@ import type {
 import type { AttachmentView } from '../../attach.ts';
 import type { Mode } from '../../ea/conversation.ts';
 import { AttachmentChips } from '../shared/AttachmentChips.tsx';
-import { MODES } from './conversation-types.ts';
+import { MODES, type Work } from './conversation-types.ts';
 
 type Props = {
   field: string;
@@ -22,6 +22,8 @@ type Props = {
   canAttach: boolean;
   canClose: boolean;
   showModes: boolean;
+  cards?: Work[];
+  about: string;
   disabled: boolean;
   submitLabel: string;
   hint?: string;
@@ -31,6 +33,7 @@ type Props = {
   onClose: () => void;
   onInput: FormEventHandler<HTMLTextAreaElement>;
   onMode: ChangeEventHandler<HTMLSelectElement>;
+  onAbout: ChangeEventHandler<HTMLSelectElement>;
   onPaste: ClipboardEventHandler<HTMLTextAreaElement>;
   onDragOver: DragEventHandler<HTMLTextAreaElement>;
   onDragLeave: DragEventHandler<HTMLTextAreaElement>;
@@ -56,6 +59,8 @@ export function ComposerView({
   canAttach,
   canClose,
   showModes,
+  cards,
+  about,
   disabled,
   submitLabel,
   hint,
@@ -65,6 +70,7 @@ export function ComposerView({
   onClose,
   onInput,
   onMode,
+  onAbout,
   onPaste,
   onDragOver,
   onDragLeave,
@@ -99,6 +105,19 @@ export function ComposerView({
               {modes.map((value) => (
                 <option key={value} value={value}>
                   {MODES[value].label}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
+        {cards?.length ? (
+          <label className="mode">
+            <span className="sr-only">The card that it is about</span>
+            <select value={about} onChange={onAbout}>
+              <option value="">About no card</option>
+              {cards.map(({ id, name }) => (
+                <option key={id} value={id}>
+                  {name}
                 </option>
               ))}
             </select>
