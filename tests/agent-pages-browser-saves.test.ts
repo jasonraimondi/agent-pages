@@ -775,6 +775,8 @@ describe('saves and conflicts in a browser', { concurrency: 4, skip: !chrome && 
       await page.click(pick);
       await until(() => page.texts(saved), ['Saved']);
       const offline = page.fault(load, 'lost-request', Infinity);
+      // A load that is already on its way could show that the Submit arrived, and the grill then says "Submitted" at once.
+      if (name === 'grill') await page.idle();
       page.fault('api/submit', 'lost-reply');
       await page.click(submit);
       await until(() => page.texts(bar), [NO_REPLY]);
@@ -795,6 +797,7 @@ describe('saves and conflicts in a browser', { concurrency: 4, skip: !chrome && 
       await until(() => page.texts(saved), ['Saved']);
       for (const outcome of ['lost-request', 'lost-reply'] as const) {
         const offline = page.fault(load, 'lost-request', Infinity);
+        if (name === 'grill') await page.idle();
         page.fault('api/submit', outcome);
         await page.click(submit);
         await until(() => page.texts(bar), [NO_REPLY]);

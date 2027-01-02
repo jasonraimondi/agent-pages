@@ -86,6 +86,8 @@ describe('what all pages share in a browser', { concurrency: 4, skip: !chrome &&
     await until(() => page.eval(() => localStorage.getItem('has-usage')), 'no');
     assert.equal(await page.eval(() => document.querySelectorAll('.usage').length), 0);
     assert.equal(await page.eval(() => getComputedStyle(document.documentElement).getPropertyValue('--usage-h')), '0rem');
+    // The tabs have a request of their own, which can end after the one for the usage.
+    await page.until(() => document.querySelector('#pages a') !== null, true);
     assert.equal(await page.eval(() => {
       const { x, y, width, height } = document.querySelector('#pages a')!.getBoundingClientRect();
       return height > 20 && Boolean(document.elementFromPoint(x + width / 2, y + height / 2)?.closest('#pages a'));
