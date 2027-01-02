@@ -1,5 +1,7 @@
+import * as Effect from 'effect/Effect';
 import type { Link } from '../../server.ts';
-import { InputError } from '../../http.ts';
+import { HttpError, InputError } from '../../http.ts';
+import { LockBusy } from '../waiting/errors.ts';
 import { buildersOf, MOST_BUILDERS } from './builders.ts';
 import { hasYes, takeYesBack, yesSince } from './consent.ts';
 import { VENDORS } from './table.ts';
@@ -20,5 +22,10 @@ export const helperSettings = (tenant: string, at: string) => ({
 export function takeBackFrom(tenant: string, named: unknown) {
   const vendor = VENDORS.find((one) => one === named);
   if (!vendor) throw new InputError(`vendor is one of ${VENDORS.join(', ')}`);
-  return takeYesBack(tenant, vendor);
+  return takeYesBack(tenant, vendor).pipe(
+    Effect.catchIf(
+      (err) => err instanceof LockBusy,
+      () => Effect.fail(new HttpError(503, 'a helper is starting, so try again in a moment')),
+    ),
+  );
 }

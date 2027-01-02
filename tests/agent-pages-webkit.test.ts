@@ -61,11 +61,12 @@ describe('the pages in WebKit', { concurrency: 3, skip }, () => {
 
   test('a phone sets how many tasks run at once and takes the yes for a vendor back', async (t) => {
     const pages = await startPages(t);
-    const url = new URL('settings', await pages.round('helpers', questions('a')));
+    const url = await pages.round('helpers', questions('a'));
     const shop = tenantKey('/projects/shop');
     const home = pages.folder('home');
     writeFileSync(join(home, 'vendors.json'), JSON.stringify({ [shop]: { google: { desk: '/desk', submission: 1, at: '2026-01-02T12:00:00Z' } } }));
-    const page = await openPage(t, browser, url.href, 'phone');
+    const page = await openPage(t, browser, url, 'phone');
+    await page.goto(new URL('settings', url).href);
     const select = page.locator('#builders');
     await until(() => select.inputValue(), '3');
     await select.selectOption('5');

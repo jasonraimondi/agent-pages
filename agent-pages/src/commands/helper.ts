@@ -195,12 +195,13 @@ const run: Command = (args) => {
             // `agy` names its conversation itself, at the end.
             ...((resumeId || FAMILIES[family].harness !== 'agy') && { resumeId: session }),
           };
-          // The user can take his yes back while a plan is looked up or the lock is waited for.
+          // The user can take his yes back while a plan is looked up, the lock is waited for or the work is prepared.
           const isAllowed = () => !refusalOf(family, kind, tenant);
           if (!(yield* takePlace(deskDirs(), dir, begun, isAllowed))) return null;
           console.error(`${family} (${model}) begins: ${reason}`);
           const how = { seconds, session, isResumed: Boolean(resumeId) };
-          const record = yield* runHelper(dir, begun, brief, how, restore);
+          const record = yield* runHelper(dir, begun, brief, how, isAllowed, restore);
+          if (!record) return null;
           yield* printJson(record);
           return record.status === 'done' ? 0 : 3;
         }),

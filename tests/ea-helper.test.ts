@@ -4,11 +4,10 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { setTimeout as sleep } from 'node:timers/promises';
 import { readHandover, settle, writeHandover } from '../agent-pages/ea/handover.ts';
 import { dirId } from '../agent-pages/store.ts';
 import { tenantKey, tenantPath } from '../agent-pages/tenant.ts';
-import { CONVERSATION, type Does, fakeHelpers, type Program, RESETS } from './fake-helpers.ts';
+import { CONVERSATION, type Does, fakeHelpers, gate, type Program, RESETS } from './fake-helpers.ts';
 import { startPages, until, workstream } from './page-harness.ts';
 import { addWorktree, makeRepo } from './scratch-repo.ts';
 
@@ -54,8 +53,8 @@ function setUp(t: TestContext, does: Partial<Record<Program, Does>> = {}) {
   const allow = async (...vendors: string[]) => {
     for (const vendor of vendors) assert.equal((await helper('allow', desk, vendor, '--submission', '4')).code, 0);
   };
-  const runs = (dir = desk) => (existsSync(join(dir, 'helpers')) ? readdirSync(join(dir, 'helpers')) : []).map((f) => JSON.parse(readFileSync(join(dir, 'helpers', f), 'utf8')));
-  return { root, pagesHome, home, tmp, shop, bakery, desk, otherDesk, bakeryDesk, settings, fakes, brief, start, helper, run, allow, runs };
+  const runs = (dir = desk) => (existsSync(join(dir, 'helpers')) ? readdirSync(join(dir, 'helpers')) : []).filter((f) => f.endsWith('.json')).map((f) => JSON.parse(readFileSync(join(dir, 'helpers', f), 'utf8')));
+  return { root, bin, pagesHome, home, tmp, shop, bakery, desk, otherDesk, bakeryDesk, settings, fakes, brief, start, helper, run, allow, runs };
 }
 
 test('limits tells what is left of each plan, by its fullest window', async (t) => {
@@ -242,8 +241,23 @@ test('without his yes nothing is started, also not by name, and no family does w
   assert.deepEqual([fakes.starts(), runs()], [[], []]);
 });
 
+/** Holds the lock of the helpers in a home of the pages, for a process that `ps` is asked about only by who waits for it. */
+function holdLock(t: TestContext, pagesHome: string) {
+  const holder = spawn('/bin/sleep', ['120'], { stdio: 'ignore' });
+  t.after(() => holder.kill('SIGKILL'));
+  const lock = join(pagesHome, 'helpers.lock');
+  writeFileSync(lock, `${holder.pid}\n`);
+  /** Says who waits for the lock, among those that have `folder` on their `PATH`. */
+  const waitersIn = (folder: string) => {
+    const looked = gate(folder, 'ps', String(holder.pid));
+    looked.open();
+    return looked.callers;
+  };
+  return { waitersIn, release: () => rmSync(lock) };
+}
+
 test('a yes that the user takes back in the settings stops the next run, for that vendor and repository alone', async (t) => {
-  const { start, shop, bakery, brief, fakes } = setUp(t);
+  const { start, bin, shop, bakery, brief, fakes } = setUp(t);
   const pages = await startPages(t);
   const env = { AGENT_PAGES_HOME: pages.folder('home') };
   const desks = [[shop, 'shop-desk'], [bakery, 'bakery-desk']] as const;
@@ -264,7 +278,7 @@ test('a yes that the user takes back in the settings stops the next run, for tha
   const root = (await pages.briefIn(shop, 'shop-desk', workstream('pages'))).replace(/t\/.*/, '');
   const settings = async (repo: string, path = '', body?: object, headers: Record<string, string> = { origin: new URL(root).origin }) => {
     const res = await fetch(`${root}${tenantPath(repo)}api/helpers${path}`, body && { method: 'POST', headers, body: JSON.stringify(body) });
-    return { status: res.status, body: res.ok ? await res.json() : undefined };
+    return { status: res.status, body: res.ok ? await res.json() : await res.text() };
   };
   const yes = async (repo: string) => (await settings(repo)).body.vendors.filter((v: any) => v.isAllowed).map((v: any) => v.vendor);
 
@@ -296,6 +310,9 @@ test('a yes that the user takes back in the settings stops the next run, for tha
   assert.deepEqual(await yes(shop), ['google']);
   writeFileSync(join(desk, 'submissions', '6.json'), JSON.stringify({ brief: 1, submission: { submittedAt: 'yesterday', notes: 'Yes', workstreams: [] } }));
   assert.match((await allow(desk, 'openai', 6)).stderr, /took his yes for openai back/);
+  sent(7);
+  assert.equal((await settings(shop, '/take-back', { vendor: 'openai' })).status, 200);
+  assert.match((await allow(desk, 'openai', 7)).stderr, /took his yes for openai back/, 'sent between two presses');
   sent(5);
   const vendorsFile = join(pages.folder('home'), 'vendors.json');
   const saved = readFileSync(vendorsFile, 'utf8');
@@ -309,15 +326,17 @@ test('a yes that the user takes back in the settings stops the next run, for tha
   assert.equal((await allow(desk, 'openai', 5)).code, 0);
   assert.equal((await run(desk, 'gpt')).code, 0, 'a new yes counts');
 
-  const lock = join(pages.folder('home'), 'helpers.lock');
   const before = readFileSync(vendorsFile, 'utf8');
-  writeFileSync(lock, `${process.pid}\n`);
+  const lock = holdLock(t, pages.folder('home'));
+  const [waitingServer, waitingCommands] = [pages.folder(''), bin].map(lock.waitersIn);
+  assert.deepEqual(await settings(shop, '/take-back', { vendor: 'google' }), { status: 503, body: 'a helper is starting, so try again in a moment' });
+  const looks = waitingServer().length;
   let isBack = false;
   const back = settings(shop, '/take-back', { vendor: 'google' }).finally(() => { isBack = true; });
   const again = start(['allow', bakeryDesk, 'google', '--submission', '5'], env);
-  await sleep(1_500);
+  await until(() => [waitingServer().length > looks, waitingCommands().includes(again.child.pid!)], [true, true]);
   assert.deepEqual([isBack, again.child.exitCode, readFileSync(vendorsFile, 'utf8')], [false, null, before], 'both wait for the lock');
-  rmSync(lock);
+  lock.release();
   assert.deepEqual([(await back).status, (await again.ended).code], [200, 0]);
   assert.deepEqual([await yes(shop), await yes(bakery)], [['openai'], ['openai', 'google']]);
   assert.equal(JSON.parse(readFileSync(vendorsFile, 'utf8'))[tenantKey(bakery)].google.submission, 5);
@@ -331,10 +350,9 @@ function dropYes(pagesHome: string, tenant: string, vendor: string) {
   writeFileSync(path, JSON.stringify(all));
 }
 
-test('a helper does not begin when its yes is taken back while its plan is looked up or the lock is held', async (t) => {
-  const { start, allow, desk, shop, pagesHome, brief, fakes, runs } = setUp(t, { agy: { slow: 3 } });
+test('a helper does not begin when its yes is taken back while its plan is looked up, the lock is held or the work is prepared', async (t) => {
+  const { start, allow, bin, desk, shop, pagesHome, brief, fakes, runs } = setUp(t);
   const begin = (...args: string[]) => start(['run', desk, 'pages', 'research-code', '--cwd', shop, '--brief', brief, ...args]);
-  const lock = join(pagesHome, 'helpers.lock');
   const refused = async ({ ended }: ReturnType<typeof start>, vendor: string) => {
     const { code, stdout, stderr } = await ended;
     assert.deepEqual([code, stdout, fakes.starts(), runs()], [1, '', [], []]);
@@ -342,18 +360,31 @@ test('a helper does not begin when its yes is taken back while its plan is looke
   };
   await allow('openai', 'google');
 
+  const usage = gate(bin, 'agy', 'usage');
   const looking = begin('--as', 'gemini');
-  await sleep(1_500);
+  await until(() => usage.callers().length, 1);
   dropYes(pagesHome, shop, 'google');
+  usage.open();
   await refused(looking, 'google');
+  assert.doesNotMatch(looking.text.stderr, /begins/);
 
-  writeFileSync(lock, `${process.pid}\n`);
+  const lock = holdLock(t, pagesHome);
+  const waiting = lock.waitersIn(bin);
   const locked = begin('--as', 'gpt');
-  await sleep(2_000);
-  assert.equal(locked.child.exitCode, null);
+  await until(() => waiting().includes(locked.child.pid!), true);
   dropYes(pagesHome, shop, 'openai');
-  rmSync(lock);
+  lock.release();
   await refused(locked, 'openai');
+  assert.doesNotMatch(locked.text.stderr, /begins/);
+
+  await allow('google');
+  const files = gate(bin, 'git', 'ls-files');
+  const preparing = begin('--as', 'gemini');
+  await until(() => files.callers().length, 1);
+  assert.equal(runs().length, 1, 'it has its place');
+  dropYes(pagesHome, shop, 'google');
+  files.open();
+  await refused(preparing, 'google');
 });
 
 test('a run that waits for a place starts no helper once its yes is taken back', async (t) => {

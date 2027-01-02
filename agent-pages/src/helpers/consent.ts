@@ -40,11 +40,11 @@ export const saveYes = (tenant: string, vendor: Vendor, yes: Yes, sentAt: string
     writeJson(yesPath(), { ...all, [tenant]: { ...given, [vendor]: yes } }, 0o600);
   });
 
+/** Keeps the time also when no yes stands, because his EA can have one that it has not stored yet. */
 export const takeYesBack = (tenant: string, vendor: Vendor) =>
   withHelpersLock(() => {
     const all = readSaved(yesPath(), isRecord) ?? {};
-    const { [vendor]: yes, ...given } = recordAt(all, tenant);
-    if (!yes) return;
+    const { [vendor]: _, ...given } = recordAt(all, tenant);
     const takenBack = { ...recordAt(given, 'takenBack'), [vendor]: new Date().toISOString() };
     writeJson(yesPath(), { ...all, [tenant]: { ...given, takenBack } }, 0o600);
   });

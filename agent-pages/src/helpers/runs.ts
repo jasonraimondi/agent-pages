@@ -1,4 +1,4 @@
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import * as Effect from 'effect/Effect';
 import { z } from 'zod';
@@ -45,8 +45,12 @@ export type Run = z.infer<typeof Run>;
 
 const folderOf = (dir: string) => join(dir, 'helpers');
 
-export const writeRun = (dir: string, run: Run) =>
-  writeJson(join(folderOf(dir), `${run.id}.json`), run);
+const pathOf = (dir: string, run: Run) => join(folderOf(dir), `${run.id}.json`);
+
+export const writeRun = (dir: string, run: Run) => writeJson(pathOf(dir, run), run);
+
+/** Gives the place of a run back whose helper never started. */
+export const dropRun = (dir: string, run: Run) => rmSync(pathOf(dir, run), { force: true });
 
 /** The runs of a desk, the first one first. */
 export function runsOf(dir: string): Run[] {
