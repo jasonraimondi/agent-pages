@@ -4,14 +4,15 @@ Shared rules for every question, option, context entry and gate Jason reads on `
 
 ## Write each question
 
-Jason makes the call without reading the code, so apply these four rules to every title, headline, question, option, concern and settled entry — rewriting peer or subagent prose to match:
+Jason makes the call without reading the code, so apply these five rules to every title, headline, question, option, concern and settled entry — rewriting peer or subagent prose to match:
 
 1. **Lead with the concrete consequence for a real person.** Open with one plain sentence saying what happens today to someone Jason can picture ("A reader who stays on the page for 30 minutes is signed out"), ask in those same terms, and attach the code lines as `context` evidence rather than leading with line numbers or symbol names.
 2. **Keep sentences short and active.** Put one topic in each sentence, use simple common words, and explain any code name on first use. A question that needs a paragraph is two questions; expand only when the call turns on system context Jason may not hold, using an inline `code` illustration for each proposal.
 3. **Use one consistent name for the same thing** across the entire session. Keep code, file paths and technical identifiers exact in backticks.
 4. **Put the trade-off in each option and a one-clause reason on the recommendation.** Each option description states what changes and what it costs in one short line.
+5. **Put separate points in a list.** When a `question`, `detail`, `message` or draft holds several points that each stand alone, give the point in the first line (in a `question`, the consequence and the ask together), then one line per idea, each starting with `- `: "A deleted photo stays in shared albums. Should it go there too?", then "- Three people reported it." and "- About 200 albums hold one." Keep an argument whose steps build on each other in sentences, and headlines, summaries and option descriptions too, because the page joins their lines.
 
-**Exception for `action.message`:** Drafts Jason copies and sends himself (`action.message` on `ea-page`) are exempt from these rules — write them in Jason's natural voice so he can paste and send them directly.
+**Exception for `action.message`:** Drafts Jason copies and sends himself (`action.message` on `ea-page`) are exempt from rules 1 to 4 — write them in Jason's natural voice so he can paste and send them directly.
 
 ## Question fields, context and formatting
 
@@ -52,7 +53,7 @@ A **gate** is a question whose answer lets you act or closes a check: starting a
     - the merge command stops for another reason than a check that still runs or a PR that changed in the last minute. Look at the PR before anything else, because the merge can have happened. Then the yes still covers finishing the install.
 
     An ended yes does not come back. Once the PR meets the conditions of a merge gate, ask in one that begins with what changed since his yes.
-- **Merge gate** (when a PR is reviewed and every check passed, unless a yes in advance covers it): one question per PR, with **proof** that Jason can judge without opening the PR. Write it in `question` as short paragraphs:
+- **Merge gate** (when a PR is reviewed and every check passed, unless a yes in advance covers it): one question per PR, with **proof** that Jason can judge without opening the PR. Write it in `question`, with what changes for him as the first line and the rest as a list (rule 5):
   - what changes for him, and what is untested or does not work yet;
   - pictures as `context`: before and after for a visible change, each step for a flow. With nothing to see, the output of a real run as inline `code`;
   - the test and review results, in numbers;
