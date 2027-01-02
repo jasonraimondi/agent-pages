@@ -1,7 +1,7 @@
 // Stands in for `claude`, `pi`, `agy` and OpenUsage: each answers in the form that the real one printed.
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { appendFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, fchmodSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export type Program = 'claude' | 'pi' | 'agy';
@@ -22,6 +22,10 @@ export type Does = {
   refused?: boolean;
   /** Commits a file with this message. */
   commits?: string;
+  /** Has `pi` run a command with much output before it answers. */
+  isNoisy?: boolean;
+  /** Leaves an output that nobody can read. */
+  isUnreadable?: boolean;
   /** Works until it is ended. */
   hangs?: boolean;
   /** Goes on after a SIGTERM. */
@@ -94,6 +98,14 @@ async function leaveBehind(file: string) {
   writeFileSync(file, JSON.stringify([inGroup.pid, marked.pid, background.pid, Number(readFileSync(orphaned, 'utf8'))]));
 }
 
+/** Repeats the output so far, as `pi` does ten times a second, and then a line that is too long for one string but takes no room on the disk. */
+function makeNoise(write: (value: object) => void) {
+  const partialResult = { content: [{ type: 'text', text: 'ok: a page\n'.repeat(5_000) }] };
+  for (let i = 0; i < 100; i++) write({ type: 'tool_execution_update', toolCallId: 'call_1', toolName: 'bash', partialResult });
+  execFileSync('dd', ['if=/dev/null', 'bs=1048576', 'seek=600'], { stdio: ['ignore', 1, 'ignore'] });
+  process.stdout.write('\n');
+}
+
 async function speak(folder: string, name: Program, args: string[]): Promise<void> {
   const does: Does = JSON.parse(readFileSync(join(folder, 'behaviour.json'), 'utf8'))[name] ?? {};
   const write = (value: object) => process.stdout.write(`${JSON.stringify(value)}\n`);
@@ -122,6 +134,7 @@ async function speak(folder: string, name: Program, args: string[]): Promise<voi
   if (does.commits) {
     execFileSync('git', ['-c', 'user.name=test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', 'commit', '--quiet', '--allow-empty', '-m', does.commits]);
   }
+  if (does.isUnreadable) fchmodSync(1, 0);
   const answer = { ...ANSWER, ...does.answer };
   if (name === 'claude') {
     const session_id = valueOf('--session-id') ?? valueOf('--resume');
@@ -134,6 +147,7 @@ async function speak(folder: string, name: Program, args: string[]): Promise<voi
     const text = does.says ?? `I looked at it.\n\n\`\`\`json\n${JSON.stringify(answer, null, 2)}\n\`\`\``;
     write({ type: 'session', version: 3, id: valueOf('--session-id'), cwd: process.cwd() });
     write({ type: 'message_end', message: { role: 'user', content: [{ type: 'text', text: input }] } });
+    if (does.isNoisy) makeNoise(write);
     write({ type: 'message_end', message: does.error
       ? { role: 'assistant', content: [], stopReason: 'error', errorMessage: does.error }
       : { role: 'assistant', content: [{ type: 'thinking', thinking: 'Hm.' }, { type: 'text', text }], stopReason: 'stop' } });
