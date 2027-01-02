@@ -121,11 +121,9 @@ test('the table picks by kind of work, and a reviewer comes from another family 
     picks('build'), picks('build-described'), picks('looks'), picks('research-web'), picks('research-code'), picks('bulk'),
     picks('review', '--built-by', 'gpt'), picks('review', '--built-by', 'claude'),
   ]), [
-    'claude:opus:high', 'claude:sonnet:high', 'claude:opus:high', 'gemini:gemini-4-neon-high', 'gpt:gpt-6.2-sol:high', 'gpt:gpt-6-luna',
+    'gpt:gpt-6.3-astra:high', 'gpt:gpt-6.2-sol:high', 'gpt:gpt-6.3-astra:high', 'gemini:gemini-4-neon-high', 'gpt:gpt-6.2-sol:high', 'gpt:gpt-6-luna',
     'gemini:gemini-4-neon-high', 'gpt:gpt-6.3-astra:high',
   ]);
-  const { found } = await helper('pick', desk, 'build') as { found: Pick };
-  assert.match(found.others[0].why!, /Pi may not build until/);
   fakes.set({ agy: { left: 9 } });
   const web = (await helper('pick', desk, 'research-web')).found as Pick;
   assert.equal(named(web), 'claude:opus:high');
@@ -165,9 +163,9 @@ test('under 15 percent the next choice is taken, an unknown limit comes after th
 test('GPT and Claude share the building by what is left for the week, GPT first when about even', async (t) => {
   const { helper, desk, allow, fakes } = setUp(t);
   await allow('openai');
-  for (const [claude, codex, place] of [[60, 55, 'second'], [61, 55, 'first'], [20, 90, 'second']] as const) {
+  for (const [claude, codex, expected] of [[60, 55, 'gpt:gpt-6.3-astra:high'], [61, 55, 'claude:opus:high'], [20, 90, 'gpt:gpt-6.3-astra:high']] as const) {
     fakes.set({ claude: { left: claude }, pi: { left: codex } });
-    assert.match((await helper('pick', desk, 'build')).found.reason, new RegExp(`^${place} choice`), `${claude} ${codex}`);
+    assert.equal(named((await helper('pick', desk, 'build')).found), expected, `${claude} ${codex}`);
   }
 });
 
@@ -227,8 +225,6 @@ test('without his yes nothing is started, also not by name, and no family does w
   };
   for (const family of ['gpt', 'gemini', 'claude-in-agy']) await refuses(run('research-code', '--as', family), /no yes of the user/);
   await allow('openai', 'google');
-  await refuses(run('build', '--as', 'gpt'), /Pi may not build/);
-  await refuses(run('looks', '--as', 'gpt'), /Pi may not build/);
   await refuses(run('build', '--as', 'gemini'), /agy only reads/);
   await refuses(run('research-web', '--as', 'gpt'), /no tool for the web/);
   await refuses(run('research-code', '--as', 'gemini:gpt-6-luna'), /no model of gemini/);
@@ -264,6 +260,25 @@ test('a build by Claude keeps his rules and names the commits that are there', a
   assert.deepEqual([valueIn(args, '--permission-mode'), valueIn(args, '--permission-prompts')], ['auto', 'none']);
   for (const name of ['--tools', '--allowed-tools', '--settings', '--setting-sources', '--dangerously-skip-permissions']) assert.ok(!args.includes(name), name);
   assert.match(input, /do not push/i);
+});
+
+test('GPT gets the tools to build by the table, and only the reading ones for a review', async (t) => {
+  const { run, shop, allow, fakes } = setUp(t, { pi: { commits: 'feat: add a page', answer: { summary: 'Added it.', tests: '3 pass' } } });
+  await allow('openai');
+  for (const kind of ['build', 'build-described', 'looks']) {
+    const { code, found, stderr } = await run(kind);
+    assert.equal(code, 0, stderr);
+    assert.deepEqual([found.family, found.tests], ['gpt', '3 pass'], kind);
+    assert.match(found.commits.join(), /^[0-9a-f]{7,} feat: add a page$/);
+    const { name, args, cwd, input } = fakes.starts().at(-1)!;
+    assert.deepEqual([name, cwd, valueIn(args, '--tools')], ['pi', shop, 'read,grep,find,ls,bash,edit,write'], kind);
+    for (const flag of ['--no-mcp', '--no-extensions', '--no-approve']) assert.ok(args.includes(flag), flag);
+    assert.match(input, /do not push, merge, open a pull request, or send or post/i);
+  }
+  assert.equal((await run('review', '--built-by', 'claude')).found.family, 'gpt');
+  const { args, input } = fakes.starts().at(-1)!;
+  assert.equal(valueIn(args, '--tools'), 'read,grep,find,ls');
+  assert.match(input, /You only read files/);
 });
 
 test('a refused step, a failure, a used-up plan and an answer in another form are never done', async (t) => {

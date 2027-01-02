@@ -118,7 +118,7 @@ const textOf = (message: Record<string, unknown>) =>
     .join('\n');
 
 const pi: Harness = {
-  start: ({ model, cwd, session }) => ({
+  start: ({ kind, model, cwd, session }) => ({
     bin: 'pi',
     cwd,
     args: [
@@ -131,7 +131,7 @@ const pi: Harness = {
       session,
       // Pi has no rules of its own, and `--tools` alone keeps the tools of MCP servers.
       '--tools',
-      'read,grep,find,ls',
+      `read,grep,find,ls${isBuild(kind) ? ',bash,edit,write' : ''}`,
       '--no-mcp',
       '--no-extensions',
       '--no-approve',
