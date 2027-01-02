@@ -18,17 +18,21 @@ const EXTERNAL = {
   },
 };
 
+const NOTE = 'M3.5 1.8h6l3 3v9.4h-9ZM9.5 1.8v3h3M5.5 8h5M5.5 10.8h5';
+
 export function Header({ tenant, pages, current }: HeaderProps) {
   const links = Object.entries(EXTERNAL).flatMap(([rel, { name, icon }]) => {
     const link = tenant.links?.[rel];
     return link ? [{ rel, href: link.href, label: `${name}, opens a new tab`, icon }] : [];
   });
+  const tabs = pages.map((page) => ({ ...page, current: page === current }));
   return (
     <HeaderView
       name={tenant.name}
       links={links}
       settings={new URL('settings', rootUrl).href}
-      tabs={pages.map((page) => ({ ...page, current: page === current }))}
+      icons={tabs.filter(({ isIcon }) => isIcon).map((tab) => ({ ...tab, icon: NOTE }))}
+      tabs={tabs.filter(({ isIcon }) => !isIcon)}
     />
   );
 }

@@ -9,6 +9,7 @@ This is a personal tool. It is made for one user on one Mac.
 - **Briefs** (`ea-page`): an agent shows the status of its work. You answer its questions and send it new work.
 - **Grills** (`grill-page`): an agent asks a set of questions to make a plan clear before the work starts.
 - **Later**: a list of the brief items that you put off. You can answer them when you want.
+- **Notebook**: the notes and plans in the folder that `AI_NOTEBOOK_PATH` names, to read. This page shows only when that folder is there.
 - **Slack**: a list of the Slack conversations that wait for your answer. This page is off until you turn it on.
 
 One local server supplies all the pages. The address contains a secret token. Do not share the address.

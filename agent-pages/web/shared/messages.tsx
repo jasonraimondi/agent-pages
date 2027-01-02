@@ -3,9 +3,21 @@ import { inline } from '../../message.mjs';
 import { CopyButton } from './CopyButton.tsx';
 
 type Row = { kind: 'added' | 'removed' | 'head' | ''; text: string };
-type Node =
+export type Node =
   | string
-  | { tag: string; children: Node[]; diff?: Row[]; href?: string; value?: number; start?: number };
+  | {
+      tag: string;
+      children: Node[];
+      diff?: Row[];
+      href?: string;
+      value?: number;
+      start?: number;
+      /** The name of another file of the notebook, which the page of the notebook turns into a link. */
+      to?: string;
+      isWiki?: boolean;
+      className?: string;
+      title?: string;
+    };
 
 /** Turns the nodes of message.mjs into elements. */
 export const elements = (nodes: Node[]): ReactNode[] =>
@@ -13,8 +25,9 @@ export const elements = (nodes: Node[]): ReactNode[] =>
     if (typeof node === 'string') return node;
     if (node.diff) return <Diff key={key} rows={node.diff} />;
     const { tag, children, ...attributes } = node;
-    const props = tag === 'a' ? { ...attributes, target: '_blank', rel: 'noreferrer' } : attributes;
-    return createElement(tag, { ...props, key }, elements(children));
+    const leaves = tag === 'a' && !attributes.href?.startsWith('#');
+    const props = leaves ? { ...attributes, target: '_blank', rel: 'noreferrer' } : attributes;
+    return createElement(tag, { ...props, key }, ...(children.length ? [elements(children)] : []));
   });
 
 /** Turns the marks an agent may write in a text (code, bold, a link) into elements. */

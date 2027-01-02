@@ -81,6 +81,11 @@ POST ea/:id/api/start page
 POST ea/:id/api/close-old page
 POST ea/:id/api/focus
 POST ea/:id/api/submit
+ALL notebook/*
+GET notebook/ tenant
+GET notebook/api/files
+GET notebook/api/folder
+GET notebook/api/note
 ALL /*
 GET / tenant
 GET /events
@@ -182,6 +187,10 @@ POST ea/:id/api/draft
 POST ea/:id/api/dismiss
 POST ea/:id/api/note
 GET ea/:id/api/ea
+ALL notebook/*
+GET notebook/api/files
+GET notebook/api/folder
+GET notebook/api/note
 ALL *
 GET events
 GET api/sessions
