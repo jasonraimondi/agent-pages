@@ -40,6 +40,7 @@ symlinkSync('/usr/bin/false', join(fakeBin, 'hc'));
 const env = {
   ...process.env,
   AGENT_PAGES_HOME: join(scratch, 'home'),
+  AI_NOTEBOOK_PATH: join(scratch, 'notebook'),
   AGENT_PAGES_HOST: '127.0.0.1',
   AGENT_PAGES_URL: '',
   AGENT_PAGES_PORT: '0',
