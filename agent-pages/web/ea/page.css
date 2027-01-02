@@ -394,6 +394,8 @@
     .tools { gap: 0.25rem; }
     .tools button { padding-inline: 0.4rem; }
     .ways button { padding-inline: 0.65rem; }
+    /* Room for the count, which comes late and must not push the button to a row of its own. */
+    #open-tickets { min-width: 9.5em; }
     #drawer :is(a, .tickets-row) { padding-block: 0.7rem; }
     .item > summary { padding-block: 0.65rem; }
     :is(.reference, .tasks, .past, .saved-ideas, .tickets, .asked) summary, .later > summary { padding-block: 0.7rem; }
