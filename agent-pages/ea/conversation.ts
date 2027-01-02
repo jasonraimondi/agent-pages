@@ -139,6 +139,9 @@ function isIdea(all: { key?: string; mode?: Mode; size?: Size }[]): boolean {
     mode === 'later' || size || (asked >= 0 && i > asked && mode !== 'build' && !key?.startsWith('start-')));
 }
 
+/** Whether work begins or goes on with a message in this mode, so that a thread can belong to it. */
+export const takesThread = (mode: Mode) => mode !== 'later' && mode !== 'ticket' && mode !== 'ask';
+
 const wordsOf = ({ key, message }: SentMessage) => ({ key, ...message });
 
 /** Reads a message of the user. `n` is the number it will have, `known` holds the ids that are taken, and `ticket` or `thread` is what it starts. */
@@ -159,7 +162,7 @@ export function parseMessage(
   const message = { mode, text, ...(attachments.length && { attachments }), ...(ticket && { ticket }), ...(size && { size }), ...(place && { place }), ...(thread && { thread }) };
   const { workstream } = body;
   if (ticket && (typeof workstream === 'string' || mode === 'later' || mode === 'ask')) throw new InputError('only a new request that begins now can start a ticket');
-  if (thread && (mode === 'later' || mode === 'ask' || size)) throw new InputError('only work that begins now can take a thread');
+  if (thread && !takesThread(mode)) throw new InputError('only work that begins now can take a thread');
   if (workstream === undefined || workstream === null) {
     if (size) throw new InputError('only an idea saved for later can become a ticket');
     const isNew = mode !== 'ask';
