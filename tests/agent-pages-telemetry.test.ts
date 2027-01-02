@@ -17,7 +17,7 @@ const FEATURES = [
   'brief.attach', 'brief.close_ticket', 'brief.later', 'brief.message', 'brief.parallel', 'brief.past', 'brief.star', 'brief.submit', 'brief.unlink',
   'ea.close_old', 'ea.focus', 'ea.start',
   'grill.abort', 'grill.attach', 'grill.dismiss', 'grill.focus', 'grill.move', 'grill.submit', 'grill.veto',
-  'page.brief', 'page.grill', 'page.later', 'page.settings', 'page.slack',
+  'page.brief', 'page.grill', 'page.later', 'page.notebook', 'page.settings', 'page.slack',
   'repositories.reorder',
   'slack.check', 'slack.start',
 ];
@@ -106,7 +106,7 @@ test('every feature on the list arrives, and nothing that anybody wrote goes wit
   const onDesk = (path: string, body?: object | string, status?: number) => send(desk + path, body, status);
 
   await onDesk('');
-  for (const path of ['', 'later/', 'settings']) await send(path);
+  for (const path of ['', 'later/', 'notebook/', 'settings']) await send(path);
   await onDesk(`api/past?workstream=${MARK}`);
   await onDesk('api/star', { workstream: MARK, on: true });
   await onDesk('api/parallel', { on: true });

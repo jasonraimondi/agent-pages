@@ -199,6 +199,25 @@ describe('the pages in WebKit', { concurrency: 3, skip }, () => {
     await page.waitForFunction(() => document.activeElement?.id === 'open-tickets');
   });
 
+  test('a tap on a phone opens a note of the notebook and a link in it, and Back returns', async (t) => {
+    const pages = await startPages(t);
+    writeFileSync(join(pages.notebook, 'pots.md'), '# Pots\n\n| Size |\n|---|\n| [[sizes#Cost\\|small]] |');
+    writeFileSync(join(pages.notebook, 'sizes.md'), `# Sizes\n\n${'Small.\n\n'.repeat(60)}## Cost\n\n${'Two coins.\n\n'.repeat(60)}`);
+    const page = await openPage(t, browser, new URL('notebook/', await pages.round('grill', questions('a'))).href, 'phone');
+    await until(async () => (await texts(page, '.files a .name')).toSorted(), ['pots.md', 'sizes.md']);
+    await page.locator('.files a', { hasText: 'pots.md' }).tap();
+    await until(() => texts(page, '#note-title'), ['pots.md']);
+    await until(() => texts(page, '.text :is(h2, td)'), ['Pots', 'small']);
+    assert.deepEqual(await texts(page, '.files'), []);
+    await page.locator('.text a', { hasText: 'small' }).tap();
+    await until(() => texts(page, '#note-title'), ['sizes.md']);
+    await until(() => page.evaluate(() => Math.abs(document.querySelector('.text h3')?.getBoundingClientRect().top ?? 99) < 20), true);
+    await page.goBack();
+    await until(() => texts(page, '#note-title'), ['pots.md']);
+    await page.goBack();
+    await until(async () => (await texts(page, '.files a .name')).length, 2);
+  });
+
   test('a tap on the address of a session copies it on a phone, and the button keeps its size', async (t) => {
     const pages = await startPages(t);
     pages.herdr.snapshot(terminal('t42', '/', null));

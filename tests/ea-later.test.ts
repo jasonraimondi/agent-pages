@@ -296,7 +296,7 @@ describe('the list of all that the user put off', { concurrency: 4 }, () => {
     await fetch(`${root}api/tenants/order`, { method: 'POST', body: JSON.stringify({ order: [keyOf('harbour'), keyOf('garden')] }) });
     assert.deepEqual(await groups(), shown.toReversed());
     assert.equal((await fetch(`${root}later/api/view`)).status, 404, 'no list without a tenant');
-    assert.deepEqual((await get(`${at('garden')}api/pages`)).map(({ name }: { name: string }) => name), ['Briefs', 'Grills', 'Later']);
+    assert.deepEqual((await get(`${at('garden')}api/pages`)).map(({ name }: { name: string }) => name), ['Briefs', 'Grills', 'Later', 'Notebook']);
   });
 
   test('adds to no number, and no repository opens on it', async (t) => {
@@ -306,7 +306,7 @@ describe('the list of all that the user put off', { concurrency: 4 }, () => {
     assert.deepEqual(before.find(([name]: string[]) => name === 'library'), ['library', new URL(at('library')).pathname, 1]);
     await later(old, 'shop/gate');
     assert.deepEqual(await tenants(), before, 'the item is on an older brief, which no number counts');
-    assert.deepEqual((await get(`${at('library')}api/pages`)).map(({ name, waiting }: any) => [name, waiting]), [['Grills', 1], ['Later', 0]]);
+    assert.deepEqual((await get(`${at('library')}api/pages`)).map(({ name, waiting }: any) => [name, waiting]), [['Grills', 1], ['Later', 0], ['Notebook', 0]]);
   });
 
   test('loses an item that he takes back or answers, or that the agent asks in other words', async (t) => {
@@ -369,7 +369,7 @@ describe('the list of all that the user put off', { concurrency: 4 }, () => {
       ].map(async (url) => (await fetch(url, { headers: { cookie, accept: '*/*' } })).status));
       assert.deepEqual(await statuses(), [200, 200, 200, 200, 200]);
       assert.deepEqual((await get(`${root}api/tenants`)).map(({ name }: { name: string }) => name), ['garden', 'harbour', 'library']);
-      assert.deepEqual((await get(`${at('garden')}api/pages`)).map(({ name }: { name: string }) => name), ['Briefs', 'Grills', 'Later']);
+      assert.deepEqual((await get(`${at('garden')}api/pages`)).map(({ name }: { name: string }) => name), ['Briefs', 'Grills', 'Later', 'Notebook']);
       const list = await titles();
       assert.deepEqual(list.find(([name]: string[]) => name === 'harbour').slice(0, 2), ['harbour', 'Risk']);
       if (desk === 'old') assert.deepEqual(list[0], ['garden', 'Watering']);
