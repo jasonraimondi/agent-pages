@@ -77,6 +77,15 @@ type News = {
 
 /** Everything that a `wait` takes, so that no other prints it. */
 const check = { kind: 'checks', workstream: 'api', url: 'https://github.com/o/r/pull/7', commit: 'a'.repeat(40), result: 'green', passed: 1, failed: 0, skipped: 0, at: new Date().toISOString() };
+const quiet = { kind: 'quiet', helper: 'a1b2', since: '2026-01-02T03:04:05.000Z', tasks: [] };
+/** Lets the repository of a desk ask, and puts news in the desk. */
+function notice({ tenant }: Shop, dir: string, ...news: object[]) {
+  const home = process.env.AGENT_PAGES_HOME!;
+  const desks = join(home, 'desks.json');
+  write(desks, { ...(existsSync(desks) && JSON.parse(readFileSync(desks, 'utf8'))), [dirId(dir)]: { dir, tenant } });
+  write(join(home, 'waits.json'), [tenantKey(tenant)]);
+  write(join(dir, 'news.json'), news);
+}
 const NEWS: Record<string, News> = {
   'a submission': {
     page: 'ea', taken: 'submissions/1.delivered', code: 0, printed: { n: 1, brief: 1, submittedAt: '2026-01-02T03:04:05Z', notes: 'Yes.', workstreams: [] },
@@ -98,15 +107,21 @@ const NEWS: Record<string, News> = {
     page: 'ea', taken: 'news.told.json', code: 0, printed: { news: [check] },
     put(at, name) {
       const dir = deskIn(at, name);
-      const home = process.env.AGENT_PAGES_HOME!;
-      const desks = join(home, 'desks.json');
-      write(desks, { ...(existsSync(desks) && JSON.parse(readFileSync(desks, 'utf8'))), [dirId(dir)]: { dir, tenant: at.tenant } });
-      write(join(home, 'waits.json'), [tenantKey(at.tenant)]);
       const path = join(dir, 'briefs', '1.json');
       const brief = JSON.parse(readFileSync(path, 'utf8'));
       brief.workstreams[0].sources = [{ label: 'Change', url: check.url }];
       writeRested(path, brief);
-      write(join(dir, 'news.json'), [check]);
+      notice(at, dir, check);
+      return dir;
+    },
+  },
+  'quiet work': {
+    page: 'ea', taken: 'news.told.json', code: 0, printed: { news: [quiet] },
+    put(at, name) {
+      const dir = deskIn(at, name);
+      // The silence of the EA itself and of a desk without one is only for the user.
+      const all = ['helper', 'ea', 'no-ea'].map((who) => ({ ...quiet, who, key: who, at: quiet.since }));
+      notice(at, dir, ...all);
       return dir;
     },
   },
@@ -281,9 +296,10 @@ test('of several news, a wait prints the one that counts most first', async (t) 
   const other = NEWS['the request to hand over'].put(at, 'other');
   write(join(other, 'parallel.json'), { on: true });
   submit(other);
+  notice(at, other, { ...quiet, who: 'helper', key: 'a', at: quiet.since });
   const order = [];
-  for (let i = 0; i < 3; i++) order.push(Object.keys(JSON.parse((await start(t, 'ea', other, at.env, ['--timeout', '0']).ended).out || '{}'))[0]);
-  assert.deepEqual(order, ['n', 'handover', undefined], 'and nothing of the switch to an EA that is to hand over');
+  for (let i = 0; i < 4; i++) order.push(Object.keys(JSON.parse((await start(t, 'ea', other, at.env, ['--timeout', '0']).ended).out || '{}'))[0]);
+  assert.deepEqual(order, ['n', 'news', 'handover', undefined], 'and nothing of the switch to an EA that is to hand over');
 });
 
 test('a wait says why it ends without news', async (t) => {

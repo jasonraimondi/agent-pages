@@ -171,6 +171,13 @@ export function BriefView({
                     </span>
                     {isRetry ? startButton('retry') : null}
                   </div>
+                  {ea?.quiet?.map((text) => (
+                    <div key={text} className="handover">
+                      <span className="status" data-status="unread">
+                        {text}
+                      </span>
+                    </div>
+                  ))}
                   <p className="meter">{memory}</p>
                   {handover ? (
                     <div className="handover">
