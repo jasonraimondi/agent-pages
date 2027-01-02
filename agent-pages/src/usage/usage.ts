@@ -106,6 +106,10 @@ export function parseUsage(stdout: string) {
 
 export type Plan = ReturnType<typeof parseUsage>[number];
 
+/** The command of OpenUsage, which prints what the app fetched last. */
+export const openUsage = () =>
+  process.env.AGENT_PAGES_OPENUSAGE ?? '/Applications/OpenUsage.app/Contents/Helpers/openusage';
+
 export function readUsage(program: string) {
   return Effect.callback<Plan[]>((resume) => {
     const child = execFile(
