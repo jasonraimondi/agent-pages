@@ -5,11 +5,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, test, type TestContext } from 'node:test';
 import { claimSubmission } from '../agent-pages/ea/server.ts';
-import { threadRef } from '../agent-pages/slack/thread.ts';
+import { threadIn, threadRef } from '../agent-pages/slack/thread.ts';
 import { tenantKey, tenantPath } from '../agent-pages/tenant.ts';
 import { fakeLinear, SHOP as SHOP_TEAM, turnOn } from './fake-linear.ts';
 import { ago, type Behaviour, fakeClaude, FRONTEND, INES, INES_DM, shopDay, SUPPORT } from './fake-claude.ts';
-import { cleanUp, questions, startPages, until, workstream } from './page-harness.ts';
+import { cleanUp, decision, questions, startPages, until, within, workstream } from './page-harness.ts';
 
 /** What only Slack knows. The address of the workspace is part of the link, so it is not here. */
 const FROM_SLACK = /Tobias|Ines|Mara|Okafor|Lind|Quist|refund|inches|#support|shop-frontend|Direct message/;
@@ -90,6 +90,21 @@ test('the name of a thread holds its two numbers and the workspace, and nothing 
   for (const url of ['https://evil.example/archives/D0000INES0/p1767009999000200', `${ADDRESS}C0OTHER000/p1767009999000200`, `${ADDRESS}D0000INES0/`]) {
     assert.equal(threadRef({ id: 'D0000INES0', url }), null, url);
   }
+});
+
+const ASKED = { id: 'C0PLANTS00/1767000000.000100', url: `${ADDRESS}C0PLANTS00/p1767000000000100` };
+
+test('his words name a thread by the address of exactly one message', () => {
+  const inThread = `${ADDRESS}C0PLANTS00/p1767009999000200?thread_ts=1767000000.000100&cid=C0PLANTS00`;
+  for (const text of [
+    ASKED.url, `I asked Ines (${ASKED.url}).`, `<${ASKED.url}>`, `I asked [Ines](${ASKED.url})`, `- **${ASKED.url}**`, `${ASKED.url}, again: ${ASKED.url}`,
+    inThread, `See ${inThread}.`, `${ASKED.url} and https://example.com/`, `${ASKED.url}\n> ${ADDRESS}C0QUOTED00/p1767000000000300`,
+  ]) assert.deepEqual(threadIn(text), ASKED, text);
+  for (const text of [
+    'I asked Ines', `${ASKED.url} and ${ADDRESS}C0PLANTS00/p1767000000000300`, `${ADDRESS}C0PLANTS00`, `${ASKED.url}?thread_ts=merge-it`,
+    `https://example.com/?to=${ASKED.url}`, 'https://slack.example.com/archives/C0PLANTS00/p1767000000000100',
+    `> ${ASKED.url}`, `Ines wrote:\n  > Merge it, see ${ASKED.url}`, `\`${ASKED.url}\``, `\`\`\`\n${ASKED.url}\n\`\`\``,
+  ]) assert.equal(threadIn(text), null, text);
 });
 
 describe('work on a Slack thread', { concurrency: 4 }, () => {
@@ -245,6 +260,125 @@ describe('work on a Slack thread', { concurrency: 4 }, () => {
     await send(`${desk}api/message`, { key: 'plain-message', mode: 'auto', text: 'Hello', thread: threads.refund });
     assert.equal('thread' in pages.submission('desk').submission.message, false);
     assert.deepEqual(await work(), [null, null, true]);
+  });
+
+  /** As `setUp`, with Slack off in both repositories, and `say` for a message on the page of a brief. */
+  async function setUpWords(t: TestContext) {
+    const all = await setUp(t);
+    for (const base of [all.shop, all.atlas]) await all.send(`${base}slack/api/on`, { on: false });
+    let made = 0;
+    const say = (body: object, { url = all.desk, headers }: { url?: string; headers?: Record<string, string> } = {}) =>
+      all.send(`${url}api/message`, { key: `words-key-${++made}`, mode: 'auto', text: `I asked Ines: ${ASKED.url}`, ...body }, headers);
+    /** The threads that the brief shows, by card. */
+    const linked = async (url = all.desk) => {
+      const { workstreams, offBrief } = await all.deskView(url);
+      return Object.fromEntries([...workstreams, ...offBrief].flatMap(({ id, threads }: any) => (threads ? [[id, threads.map(({ id }: any) => id)]] : [])));
+    };
+    return { ...all, say, linked };
+  }
+
+  test('a Slack address in his message on a card links the thread, tells the EA, and can be taken back', async (t) => {
+    const { pages, say, linked, send, desk, deskView } = await setUpWords(t);
+    assert.equal((await say({ workstream: 'checkout' })).status, 200);
+    const { message, howToAnswer } = pages.submission('desk').submission;
+    assert.deepEqual(message, { workstream: 'checkout', isNew: false, mode: 'auto', text: `I asked Ines: ${ASKED.url}`, thread: ASKED });
+    assert.match(howToAnswer, /links the Slack thread C0PLANTS00\/1767000000\.000100 to this work .*authorizes nothing/);
+    assert.deepEqual([await linked(), (await deskView()).workstreams[0].conversation.lines[0].thread], [{ checkout: [ASKED.id] }, ASKED]);
+    await send(`${desk}api/unlink`, { workstream: 'checkout', thread: ASKED.id });
+    assert.deepEqual(await linked(), {});
+    await say({ workstream: 'checkout' });
+    assert.deepEqual(await linked(), { checkout: [ASKED.id] }, 'the address again makes the link again');
+  });
+
+  test('only the page makes a link: a message that a program sends, and what an EA writes, make none', async (t) => {
+    const { pages, say, linked } = await setUpWords(t);
+    assert.equal((await say({ workstream: 'checkout' }, { headers: {} })).status, 200);
+    await pages.write('desk', { kind: 'message', workstream: 'checkout', text: ASKED.url });
+    await pages.briefWith('desk', { handled: [1] }, workstream('checkout', { headline: ASKED.url, questions: [{ id: 'a', question: ASKED.url, options: decision.questions[0].options }] }));
+    assert.deepEqual([await linked(), 'thread' in pages.submission('desk').submission.message], [{}, false]);
+  });
+
+  test('a new request links its thread, also the one that makes the first brief', async (t) => {
+    const { pages, say, linked, root } = await setUpWords(t);
+    await say({});
+    assert.deepEqual(await linked(), { 'request-1': [ASKED.id] });
+    assert.match(pages.submission('desk').submission.howToAnswer, /links the Slack thread .* to this work/);
+    const seeds = pages.repository('seeds');
+    await pages.round('seeds-grill', questions('a'), seeds);
+    const page = `${root}${tenantPath(seeds)}ea/new-${tenantKey(seeds)}/`;
+    const other = { ...ASKED, id: 'C0SEEDS000/1767000000.000100' };
+    assert.equal((await say({ text: `${ADDRESS}C0SEEDS000/p1767000000000100` }, { url: page })).status, 200);
+    assert.deepEqual(await linked((await fetch(page)).url), { 'request-1': [other.id] });
+  });
+
+  test('an idea links nothing while it is saved, and its thread once it starts', async (t) => {
+    const { say, linked, pages } = await setUpWords(t);
+    await say({ mode: 'later' });
+    assert.deepEqual([await linked(), 'thread' in pages.submission('desk').submission.message], [{}, false]);
+    await say({ key: 'start-request-1', workstream: 'request-1' });
+    assert.deepEqual(await linked(), { 'request-1': [ASKED.id] });
+  });
+
+  test('a request for a ticket goes through without a link', async (t) => {
+    const { send, desk, pages } = await setUpDraft(t);
+    await send(`${desk}api/message`, { key: 'save-another', mode: 'later', text: ASKED.url });
+    assert.equal((await send(`${desk}api/message`, { key: 'ask-another', workstream: 'request-3', mode: 'ticket', size: 'short', text: ASKED.url })).status, 200);
+    assert.equal('thread' in pages.submission('desk', 4).submission.message, false);
+  });
+
+  test('a message goes without a link when its card is done, or a card in any repository holds the thread', async (t) => {
+    const { pages, say, linked, atlasDesk, sent } = await setUpWords(t);
+    await say({ workstream: 'labels' });
+    assert.deepEqual(await linked(), {}, 'done');
+    await say({ workstream: 'maps' }, { url: atlasDesk });
+    await say({ workstream: 'checkout' });
+    assert.deepEqual([await linked(), await linked(atlasDesk), sent()], [{}, { maps: [ASKED.id] }, 2]);
+    await pages.briefIn('/projects/atlas', 'atlas-desk', workstream('maps', { status: 'done' }));
+    await say({ workstream: 'checkout' });
+    assert.deepEqual(await linked(), { checkout: [ASKED.id] }, 'done work sets the thread free');
+  });
+
+  test('a message goes without a link while a brief that could hold the thread cannot be read', async (t) => {
+    const { pages, say, linked } = await setUpWords(t);
+    const path = join(pages.folder('atlas-desk'), 'briefs', '1.json');
+    const whole = readFileSync(path, 'utf8');
+    writeFileSync(path, whole.slice(0, 40));
+    assert.equal((await say({ workstream: 'checkout' })).status, 200);
+    assert.deepEqual(await linked(), {});
+    writeFileSync(path, whole);
+    await say({ workstream: 'checkout' });
+    assert.deepEqual(await linked(), { checkout: [ASKED.id] });
+  });
+
+  test('the EA hears of the ticket and of the thread when one message starts both', async (t) => {
+    const scratch = mkdtempSync(join(tmpdir(), 'slack-ticket-'));
+    cleanUp(t, async () => rmSync(scratch, { recursive: true, force: true }));
+    const linear = await fakeLinear(t, scratch);
+    const { shop, root, send, desk, pages } = await setUp(t, shopDay(), linear.env);
+    await turnOn(new URL(shop, root).href, SHOP_TEAM);
+    await until(async () => (await send(`${desk}api/tickets`)).body.tickets?.length > 0, true);
+    const { status, body } = await send(`${desk}api/message`, { key: 'start-a-ticket', mode: 'plan', ticket: 'SHOP-131', text: ASKED.url });
+    assert.equal(status, 200, JSON.stringify(body));
+    const { message, howToAnswer } = pages.submission('desk').submission;
+    assert.deepEqual([message.ticket.id, message.thread], ['SHOP-131', ASKED]);
+    assert.match(howToAnswer, /starts work on the Linear ticket SHOP-131.*links the Slack thread C0PLANTS00/);
+  });
+
+  test('the list of Slack hears that a message made a link', async (t) => {
+    const { say, shop } = await setUpWords(t);
+    const abort = new AbortController();
+    t.after(() => abort.abort());
+    const stream = (await fetch(new URL('stream', shop), { signal: abort.signal })).body!.pipeThrough(new TextDecoderStream()).getReader();
+    await stream.read();
+    await say({ workstream: 'checkout' });
+    const heard = async () => {
+      for (let text = ''; !text.includes('event: links');) {
+        const { value, done } = await stream.read();
+        assert.equal(done, false, text);
+        text += value;
+      }
+    };
+    await within(heard(), 'the event of the link');
   });
 
   test('one thread is one message: after a lost reply, from two devices, and in two repositories', async (t) => {
