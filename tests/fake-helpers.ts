@@ -1,5 +1,6 @@
 // Stands in for `claude`, `pi`, `agy` and OpenUsage: each answers in the form that the real one printed.
 import { execFileSync, spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { appendFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -25,7 +26,7 @@ export type Does = {
   hangs?: boolean;
   /** Goes on after a SIGTERM. */
   isDeaf?: boolean;
-  /** Starts a program that goes on, and writes its number to this file. */
+  /** Starts programs that go on, in each of the ways that `claude` has, and writes their numbers to this file. */
   leaves?: string;
   /** How many seconds it needs to tell its limits. */
   slow?: number;
@@ -81,13 +82,19 @@ function showUsage(all: Partial<Record<Program, Does>>): void {
   process.stdout.write(JSON.stringify({ schema: 'openusage.limits.v2', providers }));
 }
 
-function leftBehind() {
-  const child = spawn('/bin/sleep', ['120'], { stdio: 'ignore' });
-  child.unref();
-  return child.pid;
+async function leaveBehind(file: string) {
+  const ownGroup = { detached: true, stdio: 'ignore' } as const;
+  const shell = process.env.CLAUDE_CODE_SHELL ?? '/bin/sh';
+  const inGroup = spawn('/bin/sleep', ['120'], { stdio: 'ignore' });
+  const marked = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 120_000)'], ownGroup);
+  const background = spawn(shell, ['-c', 'exec /bin/sleep 120'], ownGroup);
+  const orphaned = `${file}.orphan`;
+  await once(spawn(shell, ['-c', '/bin/sleep 120 & echo $! >"$0"', orphaned], ownGroup), 'exit');
+  for (const child of [inGroup, marked, background]) child.unref();
+  writeFileSync(file, JSON.stringify([inGroup.pid, marked.pid, background.pid, Number(readFileSync(orphaned, 'utf8'))]));
 }
 
-function speak(folder: string, name: Program, args: string[]): void {
+async function speak(folder: string, name: Program, args: string[]): Promise<void> {
   const does: Does = JSON.parse(readFileSync(join(folder, 'behaviour.json'), 'utf8'))[name] ?? {};
   const write = (value: object) => process.stdout.write(`${JSON.stringify(value)}\n`);
   const valueOf = (flag: string) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined);
@@ -106,7 +113,7 @@ function speak(folder: string, name: Program, args: string[]): void {
   const input = readFileSync(0, 'utf8');
   appendFileSync(join(folder, 'log'), `${JSON.stringify({ name, pid: process.pid, args, cwd: process.cwd(), env: Object.keys(process.env), input, ...(name === 'agy' && { files: Object.fromEntries(readdirSync('.').map((file) => [file, readFileSync(file, 'utf8')])) }) })}\n`);
   if (does.isDeaf) process.on('SIGTERM', () => {});
-  if (does.leaves) writeFileSync(does.leaves, String(leftBehind()));
+  if (does.leaves) await leaveBehind(does.leaves);
   if (does.dies) process.exit(1);
   if (does.hangs) {
     setInterval(() => {}, 1000);
@@ -144,5 +151,5 @@ function speak(folder: string, name: Program, args: string[]): void {
 if (import.meta.main) {
   const [folder, name, ...args] = process.argv.slice(2);
   if (name === 'openusage') showUsage(JSON.parse(readFileSync(join(folder, 'behaviour.json'), 'utf8')));
-  else speak(folder, name as Program, args);
+  else await speak(folder, name as Program, args);
 }

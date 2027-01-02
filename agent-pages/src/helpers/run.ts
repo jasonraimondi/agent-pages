@@ -18,12 +18,14 @@ import { which } from '../../hosts.ts';
 import { failThrown } from '../run.ts';
 import { attempt } from '../waiting/command.ts';
 import { Answer, canList, type End, harnessOf, type Job, promptFor } from './harness.ts';
+import { offspring } from './offspring.ts';
 import { helperEnv } from './plans.ts';
 import { type HelperRecord, type Run, writeRun } from './runs.ts';
 import { isBuild } from './table.ts';
 
 /** How long a helper gets to end by itself once it is told to. */
 const LEAVE_MS = 5_000;
+const LOOK_MS = 10_000;
 
 const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
 
@@ -43,7 +45,7 @@ function git(cwd: string, ...args: string[]): string {
   }
 }
 
-type Files = Record<'prompt' | 'printed' | 'complaint', string>;
+type Files = Record<'scratch' | 'prompt' | 'printed' | 'complaint', string>;
 
 /**
  * Gives the exit code of the helper. Its files take the place of pipes, so that its input is closed and its output never
@@ -59,8 +61,10 @@ const untilItEnds = (job: Job, files: Files, onStart: (pid: number) => void) =>
       openSync(files.printed, 'w'),
       openSync(files.complaint, 'w'),
     ];
-    // A group of its own, so that what the helper started ends with it.
-    const child = spawn(program, args, { cwd, env: helperEnv(), stdio, detached: true });
+    const started = offspring(files.scratch);
+    const env = { ...helperEnv(), ...started.env };
+    // A group of its own, so that what the helper started in it ends with it.
+    const child = spawn(program, args, { cwd, env, stdio, detached: true });
     for (const file of stdio) closeSync(file);
     child.once('error', (err) => resume(Effect.fail(err)));
     const { pid } = child;
@@ -72,14 +76,17 @@ const untilItEnds = (job: Job, files: Files, onStart: (pid: number) => void) =>
         // Nothing of it is left.
       }
     };
-    const killAll = () => signalAll('SIGKILL');
-    // The first signal interrupts the command. Without a listener the next one would end it and leave the helper.
-    const stay = () => {};
-    for (const name of SIGNALS) process.on(name, stay);
+    const killAll = () => {
+      signalAll('SIGKILL');
+      started.killAll();
+    };
+    started.follow(pid);
+    const looking = setInterval(started.look, LOOK_MS);
     process.once('exit', killAll);
     child.once('exit', (code) => {
+      clearInterval(looking);
       killAll();
-      for (const name of SIGNALS) process.off(name, stay).off(name, killAll);
+      for (const name of SIGNALS) process.off(name, killAll);
       process.off('exit', killAll);
       resume(Effect.succeed(code));
     });
@@ -92,6 +99,8 @@ const untilItEnds = (job: Job, files: Files, onStart: (pid: number) => void) =>
         clearTimeout(force);
         left(Effect.void);
       });
+      // The parents that tell what belongs to the helper are still there.
+      started.look();
       signalAll('SIGTERM');
     });
   });
@@ -121,6 +130,9 @@ function foundIn(end: End): Found {
   return { ...data, openQuestions: [...data.openQuestions, ...refused] };
 }
 
+/** The first signal interrupts the command. Without a listener the next one would end it and leave the helper or no record. */
+const stay = () => {};
+
 type Session = Pick<Job, 'seconds' | 'session' | 'isResumed'>;
 type Restore = <A, E>(effect: Effect.Effect<A, E>) => Effect.Effect<A, E>;
 
@@ -136,7 +148,11 @@ export const runHelper = (
   restore: Restore,
 ) =>
   Effect.acquireUseRelease(
-    attempt(() => mkdtempSync(join(tmpdir(), 'ea-helper-run-'))),
+    attempt(() => {
+      const scratch = mkdtempSync(join(tmpdir(), 'ea-helper-run-'));
+      for (const name of SIGNALS) process.on(name, stay);
+      return scratch;
+    }),
     (scratch) => {
       const { kind, family, model, cwd } = run;
       let now = run;
@@ -186,6 +202,7 @@ export const runHelper = (
           ...session,
         };
         const files = {
+          scratch,
           prompt: join(scratch, 'prompt.md'),
           printed: join(scratch, 'printed'),
           complaint: join(scratch, 'complaint'),
@@ -224,5 +241,9 @@ export const runHelper = (
         Effect.tapError((err) => attempt(() => finish(nothing('failed', err.message)))),
       );
     },
-    (scratch) => Effect.sync(() => rmSync(scratch, { recursive: true, force: true })),
+    (scratch) =>
+      Effect.sync(() => {
+        rmSync(scratch, { recursive: true, force: true });
+        for (const name of SIGNALS) process.off(name, stay);
+      }),
   );

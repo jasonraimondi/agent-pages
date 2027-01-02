@@ -410,14 +410,29 @@ test('a helper that crashed goes on with --resume, and no session gets two helpe
 test('nothing of a helper runs on once its command ends', async (t) => {
   const { root, run, start, fakes, shop, brief, desk, runs } = setUp(t);
   const left = join(root, 'left.pid');
-  const pidLeft = () => Number(readFileSync(left, 'utf8'));
-  t.after(() => { try { process.kill(pidLeft(), 'SIGKILL'); } catch {} });
   const isGone = (pid: number) => { try { process.kill(pid, 0); return false; } catch { return true; } };
+  /** Which of them go on: one in the group of the helper, and three in groups of their own, the last one without a parent. */
+  let pids: number[] = [];
+  const goOn = () => {
+    pids = JSON.parse(readFileSync(left, 'utf8'));
+    return pids.map((pid) => !isGone(pid));
+  };
+  const none = [false, false, false, false];
+  const stranger = spawn('/bin/sleep', ['120'], { detached: true, stdio: 'ignore' });
+  t.after(() => {
+    stranger.kill('SIGKILL');
+    for (const pid of pids) try { process.kill(pid, 'SIGKILL'); } catch {}
+  });
   for (const does of [{}, { dies: true }]) {
     fakes.set({ claude: { ...does, leaves: left } });
-    await run('research-code');
-    await until(() => isGone(pidLeft()), true);
+    const { found } = await run('research-code');
+    assert.equal(found.status, does.dies ? 'failed' : 'done');
+    await until(goOn, none);
   }
+  fakes.set({ claude: { hangs: true, leaves: left } });
+  const late = await start(['run', desk, 'pages', 'research-code', '--cwd', shop, '--brief', brief], { EA_HELPER_SECONDS: '2' }).ended;
+  assert.match(late.found.summary, /did not end in time/);
+  await until(goOn, none);
   for (const signals of [1, 2]) {
     fakes.set({ claude: { hangs: true, isDeaf: true, leaves: left } });
     const count = fakes.starts().length;
@@ -435,8 +450,30 @@ test('nothing of a helper runs on once its command ends', async (t) => {
     const { code, found } = await ended;
     assert.deepEqual([code, found?.status], [143, 'failed'], `${signals} signals`);
     assert.equal(Date.now() - began < 4_000, signals === 2, 'it gets time to end, until a second signal');
-    await until(() => isGone(pid) && isGone(pidLeft()), true);
+    await until(() => isGone(pid), true);
+    await until(goOn, none);
   }
+  assert.ok(!isGone(stranger.pid!));
+});
+
+test('signals that come while the record is made leave it whole', async (t) => {
+  const { root, tmp, start, fakes, shop, brief, desk, runs } = setUp(t, { claude: { hangs: true } });
+  const reads = join(root, 'reads');
+  const git = execFileSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+  writeFileSync(join(root, 'bin', 'git'), `#!/bin/sh\nif [ "$1" = log ]; then touch '${reads}'; sleep 1; fi\nexec '${git}' "$@"\n`, { mode: 0o755 });
+  const { child, ended } = start(['run', desk, 'pages', 'build', '--cwd', shop, '--brief', brief]);
+  await until(() => fakes.starts().length, 1);
+  await until(() => Boolean(runs()[0].helper), true);
+  child.kill('SIGTERM');
+  await until(() => existsSync(reads), true);
+  for (const signal of ['SIGTERM', 'SIGHUP', 'SIGTERM'] as const) {
+    child.kill(signal);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  const { found } = await ended;
+  assert.equal(found?.status, 'failed');
+  assert.deepEqual(runs()[0].record, found);
+  assert.deepEqual(readdirSync(tmp).filter((name) => name.startsWith('ea-helper-run-')), []);
 });
 
 test('a folder of another repository stays closed when git is told of this one, and a helper gets no key and no session of the EA', async (t) => {
@@ -480,6 +517,26 @@ test('a helper does not begin when the page asked for the desk while its plan wa
   assert.equal(code, 1);
   assert.match(stderr, /hand this desk over/);
   assert.equal(fakes.starts().length, 0);
+});
+
+test('a run that waits for a place starts no helper once the page asked for the desk', async (t) => {
+  const { start, allow, desk, otherDesk, shop, brief, fakes } = setUp(t, { pi: { hangs: true } });
+  await allow('openai');
+  const begin = (dir: string, more: NodeJS.ProcessEnv = {}) => start(['run', dir, 'pages', 'research-code', '--cwd', shop, '--brief', brief, '--as', 'gpt'], more);
+  const three = [begin(otherDesk), begin(otherDesk), begin(otherDesk)];
+  await until(() => fakes.starts().length, 3);
+  const waiting = begin(desk, { AI_AGENT: 'claude-code_2-1-0_agent', CLAUDE_PID: String(process.pid), ANTIGRAVITY_CONVERSATION_ID: '', CODEX_THREAD_ID: '' });
+  await until(() => /waits for a place/.test(waiting.text.stderr), true);
+  const at = new Date().toISOString();
+  writeHandover(desk, { h: 1, from: { pid: process.pid, at, terminal: 't1' }, own: true, tokens: 250_000, askedAt: at });
+  three[0].child.kill('SIGTERM');
+  await until(() => waiting.child.exitCode !== null || fakes.starts().length > 3, true);
+  assert.equal(fakes.starts().length, 3);
+  const { code, stderr } = await waiting.ended;
+  assert.equal(code, 1);
+  assert.match(stderr, /hand this desk over/);
+  for (const { child } of three) child.kill('SIGTERM');
+  for (const { ended } of three) await ended;
 });
 
 test('ea-page next names who works on what, and a run that stopped without a record until the work starts again', async (t) => {

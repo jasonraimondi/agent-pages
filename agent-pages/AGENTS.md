@@ -199,6 +199,8 @@ These rules hold there:
 
 `run` writes its record also when a signal stops it, so only what `restore` gets in `run.ts` can be interrupted.
 
+When a helper ends, `offspring.ts` ends what it started, a server that others use by then included. Claude Code gives each command a process group of its own, and what runs on there has no parent that tells whose it is. So `CLAUDE_CODE_SHELL` names a script that writes down its group and becomes the real shell, and a mark in the environment finds the rest. macOS hides the environment of its own programs, so one of those that leaves its group outside that shell, such as `sleep` from a hook, can stay. Kill nothing that neither of the two nor a living parent ties to the helper.
+
 Each run is a file in `<desk>/helpers/`. Without a record it holds one of the three places on its plan, counted over all desks, while its command or its helper lives and its time is not over. So a killed command frees no place early, and a handover (`offer`) and the end of an EA (`close`) wait for the helper.
 
 `tests/fake-helpers.ts` stands in for the four programs and prints what the real ones printed. After a change to `harness.ts` or `plans.ts`, also make a real run in a scratch repository with a scratch `AGENT_PAGES_HOME`, because a fake accepts every argument.
