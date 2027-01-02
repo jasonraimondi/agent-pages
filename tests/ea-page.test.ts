@@ -3671,6 +3671,11 @@ test('a question about no card has an entry of its own, is open until it is answ
   await send({ mode: 'ask', text: 'And the host?' });
   await ok('progress', dir, 'question-2', 'Told him in the chat', '--handled', '2');
   assert.deepEqual((await asked()).map(([id, , isAnswered]: any[]) => [id, isAnswered]), [['question-2', true], [id, true]]);
+  await send({ mode: 'ask', text: 'And the path?' });
+  await ok('reply', dir, 'question-3', replyFile('/api.'));
+  // The answer alone closes it on the page, but the EA still has to mark it.
+  assert.deepEqual((await asked())[0].slice(0, 4), ['question-3', 'And the path?', true, [line('acted').with(0, 'And the path?'), ['/api.', undefined, undefined, undefined]]]);
+  assert.match(await next(), /^do read submission 3, a message on question-3 \(mode ask\)/m);
 });
 
 test('a question about a card stands in its conversation, and neither starts its idea nor opens a card that was dropped', async () => {

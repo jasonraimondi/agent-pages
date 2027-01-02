@@ -304,7 +304,9 @@ export function conversationsOf(
     if (onBrief.has(id) || !found.some((line) => line.kind === 'message')) continue;
     if (!names.has(id) && mine.length && mine.every((line) => line.isQuestion)) {
       const isAnswered = mine.every((line) => !waits(line)) || found.some((line) => line.from === 'ea' && line.kind === 'message');
-      questions.push({ id, name: titleOf(mine[0]), isAnswered, lines: found });
+      // An answer can come without the handled mark, and the question must not go on saying that nothing was done.
+      const shown = isAnswered ? found.map((line) => (waits(line) ? { ...line, state: 'acted' as const } : line)) : found;
+      questions.push({ id, name: titleOf(mine[0]), isAnswered, lines: shown });
       continue;
     }
     offBrief.push({
