@@ -1,5 +1,7 @@
 import type { Link } from '../../server.ts';
+import type { Reader } from '../../slack/server.ts';
 import type { Outcome } from '../../src/slack/problem.ts';
+import { isSlackAppProblem } from '../shared/slack-app.ts';
 
 const record = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value);
@@ -30,15 +32,18 @@ export function switchFrom(x: unknown): SwitchChoice {
   return isSwitch(x) ? x : unreadable();
 }
 
-export type AppState = (Outcome | { kind: 'unchecked' | 'asking' }) & {
+export type AppState = (Outcome | { kind: 'unchecked' } | { kind: 'asking' }) & {
   askAgainIn?: number;
-  links: { check?: Link };
+  reader: Reader;
+  links: { check?: Link; read: Link };
 };
 
 function isApp(x: unknown): x is AppState {
   if (
     !record(x) ||
     !record(x.links) ||
+    !link(x.links.read) ||
+    (x.reader !== 'connector' && x.reader !== 'app') ||
     (x.links.check !== undefined && !link(x.links.check)) ||
     (x.askAgainIn !== undefined && typeof x.askAgainIn !== 'number')
   )
@@ -48,27 +53,11 @@ function isApp(x: unknown): x is AppState {
       return (
         typeof x.user === 'string' && typeof x.team === 'string' && typeof x.readAt === 'number'
       );
-    case 'unreadable':
-      return typeof x.field === 'string';
-    case 'unknown':
-      return x.error === null || typeof x.error === 'string';
-    case 'scopes':
-      return Array.isArray(x.missing) && x.missing.every((s: unknown) => typeof s === 'string');
-    case 'paused':
-      return typeof x.until === 'number';
     case 'unchecked':
     case 'asking':
-    case 'expires':
-    case 'wrongKind':
-    case 'refused':
-    case 'denied':
-    case 'twoFactor':
-    case 'moving':
-    case 'down':
-    case 'silent':
       return true;
     default:
-      return false;
+      return isSlackAppProblem(x);
   }
 }
 

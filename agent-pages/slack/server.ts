@@ -6,12 +6,14 @@ import type { Links, Page, Tabs } from '../server.ts';
 import { builtPage, home, readJson, readSaved, writeJson } from '../store.ts';
 import { tenantKey, tenantName } from '../tenant.ts';
 import { SlackApp } from './api.ts';
-import { Fault, type FaultKind, type Look, look } from './reader.ts';
+import { Fault, type FaultKind, KeyFault, type Look, look, lookWithApp, type Problem } from './reader.ts';
 import { threadRef, type ThreadRef } from './thread.ts';
 
 const MOUNT = 'slack/';
 const CHANNEL = 'slack';
 const CHECK_EVERY_MS = 10_000;
+/** Each look with the app makes four searches, and Slack allows ten in a minute. */
+const APP_EVERY_MS = 60_000;
 /** A page hears of the end of a look, unless its connection was lost at that moment. */
 const ASK_AGAIN_MS = 10_000;
 const WATCH_EVERY_MS = 10_000;
@@ -26,12 +28,30 @@ function readChoices(saved = readJson(choicesPath())): Record<string, Choice> {
   return Object.fromEntries(Object.entries(saved).flatMap(([key, choice]) => (isRecord(choice) ? [[key, { on: choice.on === true }]] : [])));
 }
 
+const READERS = ['connector', 'app'] as const;
+/** What reads Slack: Claude through its own connector, or the server with the user's own app. */
+export type Reader = (typeof READERS)[number];
+const isReader = (value: unknown): value is Reader => READERS.includes(value as Reader);
+
+/** One choice for all tenants, because they share the list. */
+const readerPath = () => join(home(), 'slack-reader.json');
+
+function chosenReader(): Reader {
+  const saved = readJson(readerPath());
+  return isRecord(saved) && isReader(saved.reader) ? saved.reader : 'connector';
+}
+
+/** A look, and what read Slack for it. */
+export type Seen = Look & { by: Reader };
+
 type View = { on: false } | {
   on: true;
   isLooking: boolean;
   /** The last good look, which stays when a later one fails. */
-  seen: Look | null;
-  problem: FaultKind | null;
+  seen: Seen | null;
+  /** Why the last look has no list, if what reads Slack now made it. One of the app is an object. */
+  problem: FaultKind | Problem | null;
+  reader: Reader;
   now: number;
   canCheck: boolean;
   askAgainIn: number | undefined;
@@ -46,16 +66,20 @@ export class Inbox {
   #tenants: () => string[];
   #running: AbortController | null = null;
   #askedAt = 0;
-  #seen: Look | null = null;
-  #problem: FaultKind | null = null;
+  /** When the app last began to search. */
+  #searchedAt = 0;
+  #seen: Seen | null = null;
+  #problem: { by: Reader; of: FaultKind | Problem } | null = null;
   /** The user id that Slack proved, for a week without a message of his own. */
   #me: string | null = null;
   #watch: NodeJS.Timeout | undefined;
+  #app: SlackApp;
 
   /** `tenants` gives those that the pages list now. */
-  constructor(tell: () => void, tenants: () => string[]) {
+  constructor(tell: () => void, tenants: () => string[], app = new SlackApp()) {
     this.#tell = tell;
     this.#tenants = tenants;
+    this.#app = app;
   }
 
   /** The keys of the tenants that have it on. One that the pages no longer list does not count, because the user could not turn it off there. */
@@ -65,16 +89,18 @@ export class Inbox {
   }
 
   isOn = (key: string) => this.#tenantsOn().includes(key);
-  isOnAnywhere = () => this.#tenantsOn().length > 0;
 
   view(key: string): View {
     if (!this.isOn(key)) return { on: false };
     const now = Date.now();
     const isLooking = this.#running !== null;
+    const reader = chosenReader();
     // The clock can be set back, so that the last look lies ahead.
-    const wait = Math.max(CHECK_EVERY_MS - Math.abs(now - this.#askedAt), 0);
+    const left = (every: number, at: number) => every - Math.abs(now - at);
+    const ofApp = reader === 'app' ? [left(APP_EVERY_MS, this.#searchedAt), this.#app.pausedUntil - now] : [];
+    const wait = Math.max(left(CHECK_EVERY_MS, this.#askedAt), ...ofApp, 0);
     return {
-      on: true, isLooking, seen: this.#seen, problem: this.#problem, now,
+      on: true, isLooking, seen: this.#seen, problem: this.#problem?.by === reader ? this.#problem.of : null, reader, now,
       canCheck: !isLooking && wait === 0,
       askAgainIn: isLooking ? ASK_AGAIN_MS : wait || undefined,
     };
@@ -86,6 +112,11 @@ export class Inbox {
     this.#forgetIfOff();
     writeJson(choicesPath(), { ...readChoices(readSaved(choicesPath(), isRecord)), [key]: { on } satisfies Choice }, 0o600);
     this.#forgetIfOff();
+    this.#tell();
+  }
+
+  chooseReader(reader: Reader): void {
+    writeJson(readerPath(), { reader }, 0o600);
     this.#tell();
   }
 
@@ -113,8 +144,9 @@ export class Inbox {
     }, WATCH_EVERY_MS).unref();
   }
 
-  /** Ends a look and forgets everything. */
+  /** Ends a look and forgets everything, the key too. */
   stop(): void {
+    this.#app.stop();
     clearInterval(this.#watch);
     this.#running?.abort();
     this.#running = null;
@@ -131,19 +163,30 @@ export class Inbox {
     this.#watchTenants();
     this.#tell();
     const began = performance.now();
-    const result = await look(running.signal, undefined, this.#me).catch((err: Fault) => err);
+    const by = chosenReader();
+    const result = await this.#read(by, running.signal).catch((err: Fault | KeyFault) => err);
     if (this.#running !== running) return;
     this.#running = null;
-    if (result instanceof Fault) {
-      this.#problem = result.kind;
-      console.error(`slack: ${result.kind} after ${Math.round((performance.now() - began) / 1000)} s`);
+    if (result instanceof Error) {
+      this.#problem = { by, of: result instanceof KeyFault ? result.problem : result.kind };
+      console.error(`slack: ${result.message} after ${Math.round((performance.now() - began) / 1000)} s`);
     } else {
-      const { me, ...seen } = result;
-      this.#me = me;
-      this.#seen = seen;
+      this.#seen = result;
       this.#problem = null;
     }
     this.#tell();
+  }
+
+  async #read(by: Reader, signal: AbortSignal): Promise<Seen> {
+    if (by === 'app') {
+      const me = await this.#app.me();
+      if (signal.aborted) throw new Fault({ kind: 'stopped' });
+      this.#searchedAt = Date.now();
+      return { ...await lookWithApp(this.#app, me, signal), by };
+    }
+    const { me, ...seen } = await look(signal, undefined, this.#me);
+    if (!signal.aborted) this.#me = me;
+    return { ...seen, by };
   }
 }
 
@@ -177,12 +220,19 @@ function findThread(id: unknown, tenant: string, root: string): ThreadRef {
 let tabs: Tabs | null = null;
 let listed: () => string[] = () => [];
 const app = new SlackApp();
-const inbox = new Inbox(() => tabs?.send(CHANNEL, { kind: 'look' }), () => listed());
+const inbox = new Inbox(() => tabs?.send(CHANNEL, { kind: 'look' }), () => listed(), app);
 
 async function handle({ req, res, path, tenant, site }: Parameters<Page['handle']>[0]): Promise<void> {
   if (tenant === null) return sendText(res, 404, 'not found');
   const at = site.base + MOUNT;
   if (req.method === 'POST' && !fromPage(req)) throw new HttpError(403, 'only the page may do that');
+  const sendApp = () => {
+    const { canCheck, ...shown } = app.view();
+    return sendJson(res, {
+      ...shown, reader: chosenReader(),
+      links: { ...(canCheck && { check: { href: `${at}api/app/check`, method: 'POST' } }), read: { href: `${at}api/reader`, method: 'POST' } } satisfies Links,
+    });
+  };
   const sendView = () => {
     const view = inbox.view(tenant);
     if (!view.on) return sendJson(res, { on: false, links: { settings: { href: `${site.base}settings`, method: 'GET' } } satisfies Links });
@@ -211,8 +261,14 @@ async function handle({ req, res, path, tenant, site }: Parameters<Page['handle'
     case 'POST api/app/check': {
       if (!inbox.isOn(tenant)) throw new HttpError(409, 'Slack is off');
       if (req.method === 'POST') app.check();
-      const { canCheck, ...shown } = app.view();
-      return sendJson(res, { ...shown, links: (canCheck ? { check: { href: `${at}api/app/check`, method: 'POST' } } : {}) satisfies Links });
+      return sendApp();
+    }
+    case 'POST api/reader': {
+      if (!inbox.isOn(tenant)) throw new HttpError(409, 'Slack is off');
+      const { reader } = await readJsonBody(req);
+      if (!isReader(reader)) throw new InputError('reader is not connector or app');
+      inbox.chooseReader(reader);
+      return sendApp();
     }
     case 'POST api/start': {
       const body = await readJsonBody(req);
@@ -229,7 +285,6 @@ async function handle({ req, res, path, tenant, site }: Parameters<Page['handle'
         const { on } = await readJsonBody(req);
         if (typeof on !== 'boolean') throw new InputError('on is not true or false');
         inbox.choose(key, on);
-        if (!inbox.isOnAnywhere()) app.stop();
         site.tabs.linksChanged();
       }
       const isOn = inbox.isOn(key);
@@ -252,10 +307,7 @@ export const slackPage: Page = {
     tabs = open;
     listed = tenants;
   },
-  stop: () => {
-    inbox.stop();
-    app.stop();
-  },
+  stop: () => inbox.stop(),
   // Always 0: the same thread shows in each tenant that has it on, so a number on each circle would look like several threads.
   waiting: (tenant) => (inbox.isOn(tenant) ? 0 : null),
   tenants: () => [],

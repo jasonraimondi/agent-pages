@@ -10,7 +10,7 @@ import { look } from '../../slack/reader.ts';
 import { Programs } from '../secret/secret.ts';
 import { App } from './app.ts';
 import { Fault, type FaultKind } from './fault.ts';
-import { ownerIn } from './problem.ts';
+import { answerIn } from './problem.ts';
 import { readSlack } from './reader.ts';
 import {
   type Message,
@@ -231,7 +231,7 @@ describe('the key', () => {
     const scopes =
       'search:read.public,search:read.private,search:read.im,search:read.mpim,channels:history,groups:history,im:history,mpim:history,users:read,usergroups:read';
     const res = new Response(null, { headers: { 'x-oauth-scopes': scopes } });
-    const body = { ok: true, user: 'robin', team: 'Shop' };
+    const body = { ok: true, user: 'robin', team: 'Shop', user_id: 'U00ROBIN' };
     assert.strictEqual(await checked(appWith(slackOf({ reply: { res, body } }))), 'works');
     assert.strictEqual(await checked(appWith(slackOf({ reply: { res, body: null } }))), 'silent');
   });
@@ -239,7 +239,7 @@ describe('the key', () => {
   it('waits at least a second and at most a day when Slack asks for a pause', () => {
     const pauses = ['0', '40', '9999999', 'soon'].map((seconds) => {
       const res = new Response(null, { status: 429, headers: { 'retry-after': seconds } });
-      return ownerIn({ res, body: null }, 5);
+      return answerIn('auth.test', { res, body: null }, 5).problem;
     });
     assert.deepStrictEqual(
       pauses,

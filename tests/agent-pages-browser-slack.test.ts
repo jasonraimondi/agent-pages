@@ -118,15 +118,15 @@ describe('the Slack page', { concurrency: 4, skip: !chrome && !process.env.CI &&
     }));
     assert.deepEqual(await groups(), [
       ['This repository: shop on every device', ['What cards wait on', 'Slack', 'Tickets'], ['waits', 'slack', 'linear-on', 'tickets-local', 'linear-off']],
-      ['All repositories on every device', ['Old EA sessions', 'Your Slack app'], ['close-old', 'Check the key']],
+      ['All repositories on every device', ['Old EA sessions', 'Read Slack with', 'Your Slack app'], ['close-old', 'reader', 'reader', 'Check the key']],
       ['This browser for all repositories, at this address', ['Theme', 'Notifications'], ['scheme', 'scheme', 'scheme', 'notifications']],
     ]);
     assert.deepEqual((await page.texts('main p')).filter((text) => /every device|for (all|this) repositor/i.test(text)), []);
     assert.deepEqual(await page.eval(() => [...new Set([...document.querySelectorAll('main :is(input, button)')].map((e) =>
       document.getElementById(e.closest('[role=group], [role=radiogroup]')?.getAttribute('aria-labelledby') ?? '')?.textContent))]),
-    ['What cards wait on', 'Slack', 'Tickets', 'Old EA sessions', 'Your Slack app', 'Theme', 'Notifications']);
+    ['What cards wait on', 'Slack', 'Tickets', 'Old EA sessions', 'Read Slack with', 'Your Slack app', 'Theme', 'Notifications']);
     const levels = await page.eval(() => [...document.querySelectorAll('h1, h2, h3, h4')].map((e) => Number(e.tagName[1])));
-    assert.deepEqual(levels, [1, 2, 3, 3, 3, 2, 3, 3, 2, 3, 3]);
+    assert.deepEqual(levels, [1, 2, 3, 3, 3, 2, 3, 3, 3, 2, 3, 3]);
   });
 
   test('a late answer about Slack moves no place for tickets that can be pressed, and a press before the answers does nothing', async (t) => {
@@ -227,12 +227,15 @@ describe('the Slack page', { concurrency: 4, skip: !chrome && !process.env.CI &&
     await page.idle();
     assert.deepEqual(slackApp.reads(), []);
 
+    // The read of the key ends after 10 seconds, so nothing slow may happen under the lock.
+    const other = await openSettings(t, shop);
+    await until(() => press(other), ['Check the key']);
     slackApp.lock();
     await page.click('#slack-app button');
     await until(async () => /^Checking the key/.test((await status(page))[0]), true);
     assert.deepEqual(await press(page), ['Checking…']);
     await page.click('#slack-app button');
-    const other = await openSettings(t, shop);
+    await other.eval(() => { dispatchEvent(new Event('focus')); });
     await until(async () => /^Checking the key/.test((await status(other))[0]), true);
     // A phone loses its connection while it waits, and goes on by itself.
     const lost = page.fault('api/app', 'lost-request');
@@ -305,6 +308,140 @@ describe('the Slack page', { concurrency: 4, skip: !chrome && !process.env.CI &&
       await until(() => page.texts('#slack-app [role=status]'), [text]);
     }
     assert.equal(await page.eval(() => document.documentElement.scrollWidth), 320);
+  });
+
+  const JUDGED: Behaviour['judged'] = {
+    'can they get a refund': { waits: true, line: 'Asks whether a guest can get a refund without an account.' },
+    'pot sizes': { waits: true, line: 'Wants you to decide if the packing list also shows pot sizes in inches.' },
+    'the new words': { waits: false, line: 'Nothing.' },
+    'back in stock': { waits: false, line: 'Nothing.' },
+  };
+  const readers = (page: Page) => page.eval(() => [...document.querySelectorAll<HTMLInputElement>('#slack-reader input')].filter((e) => e.checked).map((e) => e.value));
+  const areReadersFree = (page: Page) => page.until(() => [...document.querySelectorAll('#slack-reader input')].map((e) => e.getAttribute('aria-disabled')).join(), 'false,false');
+
+  test('he picks what reads Slack once for all repositories, and a choice that is not saved goes back', async (t) => {
+    const { shop, atlas, choose, slackApp } = await setUp(t);
+    await choose(atlas, true);
+    const page = await openSettings(t, shop, { width: 320, touch: true });
+    await areReadersFree(page);
+    assert.deepEqual(await readers(page), ['connector']);
+    const refused = page.fault('api/reader', 500);
+    await page.click('#slack-reader input[value=app]');
+    await refused.hit();
+    await until(() => page.texts('#slack-reader [role=status]'), ['Not saved: refused.']);
+    await areReadersFree(page);
+    assert.deepEqual(await readers(page), ['connector']);
+    const [again, unheard] = [page.fault('api/reader', 500), page.fault('api/app', 'lost-request')];
+    await page.click('#slack-reader input[value=app]');
+    await again.hit();
+    await unheard.hit();
+    await areReadersFree(page);
+    assert.deepEqual([await readers(page), await page.texts('#slack-reader [role=status]')], [['connector'], ['Not saved: refused.']], 'also when the settings cannot be loaded again');
+    await page.click('#slack-reader input[value=app]');
+    await until(() => page.texts('#slack-reader [role=status]'), ['']);
+    await areReadersFree(page);
+    assert.equal(await page.eval(() => document.documentElement.scrollWidth), 320);
+    const other = await openSettings(t, atlas);
+    await areReadersFree(other);
+    assert.deepEqual([await readers(page), await readers(other)], [['app'], ['app']]);
+    assert.deepEqual(slackApp.reads(), []);
+    await choose(shop, false);
+    await page.eval(() => { dispatchEvent(new Event('focus')); });
+    await until(() => page.texts('#slack-reader *'), []);
+  });
+
+  test('a choice that Slack going off meanwhile refuses leaves the settings whole for the next time', async (t) => {
+    const { shop, choose } = await setUp(t);
+    const page = await openSettings(t, shop);
+    await areReadersFree(page);
+    const held = page.fault('api/reader', 'hold');
+    await page.click('#slack-reader input[value=app]');
+    await held.hit();
+    await choose(shop, false);
+    await page.eval(() => { dispatchEvent(new Event('focus')); });
+    await until(() => page.texts('#slack-reader *'), []);
+    held.end();
+    await page.idle();
+    await choose(shop, true);
+    await page.eval(() => { dispatchEvent(new Event('focus')); });
+    await until(() => page.texts('#slack-app button'), ['Check the key']);
+    await areReadersFree(page);
+    assert.deepEqual([await readers(page), await page.texts('#slack-reader [role=status]')], [['connector'], ['']]);
+  });
+
+  /** The page of the shop, read with the app. */
+  async function setUpApp(t: TestContext, behaviour: Partial<Behaviour> = {}) {
+    const parts = await setUp(t, { messages: [], answers: {}, judged: JUDGED, ...behaviour });
+    parts.slackApp.messages = shopDay().messages;
+    await fetch(`${parts.shop}slack/api/reader`, { method: 'POST', headers: { origin: new URL(parts.root).origin }, body: '{"reader":"app"}' });
+    return parts;
+  }
+
+  test('the list says that the app made it and when the next check can begin, and the one of the connector names that', async (t) => {
+    const { open, slackApp } = await setUpApp(t);
+    const page = await open({ width: 390, touch: true });
+    slackApp.lock();
+    await page.click('.top button', 'Check now');
+    await until(() => page.texts('.notes[role=status]'), ['Looking in Slack… This takes a few seconds, and up to two minutes when Slack asks for a pause.']);
+    slackApp.unlock();
+    await until(() => page.texts('.inbox h2'), ['Waiting on you (2)']);
+    assert.deepEqual(await rows(page), ['Tobias Lind', 'Ines Okafor']);
+    assert.match(await text(page), /Looked less than a minute ago, at the last 7 days, with your Slack app\. The next check can begin at \d+:\d\d [AP]M\./);
+    const connector = await (await setUp(t)).open();
+    await check(connector);
+    assert.match(await text(connector), /at the last 7 days, through Claude’s connector\.$/m);
+    assert.doesNotMatch(await text(connector), /next check/);
+  });
+
+  test('a fault of the app is told in its own words, with the scopes that are missing', async (t) => {
+    const { slackApp, open } = await setUpApp(t);
+    slackApp.scopes = SCOPES.filter((name) => name !== 'im:history');
+    const page = await open();
+    await check(page);
+    await until(() => page.texts('.problem'), [
+      'Slack could not be read with your app. The key works, but your Slack app lacks these User Token Scopes. Add them and reinstall the app: im:history',
+    ]);
+    assert.doesNotMatch(await text(page), NOTHING);
+  });
+
+  test('a key that Slack refuses in the middle of a look is named above the threads that are not read', async (t) => {
+    const { slackApp, open } = await setUpApp(t);
+    slackApp.on = (name) => (name.startsWith('conversations.') ? answer({ ok: false, error: 'token_revoked' }) : undefined);
+    const page = await open({ width: 390, touch: true });
+    await check(page);
+    await until(() => page.texts('.problem'), ['The look ended before it had read all, because your Slack app stopped working. Slack does not take this key.']);
+    assert.deepEqual(await page.texts('#unread'), ['Not read (5)']);
+    assert.match((await page.texts('.notes[role=status]'))[0], /5 threads were not read\. Your Slack app stopped working\.$/);
+    assert.doesNotMatch(await text(page), NOTHING);
+  });
+
+  test('a list that nobody judged, that Slack warned about or that a pause cut short never says that nothing waits', async (t) => {
+    const { slackApp, open } = await setUpApp(t, { fails: true });
+    const page = await open();
+    await check(page);
+    await until(() => page.texts('.problem'), ['Claude gave an error. The limit of your plan can be the reason. So nobody judged the threads under “Not read”.']);
+    assert.deepEqual(await page.texts('#unread'), ['Not read (4)']);
+    const heard = async (page: Page) => (await page.texts('.notes[role=status]'))[0].replace(/at .*?\. /, 'at TIME. ');
+    assert.equal(await heard(page), 'Looked at TIME. No thread was found that waited on you. There can be more: 4 threads were not read. Claude judged no thread.');
+    assert.doesNotMatch(await text(page), NOTHING);
+
+    const warned = await setUpApp(t);
+    warned.slackApp.messages = quietDay().messages;
+    warned.slackApp.on = (name, _, n, usual) => (name === 'assistant.search.context' && n === 1 ? answer({ ...usual(), warning: 'content_type_search_failed' }) : undefined);
+    const second = await warned.open();
+    await check(second);
+    await until(() => second.texts('.more'), ['There can be more: Slack warned that a search was not complete.']);
+    assert.doesNotMatch(await text(second), NOTHING);
+
+    const paused = await setUpApp(t);
+    paused.slackApp.on = (name) => (name.startsWith('conversations.') ? answer({}, { 'retry-after': '300' }, 429) : undefined);
+    const third = await paused.open();
+    await check(third);
+    await until(async () => (await third.texts('.more')).map((line) => line.replace(/until .*?M,/, 'until TIME,')), [
+      'There can be more: 5 threads were not read.', 'Slack asked for a pause until TIME, so the look ended before it had read all.',
+    ]);
+    assert.equal(await heard(third), 'Looked at TIME. No thread was found that waited on you. There can be more: 5 threads were not read. Slack asked for a pause.');
+    assert.equal(slackApp.reads().length, 1);
   });
 
   test('the settings where no repository is listed say once where repository settings can be changed and hide them', async (t) => {

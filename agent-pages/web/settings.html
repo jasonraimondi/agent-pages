@@ -25,7 +25,7 @@
     <div id="slack-setting" class="setting" role="group" aria-labelledby="slack-heading">
       <h3 id="slack-heading">Slack</h3>
       <label class="option">Show who waits on me here <input id="slack" type="checkbox" role="switch" aria-disabled="true" aria-describedby="slack-about"></label>
-      <p id="slack-about" class="about">It adds the tab Slack, with the same list in every repository that has this on. When you press “Check now” there, Claude reads your mentions, direct messages and threads of the last 7 days, so their text goes to Anthropic. The pages only read Slack.</p>
+      <p id="slack-about" class="about">It adds the tab Slack, with the same list in every repository that has this on. When you press “Check now” there, Slack is searched for your mentions, direct messages and threads of the last 7 days, and Claude gets text from them, so that text goes to Anthropic. How much it gets depends on “Read Slack with”, which shows below while this is on. The pages only read Slack.</p>
       <p id="slack-app-link" class="about" hidden>You can check the key of your own Slack app under <a href="#slack-app-heading">Your Slack app</a>.</p>
       <div class="problem"><p id="slack-problem" role="status"></p></div>
     </div>
@@ -39,6 +39,7 @@
       <p id="close-old-about" class="about">Once a fresh EA has taken over and the old one is at rest, its tab in Herdr closes, unless you wrote there since or it is the EA of another brief. Text that you typed there and did not send is lost. Turning this on also closes the old ones that are open now. An EA that this page started closes with this off, too.</p>
       <div class="problem"><p id="close-old-problem" role="status"></p></div>
     </div>
+    <div id="slack-reader" class="setting"></div>
     <div id="slack-app" class="setting" role="group" aria-labelledby="slack-app-heading"></div>
   </section>
   <section aria-labelledby="browser-heading">

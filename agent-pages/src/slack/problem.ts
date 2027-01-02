@@ -1,5 +1,6 @@
 import * as Data from 'effect/Data';
 import { z } from 'zod';
+import { type Answer, ANSWERS, type Method } from './methods.ts';
 import type { Reply } from './slack.ts';
 
 const SCOPES = `
@@ -11,15 +12,23 @@ const SCOPES = `
 const MIN_PAUSE_MS = 1_000;
 const DEFAULT_PAUSE_MS = 60_000;
 const MAX_PAUSE_MS = 24 * 60 * 60_000;
-const MAX_NAME = 80;
 const PLAIN_ERROR = /^[a-z_]{1,80}$/;
 
-type NamedKind = 'expires' | 'wrongKind' | 'refused' | 'denied' | 'twoFactor' | 'moving' | 'down';
+type NamedKind =
+  | 'expires'
+  | 'wrongKind'
+  | 'refused'
+  | 'denied'
+  | 'noSearch'
+  | 'twoFactor'
+  | 'moving'
+  | 'down';
 /**
  * Why the key does not work. `unreadable` is a program that gave no key in time, `wrongKind` no user token, `refused` a key
- * that Slack does not take, `denied` an app that the workspace does not let in, `twoFactor` an account that has to set that
- * up first, `moving` a workspace on its way into an organization, `down` a fault of Slack itself, `unknown` any other error,
- * with its name if that is a plain one, and `silent` no answer in a known form.
+ * that Slack does not take, `denied` an app that the workspace does not let in, `noSearch` a workspace that does not allow
+ * the search, `twoFactor` an account that has to set that up first, `moving` a workspace on its way into an organization,
+ * `down` a fault of Slack itself, `unknown` any other error, with its name if that is a plain one, and `silent` no answer
+ * in a known form.
  */
 export type Problem =
   | { kind: 'silent' | NamedKind }
@@ -48,6 +57,7 @@ export const KEEPS_KEY: Record<Outcome['kind'], boolean> = {
   wrongKind: false,
   refused: false,
   denied: false,
+  noSearch: false,
   twoFactor: false,
   moving: false,
   scopes: false,
@@ -74,6 +84,9 @@ const KINDS: Record<string, NamedKind> = {
   accesslimited: 'denied',
   no_permission: 'denied',
   ekm_access_denied: 'denied',
+  restricted_action: 'denied',
+  assistant_search_context_disabled: 'noSearch',
+  feature_not_enabled: 'noSearch',
   two_factor_setup_required: 'twoFactor',
   org_login_required: 'moving',
   team_added_to_org: 'moving',
@@ -82,15 +95,10 @@ const KINDS: Record<string, NamedKind> = {
   service_unavailable: 'down',
 };
 
-const Answer = z.discriminatedUnion('ok', [
+const Envelope = z.discriminatedUnion('ok', [
   z.looseObject({ ok: z.literal(true) }),
   z.object({ ok: z.literal(false), error: z.string() }),
 ]);
-const name = z
-  .string()
-  .transform((text) => (text.length > MAX_NAME ? `${text.slice(0, MAX_NAME)}…` : text));
-const Owner = z.object({ user: name, team: name });
-export type Owner = z.infer<typeof Owner>;
 
 function pauseOf(res: Response): number {
   const seconds = Number(res.headers.get('retry-after') ?? NaN);
@@ -108,18 +116,28 @@ function missingIn(res: Response): string[] | null {
   return scopes ? SCOPES.filter((scope) => !scopes.includes(scope)) : null;
 }
 
-/** Whose the key is by an answer that came at `now`, or why it does not work. */
-export function ownerIn({ res, body }: Reply, now: number): Owner | Problem {
-  const { data: answer } = Answer.safeParse(body);
-  const error = answer?.ok === false ? answer.error : null;
-  if (res.status === 429 || error === 'ratelimited') {
-    return { kind: 'paused', until: now + pauseOf(res) };
+/** What Slack answered, or why there is nothing to take from it, for an answer that came at `now`. */
+export function answerIn<M extends Method>(
+  method: M,
+  { res, body }: Reply,
+  now: number,
+): { answer: Answer<M>; problem?: undefined } | { problem: Problem } {
+  const { data: envelope } = Envelope.safeParse(body);
+  const error = envelope?.ok === false ? envelope.error : null;
+  if (res.status === 429 || error === 'ratelimited' || error === 'rate_limited') {
+    return { problem: { kind: 'paused', until: now + pauseOf(res) } };
   }
-  if (error !== null && Object.hasOwn(KINDS, error)) return { kind: KINDS[error] };
-  const isOk = res.ok && answer?.ok;
+  if (error !== null && Object.hasOwn(KINDS, error)) return { problem: { kind: KINDS[error] } };
+  const isOk = res.ok && envelope?.ok;
   const missing = missingIn(res);
-  if (missing?.length && (isOk || error === 'missing_scope')) return { kind: 'scopes', missing };
-  if (error !== null) return { kind: 'unknown', error: PLAIN_ERROR.test(error) ? error : null };
-  const { data: owner } = Owner.safeParse(body);
-  return isOk && missing && owner ? owner : { kind: 'silent' };
+  if (missing?.length && (isOk || error === 'missing_scope')) {
+    return { problem: { kind: 'scopes', missing } };
+  }
+  if (error !== null) {
+    return { problem: { kind: 'unknown', error: PLAIN_ERROR.test(error) ? error : null } };
+  }
+  const { data } = ANSWERS[method].safeParse(body);
+  // Only the check of the key has to know the scopes.
+  const isKnown = isOk && data && (missing || method !== 'auth.test');
+  return isKnown ? { answer: data as Answer<M> } : { problem: { kind: 'silent' } };
 }

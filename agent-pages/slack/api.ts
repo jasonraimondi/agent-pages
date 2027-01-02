@@ -2,7 +2,7 @@
 import { App } from '../src/slack/app.ts';
 import { ofThisMachine } from '../src/slack/slack.ts';
 
-export { METHODS } from '../src/slack/app.ts';
+export { METHODS } from '../src/slack/methods.ts';
 
 export class SlackApp extends App {
   constructor() {
