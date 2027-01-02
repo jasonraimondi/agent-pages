@@ -46,8 +46,8 @@ export type Said = { user: string | null; from: string; ts: string };
 /** What the hits have in common. `root` is null for the direct messages outside of threads, which are one conversation. */
 export type Conversation = { id: string; channel: string; root: string | null; last: Hit; isAnswered: boolean };
 
-/** The conversations in which somebody else wrote. `last` is the last hit of the others. */
-export function conversationsOf(hits: Hit[], me: string | null): Conversation[] {
+/** All conversations of the hits, newest first. `last` is the last hit of the others, or the user's own where the searches found nobody else. */
+export function allConversationsOf(hits: Hit[], me: string | null): Conversation[] {
   const all = new Map<string, Conversation>();
   for (const hit of hits.toSorted((a, b) => Number(b.ts) - Number(a.ts))) {
     const root = hit.thread ?? (hit.isDm ? null : hit.ts);
@@ -56,8 +56,11 @@ export function conversationsOf(hits: Hit[], me: string | null): Conversation[] 
     if (!known) all.set(id, { id, channel: hit.channel, root, last: hit, isAnswered: hit.user === me });
     else if (known.last.user === me) known.last = hit;
   }
-  return [...all.values()].filter(({ last }) => last.user !== me).sort((a, b) => Number(b.last.ts) - Number(a.last.ts));
+  return [...all.values()].sort((a, b) => Number(b.last.ts) - Number(a.last.ts));
 }
+
+/** The conversations in which the searches found somebody else. */
+export const conversationsOf = (hits: Hit[], me: string | null) => allConversationsOf(hits, me).filter(({ last }) => last.user !== me);
 
 /** The conversations that the model judges, newest first, with the `ref` that names each in its answer. The others wait unread. */
 export const toJudge = (conversations: Conversation[]) =>

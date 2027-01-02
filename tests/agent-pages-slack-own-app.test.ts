@@ -724,6 +724,110 @@ test('a thread in direct messages is read by itself, and one that he sent to the
   assert.deepEqual([seen.threads.map(({ id, state }) => [id, state]), count(HISTORY), count(THREAD)], [[[`${INES_DM.id}/${root}`, 'calm'], [INES_DM.id, 'calm']], 1, 1]);
 });
 
+const DAY = 24 * 60;
+const textsOf = (said: string[]) => given(said).map(({ messages }) => messages.map(({ from, text }: { from: string; text: string }) => `${from}: ${text}`));
+
+test('a thread that is older than 7 days is read from its first message on, so that its request and his answer count', async (t) => {
+  const root = ago(8 * DAY);
+  const inThread = (from: typeof ME, minutes: number, text: string): Message => ({ channel: SUPPORT, from, ts: ago(minutes), thread: root, text });
+  const old = [{ channel: SUPPORT, from: MARA, ts: root, text: `<@${ME.id}> please approve the budget` }, inThread(TOBIAS, 7.5 * DAY, 'also the second sheet')];
+  const late = inThread(TOBIAS, 30, `<@${ME.id}> Mara is back on Monday`);
+  const { look, slack, claude } = await setUp(t, [...old, late], says({ Monday: { waits: false, line: '' }, 'approve the budget': { waits: true, line: 'Wants an approval.' } }));
+  assert.deepEqual(brief(await look()), ['Tobias Lind, #support: waits']);
+  assert.deepEqual(textsOf(claude.said()), [['A: @ME please approve the budget', 'B: also the second sheet', 'B: @ME Mara is back on Monday']]);
+  const before = claude.said().length;
+  slack.messages = [...old, inThread(ME, 7.2 * DAY, 'Both approved.'), late];
+  await look();
+  assert.deepEqual(textsOf(claude.said().slice(before)), [['A: @ME please approve the budget', 'B: also the second sheet', 'ME: Both approved.', 'B: @ME Mara is back on Monday']]);
+});
+
+test('a thread whose old messages are too many, or whose first one is missing, is not read, never not waiting', async (t) => {
+  const root = ago(9 * DAY);
+  const replies = (n: number): Message[] => Array.from({ length: n }, (_, i) => ({ channel: SUPPORT, from: TOBIAS, ts: ago(8 * DAY - i), thread: root, text: `reply ${i}` }));
+  const first = { channel: SUPPORT, from: MARA, ts: root, text: 'please approve' };
+  const last = [{ channel: SUPPORT, from: ME, ts: ago(40), thread: root, text: 'Done.' }, { channel: SUPPORT, from: TOBIAS, ts: ago(30), thread: root, text: `<@${ME.id}> look` }];
+  const { look, slack, count } = await setUp(t, [first, ...replies(497), ...last], ANY_CALM);
+  assert.deepEqual([brief(await look()), count(THREAD)], [['Tobias Lind, #support: calm'], 5]);
+  slack.messages = [first, ...replies(498), ...last];
+  assert.deepEqual([brief(await look()), count(THREAD)], [['Tobias Lind, #support: unread'], 10]);
+  slack.messages = [first, ...replies(1), ...last];
+  slack.on = (name, _, __, usual) => (name === THREAD ? page(usual(), { messages: usual().messages.slice(1) }) : undefined);
+  assert.deepEqual(brief(await look()), ['Tobias Lind, #support: unread']);
+});
+
+test('a direct question that he answered in its thread no longer waits, and what else is open still does', async (t) => {
+  const root = ago(60);
+  const question = { channel: INES_DM, from: INES, ts: root, text: 'Can you approve the pots?' };
+  const answered: Message = { channel: INES_DM, from: ME, ts: ago(50), thread: root, text: 'Approved.' };
+  const thanks = { channel: INES_DM, from: INES, ts: ago(40), thread: root, text: 'Thanks!' };
+  const { look, slack, claude, count } = await setUp(t, [question, answered], says({ 'approve the pots': { waits: true, line: 'Wants an approval.' } }));
+  assert.deepEqual([(await look()).threads.map(({ id, state }) => [id, state]).sort(), claude.starts()], [[[INES_DM.id, 'calm'], [`${INES_DM.id}/${root}`, 'calm']], []]);
+  assert.deepEqual([count(HISTORY), count(THREAD)], [1, 1]);
+
+  claude.set(says({ Thanks: { waits: false, line: '' } }));
+  slack.messages = [question, answered, thanks];
+  assert.deepEqual((await look()).threads.map(({ state }) => state), ['calm', 'calm']);
+
+  const before = claude.said().length;
+  claude.set(says({ 'the ferns': { waits: true, line: 'Asks for more.' } }));
+  slack.messages = [{ ...question, ts: ago(70), text: 'Where are the ferns?' }, question, answered, { ...question, ts: ago(30), text: 'And by noon?' }];
+  const seen = await look();
+  assert.deepEqual(seen.threads.map(({ id, state }) => [id, state]), [[INES_DM.id, 'waits'], [`${INES_DM.id}/${root}`, 'calm']]);
+  assert.deepEqual(textsOf(claude.said().slice(before)), [['A: Can you approve the pots?', 'ME: Approved.', 'A: Where are the ferns?', 'A: And by noon?']]);
+});
+
+test('a direct question stays open when an app answered in its thread, when it came after his answer there, or when that thread is not read', async (t) => {
+  const root = ago(60);
+  const question = { channel: INES_DM, from: INES, ts: root, text: 'Can you approve the pots?' };
+  const answered: Message = { channel: INES_DM, from: ME, ts: ago(50), thread: root, text: 'Approved.' };
+  const { look, slack } = await setUp(t, [question, { ...answered, more: { app_id: 'A000SHOP00' } }], says({ approve: { waits: true, line: 'Wants an approval.' } }));
+  const direct = async () => (await look()).threads.find(({ id }) => id === INES_DM.id)?.state;
+  assert.equal(await direct(), 'waits', 'an app');
+  slack.messages = [question, answered, { ...question, ts: ago(40), thread: root, text: 'Now approve the ferns', more: { subtype: 'thread_broadcast' } }];
+  assert.equal(await direct(), 'waits', 'sent to the conversation too, after his answer');
+  slack.messages = [question, answered];
+  slack.on = (name) => (name === THREAD ? answer({ ok: false, error: 'internal_error' }) : undefined);
+  assert.equal(await direct(), 'waits', 'not read');
+});
+
+test('a direct conversation in which the searches found only him is read too', async (t) => {
+  const [root, inMain, inThread] = [ago(60), ago(10), ago(20)];
+  const messages: Message[] = [
+    { channel: INES_DM, from: ME, ts: ago(70), text: 'Here is the plan.' }, { channel: INES_DM, from: INES, ts: inMain, text: 'Please approve it by noon' },
+    { channel: GROUP_DM, from: ME, ts: root, text: 'The pots?' }, { channel: GROUP_DM, from: ME, ts: ago(50), thread: root, text: 'Or the ferns?' }, { channel: GROUP_DM, from: MARA, ts: inThread, thread: root, text: 'You decide' },
+  ];
+  const { look, slack, count, claude } = await setUp(t, messages, says({ '"from"': { waits: true, line: 'Asks.' } }));
+  const searchesMiss = (other?: (name: string) => ReturnType<typeof answer> | undefined) => {
+    slack.on = (name, _, __, usual) => {
+      if (name !== SEARCH) return other?.(name);
+      const found = usual();
+      return answer({ ...found, results: { messages: found.results.messages.filter(({ message_ts }: { message_ts: string }) => ![inMain, inThread].includes(message_ts)) } });
+    };
+  };
+  searchesMiss();
+  const seen = await look();
+  assert.deepEqual(brief(seen), ['Ines Okafor, Direct message: waits', 'Mara Quist, Group message: waits', 'Somebody, Group message: unread']);
+  assert.deepEqual([count(HISTORY), count(THREAD)], [2, 1]);
+
+  searchesMiss((name) => (name === HISTORY || name === THREAD ? answer({ ok: false, error: 'internal_error' }) : undefined));
+  assert.deepEqual(brief(await look()), ['Somebody, Group message: unread', 'Somebody, Group message: unread', 'Somebody, Direct message: unread']);
+
+  slack.messages = messages.filter(({ from }) => from === ME);
+  slack.on = null;
+  const before = claude.starts().length;
+  const alone = await look();
+  assert.deepEqual([alone.threads, isWhole(alone), claude.starts().length], [[], true, before], 'nobody else wrote');
+});
+
+test('an answer of the model without a reference settles nothing, also not the conversation that it did not get', async (t) => {
+  const mentions = Array.from({ length: 12 }, (_, i): Message => ({ channel: SUPPORT, from: MARA, ts: ago(10 + i), text: `<@${ME.id}> look` }));
+  const { look, claude } = await setUp(t, [
+    ...mentions, { channel: INES_DM, from: INES, ts: ago(100), text: 'Please approve' }, { channel: INES_DM, from: ME, ts: ago(90), text: 'by an app', more: { app_id: 'A000SHOP00' } },
+  ], says({}, { madeUp: [{ waits: false, line: '' }] }));
+  assert.deepEqual((await look()).threads.map(({ state }) => state), Array(13).fill('unread'));
+  assert.equal(given(claude.said()).length, 12);
+});
+
 test('a full page of hits counts as the last one only when Slack says so', async (t) => {
   const { look, slack } = await setUp(t, Array.from({ length: 20 }, (_, i) => ({ channel: INES_DM, from: ME, ts: ago(10 + i), text: 'Done.' })));
   assert.equal((await look()).hasMore, false);

@@ -9,12 +9,11 @@ const MAX_PAGES = 5;
 
 const byTime = (a: SlackMessage, b: SlackMessage) => Number(a.ts) - Number(b.ts);
 
-/** The messages of a thread from the oldest on, or null unless they surely reach to its end. */
+/** All messages of a thread from the oldest on, however old, or null unless they surely go from its first one to its end. */
 const readThread = Effect.fnUntraced(function* (
   slack: Requests,
   { channel, last }: Conversation,
   root: string,
-  after: number,
 ) {
   const messages = new Map<string, SlackMessage>();
   let cursor = '';
@@ -22,7 +21,6 @@ const readThread = Effect.fnUntraced(function* (
     const answer = yield* slack.ask('conversations.replies', {
       channel,
       ts: root,
-      oldest: `${after}.000000`,
       limit: `${MAX_MESSAGES}`,
       ...(cursor && { cursor }),
     });
@@ -33,6 +31,7 @@ const readThread = Effect.fnUntraced(function* (
       const end = Number(all.at(-1)?.ts);
       // For the time stamp of a reply Slack can give that reply alone, so each message has to name the thread.
       const isWhole =
+        messages.has(root) &&
         messages.has(last.ts) &&
         all.every(({ ts, thread_ts }) => (thread_ts ?? ts) === root) &&
         all.every(({ latest_reply }) => Number(latest_reply ?? 0) <= end);
@@ -78,4 +77,4 @@ type Found = { hits: Hit[]; after: number; me: string };
 export const readConversation = (slack: Requests, conversation: Conversation, found: Found) =>
   conversation.root === null
     ? readDirects(slack, conversation, found)
-    : readThread(slack, conversation, conversation.root, found.after);
+    : readThread(slack, conversation, conversation.root);

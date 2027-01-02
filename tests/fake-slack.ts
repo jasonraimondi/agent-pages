@@ -55,7 +55,7 @@ function historyIn(messages: Message[], { channel, oldest, limit }: Args) {
 }
 
 /** One page of a thread, the first message included. A cursor is the number of messages before the page. */
-function threadIn(messages: Message[], { channel, ts, oldest, limit, cursor = '0' }: Args) {
+function threadIn(messages: Message[], { channel, ts, oldest = '0', limit, cursor = '0' }: Args) {
   const all = messages.filter((m) => m.channel.id === channel && (m.ts === ts || (m.thread === ts && Number(m.ts) >= Number(oldest)))).sort((a, b) => Number(a.ts) - Number(b.ts));
   if (!all.length) return { ok: false, error: 'thread_not_found' };
   const end = Number(cursor) + Number(limit);
