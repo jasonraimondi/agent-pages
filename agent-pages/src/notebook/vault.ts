@@ -1,7 +1,7 @@
 import { readdir, realpath, stat } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, extname, join, posix, relative, sep } from 'node:path';
+import { dirname, extname, isAbsolute, join, posix, relative, sep } from 'node:path';
 import { HttpError, MAX_TEXT_FILE_BYTES, readRegularFile } from '../../http.ts';
 
 /** Only text, which the page draws as text, whatever it holds. */
@@ -46,6 +46,14 @@ const canOpen = (path: string) => OPENS.has(extname(path).toLowerCase());
 const nameKey = (path: string) => posix.basename(path).toLowerCase().replace(/\.md$/, '');
 const missing = () =>
   new HttpError(404, 'There is nothing here. It may have been moved or deleted.');
+
+function textOf(file: string): string {
+  try {
+    return readRegularFile(file).toString('utf8');
+  } catch {
+    throw missing();
+  }
+}
 
 async function indexOf(root: string): Promise<Index> {
   const index: Index = { files: new Map(), updated: new Map(), named: new Map() };
@@ -106,8 +114,9 @@ export class Vault {
     this.root = root;
   }
 
+  /** A path that is not absolute would start at the folder of whoever started the server. */
   exists(): boolean {
-    return existsSync(this.root);
+    return isAbsolute(this.root) && existsSync(this.root);
   }
 
   /** Every list and note of 10 seconds shares one look at the files. */
@@ -142,8 +151,11 @@ export class Vault {
     if (!isFolder) throw missing();
     const index = await this.#files();
     const passed = passing(index, filter);
+    const entries = await readdir(real, { withFileTypes: true }).catch(() => {
+      throw missing();
+    });
     const rows = await Promise.all(
-      (await readdir(real, { withFileTypes: true })).map(async (entry): Promise<Row[]> => {
+      entries.map(async (entry): Promise<Row[]> => {
         const { name } = entry;
         const at = path ? `${path}/${name}` : name;
         if (!isReadable(join(inside, name)) || (passed && !passed.has(at))) return [];
@@ -182,7 +194,7 @@ export class Vault {
     if (!canOpen(real)) throw new HttpError(415, 'This type of file is not shown here.');
     if (size > MAX_TEXT_FILE_BYTES)
       throw new HttpError(415, 'This file is over 2 MB, so it is not shown here.');
-    const whole = readRegularFile(real).toString('utf8');
+    const whole = textOf(real);
     if (whole.includes('\0')) throw new HttpError(415, 'This file is not text.');
     const text = whole.slice(0, MAX_SHOWN);
     return { path, text, isCut: text !== whole, links: await this.#links(path, text) };
@@ -194,8 +206,9 @@ export class Vault {
     const files: Record<string, string> = Object.create(null);
     if (!isNote(from)) return { wiki, files };
     const index = await this.#files();
+    const nearest = new Map<string, string | undefined>();
     for (const [, target] of text.matchAll(/\[\[([^[\]|#\n\\]+)/g)) {
-      const found = this.#named(from, target.trim(), index);
+      const found = this.#named(from, target.trim(), index, nearest);
       if (found) wiki[target.trim()] = found;
     }
     for (const [, linked, code] of text.matchAll(/\]\(([^()\s#]+)|`([^`\s]+)`/g)) {
@@ -207,16 +220,28 @@ export class Vault {
     return { wiki, files };
   }
 
-  /** The note with this name: the one in the same folder, else the one least deep. */
-  #named(from: string, target: string, { files, named }: Index): string | undefined {
+  /**
+   * The note with this name: the one in the same folder, else the one least deep. `nearest` keeps it for the next link
+   * of the note, because many links to a name that many files have would hold up the server.
+   */
+  #named(
+    from: string,
+    target: string,
+    { files, named }: Index,
+    nearest: Map<string, string | undefined>,
+  ): string | undefined {
     if (target.includes('/'))
       return this.#pathsOf(from, target)
         .flatMap((path) => [`${path}.md`, path])
         .find((path) => files.has(path));
     const depth = (path: string) => (dirname(path) === dirname(from) ? 0 : path.split('/').length);
-    return named
-      .get(nameKey(target))
-      ?.toSorted((a, b) => depth(a) - depth(b) || a.localeCompare(b))[0];
+    const key = nameKey(target);
+    if (!nearest.has(key))
+      nearest.set(
+        key,
+        named.get(key)?.toSorted((a, b) => depth(a) - depth(b) || a.localeCompare(b))[0],
+      );
+    return nearest.get(key);
   }
 
   /** What a target can mean: a path from the folder of the note, or one from the top of the notebook. */

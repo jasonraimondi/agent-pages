@@ -6,8 +6,8 @@ import { ShownView } from './Shown.view.tsx';
 type Props = { node: ReactNode };
 type State = { node: ReactNode; hasFailed: boolean };
 
-// Without this, React empties the page when one part of it cannot be drawn. The next draw tries again.
-class Shown extends Component<Props, State> {
+/** Without this, React empties the page when one part of it cannot be drawn. The next draw tries again. */
+export class Shown extends Component<Props, State> {
   state: State = { node: undefined, hasFailed: false };
 
   static getDerivedStateFromProps({ node }: Props, state: State): State | null {

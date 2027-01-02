@@ -3,6 +3,7 @@ import { inline, noteBlocks } from '../../message.mjs';
 import type { Note } from '../../src/notebook/vault.ts';
 import { CopyButton } from '../shared/CopyButton.tsx';
 import { elements } from '../shared/messages.tsx';
+import { Shown } from '../shared/render.tsx';
 import { FileList, type Tree } from './Files.view.tsx';
 import { linked } from './links.ts';
 
@@ -59,7 +60,7 @@ export function NoteView({ path, note, problem, tree }: Props) {
         ) : isFolder ? (
           <FileList path={path} tree={tree} />
         ) : note ? (
-          <Text note={note} />
+          <Shown node={<Text note={note} />} />
         ) : (
           <p className="about" role="status">
             Loading…

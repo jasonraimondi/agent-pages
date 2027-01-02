@@ -18,8 +18,12 @@ const FILE_LINK = String.raw`!?\[(?:[^[\]\n]|\[[^[\]\n]*\])*\]\([^()\s]+\)`;
 const EMPHASIS = String.raw`(?<![\p{L}\p{N}*\\])\*(?![\s*])[^*\n]+(?<!\s)\*(?![\p{L}\p{N}*])|(?<![\p{L}\p{N}_/.\\])_(?![\s_])[^_\n]+(?<!\s)_(?![\p{L}\p{N}_/])`;
 const NOTE = new RegExp(`(${MARKS}|${WIKI_LINK}|${FILE_LINK}|~~[^~\n]+~~|${EMPHASIS}|${BARE_URL})`, 'iu');
 
+// The marks of a file that nobody closed take time that grows with the square of the length.
+const MAX_FORMATTED = 10_000;
+
 /** Reads code, bold and links, and bare URLs too when `urls` is set. */
 export function inline(text, urls = false, isNote = false) {
+  if (isNote && text.length > MAX_FORMATTED) return [text];
   return text.split(isNote ? NOTE : urls ? PROSE_AND_URLS : PROSE).flatMap((part, i) => {
     if (i % 2 === 0) return part || [];
     if (part.startsWith('`')) return { tag: 'code', children: [part.replace(/^`+|`+$/g, '')] };
@@ -104,7 +108,13 @@ const isTable = (lines, at) => lines[at].includes('|') && lines[at + 1]?.include
 const cells = (line) => line.trim().replace(/^\||(?<!\\)\|$/g, '').split(/(?<!\\)\|/).map((cell) => inline(cell.trim().replaceAll('\\|', '|'), true, true));
 const row = (line, tag) => ({ tag: 'tr', children: cells(line).map((children) => ({ tag, children })) });
 
-function blocksOf(lines, isNote = false) {
+// Without an end, a line of `>` or `-` in a file could overflow the stack.
+const MAX_DEPTH = 20;
+
+function blocksOf(lines, isNote = false, depth = 0) {
+  const canNest = !isNote || depth < MAX_DEPTH;
+  const itemIn = (line) => (canNest ? ITEM.exec(line) : null);
+  const isQuote = (line) => isNote && canNest && QUOTE.test(line);
   const found = [];
   let i = 0;
   let number = 0;
@@ -116,7 +126,7 @@ function blocksOf(lines, isNote = false) {
   /** The line that closes a code block opened on line `at`. Marks that nothing closes are text. */
   const fenceEnd = (at) => (FENCE.test(lines[at]) ? lines.findIndex((l, n) => n > at && FENCE_END.test(l)) : -1);
   while (i < lines.length) {
-    const item = ITEM.exec(lines[i]);
+    const item = itemIn(lines[i]);
     const end = fenceEnd(i);
     if (!lines[i].trim()) {
       i++;
@@ -127,9 +137,9 @@ function blocksOf(lines, isNote = false) {
       const [, marks, words] = HEADING.exec(lines[i++]);
       // The name of the file is the h1 of the page.
       found.push({ tag: `h${Math.min(marks.length + 1, 6)}`, children: inline(words.trim(), true, true) });
-    } else if (isNote && QUOTE.test(lines[i])) {
-      const quoted = take((l) => QUOTE.test(l)).map((l) => l.replace(/^\s*> ?/, ''));
-      found.push({ tag: 'blockquote', children: blocksOf(quoted, true) });
+    } else if (isQuote(lines[i])) {
+      const quoted = take(isQuote).map((l) => l.replace(/^\s*> ?/, ''));
+      found.push({ tag: 'blockquote', children: blocksOf(quoted, true, depth + 1) });
     } else if (isNote && isTable(lines, i)) {
       const [head, , ...body] = take((l) => l.includes('|'));
       found.push({ tag: 'table', children: [
@@ -145,7 +155,7 @@ function blocksOf(lines, isNote = false) {
       i++;
       const rest = take((l) => !l.trim() || indentOf(l) > indentOf(indent));
       const width = Math.min(...rest.filter((l) => l.trim()).map(indentOf));
-      const [lead, ...others] = blocksOf([first, ...rest.map((l) => dedent(l, width))], isNote);
+      const [lead, ...others] = blocksOf([first, ...rest.map((l) => dedent(l, width))], isNote, depth + 1);
       const children = lead?.tag === 'p' ? [...lead.children, ...others] : lead ? [lead, ...others] : [];
       const tag = typed ? 'ol' : 'ul';
       const list = found.at(-1)?.tag === tag ? found.at(-1) : null;
@@ -158,8 +168,8 @@ function blocksOf(lines, isNote = false) {
       else found.push({ tag, ...(counted ? {} : { start: number }), children: [li] });
     } else {
       const start = i;
-      const startsBlock = (l) => isNote && (RULE.test(l) || HEADING.test(l) || QUOTE.test(l) || isTable(lines, i));
-      const paragraph = take((l) => i === start || (l.trim() && !ITEM.test(l) && fenceEnd(i) === -1 && !startsBlock(l)));
+      const startsBlock = (l) => isNote && (RULE.test(l) || HEADING.test(l) || isQuote(l) || isTable(lines, i));
+      const paragraph = take((l) => i === start || (l.trim() && !itemIn(l) && fenceEnd(i) === -1 && !startsBlock(l)));
       found.push({ tag: 'p', children: inline(paragraph.map((l) => l.trim()).join('\n'), true, isNote) });
     }
   }

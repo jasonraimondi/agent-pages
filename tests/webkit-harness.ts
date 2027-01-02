@@ -29,7 +29,7 @@ export async function openPage(t: TestContext, browser: Browser, url: string, de
   page.on('pageerror', (err) => errors.push(err.stack ?? err.message));
   const stream = page.waitForResponse((res) => res.request().resourceType() === 'eventsource');
   await Promise.all([stream, page.goto(url)]);
-  await page.locator('main .round, main .workstream').first().waitFor();
+  await page.locator('main .round, main .workstream, main .notebook').first().waitFor();
   return page;
 }
 

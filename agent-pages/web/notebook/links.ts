@@ -11,11 +11,15 @@ const dead = (children: Node[]): Element => ({
   children: [...children, { tag: 'span', className: 'sr-only', children: [' (leads to nothing)'] }],
 });
 
+/** The links came as JSON, so a name such as `constructor` would give what every object has. */
+const addressIn = (links: Record<string, string>, name: string) =>
+  Object.hasOwn(links, name) ? links[name] : undefined;
+
 function link({ to = '', isWiki, children }: Element, { path, links }: Note): Element {
   const at = to.indexOf('#');
   const name = at < 0 ? to : to.slice(0, at);
   const heading = at < 0 ? '' : decoded(to.slice(at + 1));
-  const found = name === '' ? path : (isWiki ? links.wiki : links.files)[name.trim()];
+  const found = name === '' ? path : addressIn(isWiki ? links.wiki : links.files, name.trim());
   return found ? { tag: 'a', href: hashOf(found, heading), children } : dead(children);
 }
 
@@ -25,7 +29,8 @@ export const linked = (nodes: Node[], note: Note): Node[] =>
     if (typeof node === 'string') return node;
     if (node.to !== undefined) return link(node, note);
     const [only] = node.children;
-    const found = node.tag === 'code' && typeof only === 'string' && note.links.files[only];
+    const found =
+      node.tag === 'code' && typeof only === 'string' && addressIn(note.links.files, only);
     if (found) return { tag: 'a', href: hashOf(found), children: [node] };
     // The code of a block stays as it is, and a link holds no other link.
     return node.tag === 'pre' || node.tag === 'a'

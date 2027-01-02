@@ -63,10 +63,15 @@ test('the notebook is read through its two lists and its notes, and nothing besi
   assert.equal((await raw(`${new URL(root).origin}/`, 'notebook/api/note?path=topics/pots/pots.md')).status, 404, 'without the token');
 });
 
-test('the notebook has no tab where there is none', async (t) => {
-  const pages = await startPages(t, { AI_NOTEBOOK_PATH: '' });
-  const root = new URL('.', await pages.round('grill', questions('a')));
-  const names = (await (await fetch(new URL('api/pages', root))).json()).map(({ name }: { name: string }) => name);
-  assert.deepEqual(names, ['Grills', 'Later']);
-  assert.equal((await fetch(new URL('notebook/api/folder', root))).status, 404);
+test('without an absolute path of a notebook there is no tab, and every route answers as for nothing', async (t) => {
+  for (const notebook of ['', '.', '/nowhere/notebook']) {
+    const pages = await startPages(t, { AI_NOTEBOOK_PATH: notebook });
+    const root = new URL('.', await pages.round('grill', questions('a')));
+    const names = (await (await fetch(new URL('api/pages', root))).json()).map(({ name }: { name: string }) => name);
+    assert.deepEqual(names, ['Grills', 'Later'], notebook);
+    for (const path of ['', 'api/files', 'api/folder', 'api/folder?path=tests', 'api/note?path=README.md']) {
+      const res = await fetch(new URL(`notebook/${path}`, root));
+      assert.deepEqual([res.status, await res.text()], [404, 'not found'], `${notebook} ${path}`);
+    }
+  }
 });

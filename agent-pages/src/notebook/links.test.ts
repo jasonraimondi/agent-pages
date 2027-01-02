@@ -48,6 +48,40 @@ test('a link to another note gets the address of it, and one to nothing gets non
   );
 });
 
+test('a name that every object of JavaScript has is no link', () => {
+  const none = JSON.parse('{"wiki":{},"files":{}}');
+  const shown = (text: string) =>
+    html(linked(noteBlocks(text), { path: 'a.md', text, isCut: false, links: none }));
+  for (const name of ['constructor', 'toString', 'hasOwnProperty', '__proto__']) {
+    assert.equal(shown(`\`${name}\``), `<p><code>${name}</code></p>`);
+    assert.equal(shown(`[[${name}]]`), `<p><span dead>${name}</span></p>`);
+    assert.equal(shown(`[a](${name})`), '<p><span dead>a</span></p>');
+  }
+});
+
+test('quotes and lists nest to a limit, and the rest of their marks is text', () => {
+  const nested = (mark: string, depth: number) => drawn(`${mark.repeat(depth)}pots`);
+  assert.equal(
+    nested('> ', 3),
+    `${'<blockquote>'.repeat(3)}<p>pots</p>${'</blockquote>'.repeat(3)}`,
+  );
+  for (const [mark, tag] of [
+    ['>', '<blockquote>'],
+    ['- ', '<ul>'],
+    ['1. ', '<ol>'],
+  ]) {
+    const text = nested(mark, 20_000);
+    assert.equal(text.split(tag).length - 1, 20, mark);
+    assert.ok(text.includes(`${mark}pots`), mark);
+  }
+});
+
+test('a paragraph of a note that is very long keeps its marks, and the next one is formatted', () => {
+  const long = `*a* ${'word '.repeat(2_000)}`.trim();
+  assert.equal(drawn(`${long}\n\n*b*`), `<p>${long}</p><p><em>b</em></p>`);
+  assert.deepEqual(blocks(`**a** ${long}`)[0].children[0], { tag: 'strong', children: ['a'] });
+});
+
 test('a note has headings, tables, quotes, rules and emphasis, and its HTML is text', () => {
   const text = `# Pots
 | Size | Cost |

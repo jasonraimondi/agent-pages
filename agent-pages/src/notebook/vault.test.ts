@@ -1,4 +1,5 @@
 import {
+  chmodSync,
   mkdirSync,
   mkdtempSync,
   realpathSync,
@@ -45,6 +46,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllEnvs();
+  vi.restoreAllMocks();
   rmSync(scratch, { recursive: true, force: true });
 });
 
@@ -291,6 +293,36 @@ test('a link finds its note by name, from its folder, or from the top of the not
   assert.equal((await vault.note('topics/shop/near.md')).links.wiki.twice, 'topics/shop/twice.md');
 });
 
+test('many links to a name that many files have take no more work than one', async () => {
+  for (let i = 0; i < 20; i++) write(`topics/${i}/README.md`);
+  write('one.md', '[[README]]');
+  write('many.md', '[[README]] [[readme]] [[ReadMe.md]] '.repeat(100));
+  const compare = vi.spyOn(String.prototype, 'localeCompare');
+  const workFor = async (path: string) => {
+    compare.mockClear();
+    const { links } = await vault.note(path);
+    assert.equal(links.wiki.README, 'topics/0/README.md');
+    return compare.mock.calls.length;
+  };
+  const one = await workFor('one.md');
+  assert.ok(one > 0);
+  assert.equal(await workFor('many.md'), one);
+});
+
+test('a file or folder that cannot be read is answered like a path to nothing', async () => {
+  write('shut.md');
+  write('shut/a.md');
+  const gone = await vault.note('gone.md').catch((err: unknown) => err);
+  for (const path of ['shut.md', 'shut']) chmodSync(join(root, path), 0);
+  try {
+    assert.deepEqual(await vault.note('shut.md').catch((err: unknown) => err), gone);
+    assert.deepEqual(await vault.folder('shut', ALL).catch((err: unknown) => err), gone);
+    assert.deepEqual(await names(''), ['shut', 'shut.md']);
+  } finally {
+    chmodSync(join(root, 'shut'), 0o700);
+  }
+});
+
 test('a path that starts in the home folder leads into the notebook there', async () => {
   vi.stubEnv('HOME', scratch);
   write('b.md');
@@ -309,9 +341,8 @@ test('the files are looked through once in 10 seconds', async () => {
   assert.deepEqual(await paths(ALL), ['a.md', 'b.md']);
 });
 
-test('a notebook that is not there or not named does not exist', () => {
-  assert.deepEqual(
-    [vault.exists(), new Vault('').exists(), new Vault(join(root, 'no')).exists()],
-    [true, false, false],
-  );
+test('a notebook that is not there or has no absolute path does not exist', () => {
+  assert.equal(vault.exists(), true);
+  for (const path of ['', '.', 'agent-pages', join(root, 'no')])
+    assert.equal(new Vault(path).exists(), false, path);
 });

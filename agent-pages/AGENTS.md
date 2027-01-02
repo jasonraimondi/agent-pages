@@ -205,8 +205,11 @@ The tab "Later" (`later/`) shows in every tenant and always has the same list, w
 The page "Notebook" reads the notebook at `$AI_NOTEBOOK_PATH` and writes nothing. These rules hold there:
 
 - Every path of a request goes through `Vault.#find`, which follows the links of the file system before it compares, so nothing outside the notebook, hidden in it, in its folder `_bulk`, or of a type that is not in `OPENS` leaves the server.
+- Without an absolute path in `$AI_NOTEBOOK_PATH` that exists, every route gives 404. A relative one would read the folder in which an agent started the server.
+- What cannot be read gets the same 404 as a path to nothing, because the error of the file system holds the full path.
 - A note is untrusted. Its file goes out as JSON and is drawn as text and elements that `noteBlocks` of `message.mjs` makes. A picture is a link, because loading one tells its server who reads, and a link to a file gets an address only when the server found the file.
 - Only `noteBlocks` reads headings, tables, quotes and links between files. `blocks` leaves those marks in a message of an agent.
+- `noteBlocks` stops at `MAX_DEPTH` quotes and lists in each other and leaves the marks in a text over `MAX_FORMATTED`, and the note has an error boundary of its own, so a hostile note leaves the list.
 - The index of names and times is made again at most every 10 seconds, when a request needs it, and leaves out `_bulk`.
 - The folder `_bulk` at the top does not exist for this page, because it holds raw captures and whoever has the secret address can read what the page shows. It is in no list, a link or picture that leads there is dead, and a request for it, in any spelling or through a link of the file system, gets the same 404 as a path to nothing. The pages of a desk read their own files in `_bulk` and do not go through `Vault`.
 

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { after, before, describe, test, type TestContext } from 'node:test';
-import { type Browser, chrome, type Page, questions, startBrowser, startPages, until } from './page-harness.ts';
+import { type Browser, chrome, cleanUp, type Page, questions, startBrowser, startPages, until } from './page-harness.ts';
 
 let browser: Browser;
 
@@ -23,7 +23,11 @@ async function open(t: TestContext) {
   write('topics/shop.md', '<img src="https://shop.example/a.png" onerror="window.ran = true"> <script>window.ran = true</script>\n\n![A pot](https://shop.example/b.png) [x](javascript:window.ran=true) [[pots]]');
   write('topics/data.json', '{"pots": 2}');
   write('topics/key.pem', 'PRIVATE');
-  return { write, url: new URL('notebook/', await pages.round('grill', questions('a'))).href };
+  const shut = (folder: string) => {
+    chmodSync(join(pages.notebook, folder), 0);
+    cleanUp(t, async () => chmodSync(join(pages.notebook, folder), 0o700));
+  };
+  return { write, shut, url: new URL('notebook/', await pages.round('grill', questions('a'))).href };
 }
 const title = (page: Page) => page.texts('#note-title');
 const choose = (page: Page, key: string, choice: string) => page.eval((id, value) => {
@@ -112,6 +116,50 @@ describe('the notebook in a browser', { concurrency: 4, skip: !chrome && !proces
     assert.match((await page.texts('.text p'))[0], /^<img src=/);
     await page.click('.text a', 'pots');
     await until(() => page.texts('.dead'), ['a lost note (leads to nothing)']);
+  });
+
+  test('a note with the name of a function in code, and one of many quotes, are shown beside the list', async (t) => {
+    const { write, url } = await open(t);
+    write('topics/code.md', 'Call the `constructor` first.');
+    write('topics/deep.md', `${'>'.repeat(12_000)} Deep.`);
+    const page = await browser.page(t, url);
+    await page.until(() => document.querySelectorAll('.files a').length, 55);
+    await page.click('.files .name', 'code.md');
+    await until(() => page.texts('.text p'), ['Call the constructor first.']);
+    await page.click('.files .name', 'deep.md');
+    await page.until(() => document.querySelector('.text blockquote p')?.textContent?.endsWith('> Deep.'), true);
+    assert.equal((await page.texts('.files a')).length, 55);
+  });
+
+  test('a note that cannot be drawn leaves the list and the way to another note', async (t) => {
+    const { url } = await open(t);
+    const page = await browser.page(t, url);
+    await page.until(() => document.querySelectorAll('.files a').length, 53);
+    await page.eval(() => {
+      const { fetch } = window;
+      window.fetch = async (...args) => {
+        const res = await fetch(...args);
+        return String(args[0]).includes('shop.md') ? Response.json({ ...await res.json(), links: null }) : res;
+      };
+    });
+    await page.click('.files .name', 'shop.md');
+    await until(() => page.texts('#main [role=alert]'), ['This part of the page could not be shown. Reload']);
+    assert.deepEqual([await title(page), (await page.texts('.files a')).length], [['shop.md'], 53]);
+    await page.click('.files .name', 'pots.md');
+    await until(() => page.texts('.text h2'), ['Pots']);
+  });
+
+  test('an open folder that can no longer be read leaves the list of the others', async (t) => {
+    const { shut, url } = await open(t);
+    const page = await browser.page(t, url);
+    await choose(page, 'view', 'Folders');
+    await until(async () => (await page.texts('.folder-row')).toSorted(), ['inbox', 'topics']);
+    await page.click('.folder-row', 'topics');
+    await until(async () => (await page.texts('.folder-row')).toSorted(), ['inbox', 'pots', 'topics']);
+    shut('topics');
+    await page.reload();
+    await until(async () => (await page.texts('.folder-row')).toSorted(), ['inbox', 'topics']);
+    assert.deepEqual(await page.texts('.failed'), []);
   });
 
   test('says why a file cannot be shown, and lists a folder that an address names', async (t) => {
