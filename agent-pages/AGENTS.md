@@ -327,3 +327,14 @@ A ticket on this Mac is a file `MAC-<n>.json` in the notebook, in one folder for
 Only a repository enabled in waits.json asks for linked pull requests. The brief follows its own link and the stream announces results. Only src/pulls/pulls.ts runs gh, with a read-only query built from validated links and a clean environment. Keep private results behind the token and out of logs and the start page. Tests always supply AGENT_PAGES_GH.
 
 The newest desk of each enabled repository also looks while an EA waits. Only open PRs by the active account on unfinished cards can wake it, including drafts. Require matching head and counts at least 55 seconds apart, with a pass or failure and nothing running. The server replaces news.json. Only wait records URL, commit and result in news.told.json inside tell, after checking the desk and handover. Wait skips results older than ten minutes. Next shows the latest result and the time of the look without claiming it. These two files hold derived data. A damaged one counts as empty, so a result can be repeated. Checks authorize nothing.
+
+## Quiet work (`src/quiet/`)
+
+The switch of the pull requests also turns this on. `Watch` in `watch.ts` takes a turn on that timer over the newest desk of each enabled repository. `logs.ts` reads the logs of Claude Code, `stalls.ts` has the rules as one pure function, and `news.ts` the files and the words. A stall is a helper or the EA whose log stops in the middle of a turn for 12 minutes, or a task in work while neither the logs nor the EA write anything for as long. The EA hears of it through `wait`, and the user 5 minutes later unless the EA answered. Where no EA is open he hears at once.
+
+- It only tells. It never starts, stops or restarts an agent.
+- A false alarm costs the user more than a late one, so whatever cannot be told raises nothing: an EA without a log, a damaged end, a brief that names a session in a terminal of its own, a desk that is offered. Silence counts only from the start of the server, the switch or the end of a sleep of the Mac. Two turns more than two minutes apart had a sleep between them.
+- A log is private text. Only its time, the id of the helper and a yes or a no leave `logs.ts`, and no error from there is logged with its message.
+- The form of a log is a detail of Claude Code that can change. When finished helpers begin to raise alarms, look at `ENDS` in `logs.ts` first.
+- `news.json` and `news.told.json` hold this news beside that of the checks. A stall keeps its `key` for as long as it is the same one, so it is told once, also over a restart. Only what the EA writes on the desk after a `wait` told it is an answer.
+- An EA that is asked to hand over hears this news, unlike the switch and the stars.

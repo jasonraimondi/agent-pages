@@ -2,6 +2,8 @@ import { report } from '../src/pulls/report.ts';
 import { liveWaiters } from '../waiter.ts';
 import { recordChecks } from '../src/pulls/news.ts';
 import { choose, enabled, lines, pulls, urls } from '../src/pulls/pulls.ts';
+import { quietLines, recordQuiet } from '../src/quiet/news.ts';
+import { Watch, type WatchedDesk } from '../src/quiet/watch.ts';
 import { existsSync, mkdirSync, realpathSync } from 'node:fs';
 import type { ServerResponse } from 'node:http';
 import { isAbsolute, join } from 'node:path';
@@ -711,10 +713,12 @@ const OPEN = new Set<EaState['state']>(['waiting', 'working', 'stuck', 'unknown'
 async function withMemory(id: string, dir: string, at: string, { terminal, ...state }: EaState) {
   const memory = OPEN.has(state.state) ? await readMemory(dir, terminal) : undefined;
   const news = launcher.news(id, memory);
-  if (news?.state !== 'taken') return { ...state, memory, handover: news };
+  const lines = quietLines(dir, desks()[id]?.tenant);
+  const quiet = lines.length ? { quiet: lines } : {};
+  if (news?.state !== 'taken') return { ...state, ...quiet, memory, handover: news };
   const { endable, ...handover } = news;
   const links: Links = endable === undefined ? {} : { close: { href: `${at}close-old?handover=${endable}`, method: 'POST' } };
-  return { ...state, memory, handover: { ...handover, links } };
+  return { ...state, ...quiet, memory, handover: { ...handover, links } };
 }
 
 /** The page of a tenant without a brief has this in place of the id of a desk. */
@@ -1352,6 +1356,30 @@ export function waitingForChecks(tabs: PullTabs) {
   }
 }
 
+/** The tasks in work that wait on nobody, each after its card. While the brief names an agent in a terminal of its own, nobody can tell whether it works on one. */
+function tasksAtWork(dir: string, brief: Brief): string[] {
+  const open = brief.workstreams.filter((ws) => ws.status !== 'done');
+  if (open.some((ws) => ws.sessions.length)) return [];
+  const [desk, later] = [readDesk(dir), laterOf(dir, answerable(brief))];
+  return open.filter((ws) => ws.status !== 'waiting-on-you' && !waitingIn(ws, desk, later))
+    .flatMap((ws) => ws.tasks.filter((t) => t.state === 'doing' && !t.waitsOn).map((t) => `${ws.id}/${t.id}`));
+}
+
+/** The newest desk of each repository that has the watch on. The others lose what was noticed there. */
+export function watchedDesks(): WatchedDesk[] {
+  const on = new Set(newestDesks().filter(({ tenant }) => tenant && enabled(tenantKey(tenant))).map(({ id }) => id));
+  return shownDesks(null).flatMap(({ id, dir, tenant }) => unlessDamaged(dir, () => {
+    if (!tenant || !on.has(id)) {
+      recordQuiet(dir, [], Date.now());
+      return [];
+    }
+    const { brief } = currentBrief(dir)!;
+    const tasks = tasksAtWork(dir, brief);
+    const card = tasks[0]?.split('/')[0] ?? brief.workstreams[0]?.id ?? '';
+    return [{ id, dir, tenant, title: brief.title, path: deskHref('', id, tenant), card, tasks }];
+  }) ?? []);
+}
+
 const deskRoutes = new Hono<Env<OnDesk>>()
   .use(async (c, next) => {
     const id = idIn(c.env);
@@ -1528,7 +1556,11 @@ export const eaPage: Page = {
   run(tabs) {
     openTabs = tabs;
     sweepDesks();
-    setInterval(() => waitingForChecks(tabs), 60_000).unref();
+    const watch = new Watch({ tabs, launcher });
+    setInterval(() => {
+      waitingForChecks(tabs);
+      void watch.turn(watchedDesks());
+    }, 60_000).unref();
     setInterval(() => void launcher.askQuietOnes(), quietSeconds > 0 ? Math.min(QUIET_CHECK_MS, quietSeconds * 250) : QUIET_CHECK_MS).unref();
     void tend();
   },

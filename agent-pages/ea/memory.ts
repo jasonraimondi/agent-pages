@@ -84,16 +84,21 @@ export async function isUsedSince({ pid, at }: { pid: number; at: string }, end:
   return log.usedAt > to;
 }
 
+/** The path of the log of the session that a process of Claude Code is in now, or undefined when it is not known. */
+export function sessionLog(pid: number): string | undefined {
+  const session = readJson(join(homedir(), '.claude', 'sessions', `${pid}.json`));
+  if (!isRecord(session) || typeof session.sessionId !== 'string' || !/^[\w-]+$/.test(session.sessionId)) return undefined;
+  try {
+    return logOf(session.sessionId);
+  } catch {
+    return undefined;
+  }
+}
+
 /** The log of the session that a process of Claude Code is in now, or null when it is not known. */
 async function readSession(pid: number): Promise<Log | null> {
-  const session = readJson(join(homedir(), '.claude', 'sessions', `${pid}.json`));
-  if (!isRecord(session) || typeof session.sessionId !== 'string' || !/^[\w-]+$/.test(session.sessionId)) return null;
-  try {
-    const path = logOf(session.sessionId);
-    return path ? await readLog(path) : null;
-  } catch {
-    return null;
-  }
+  const path = sessionLog(pid);
+  return path ? readLog(path).catch(() => null) : null;
 }
 
 /** The log of a session. A session that moves to another folder can leave an old one behind. */
