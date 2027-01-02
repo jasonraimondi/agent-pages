@@ -10,18 +10,41 @@ const BOLD_OPENS = String.raw`(?<![\p{L}\p{N}_/.*\\)\]])\*\*(?![\s*]|/${IN_BOLD}
 const BOLD_CLOSES = String.raw`(?<!\s)\*\*(?![*\p{N}]|(?<=[\p{P}\p{S}]\*\*)[\p{L}_/])`;
 const MARKS = String.raw`${CODE}|${BOLD_OPENS}${IN_BOLD}+${BOLD_CLOSES}|\[[^\]\n]+\]\(${WEB_URL}\)`;
 const PROSE = new RegExp(`(${MARKS})`, 'iu');
-const PROSE_AND_URLS = new RegExp(`(${MARKS}|${WEB_URL}(?<![.,;:!?'*]))`, 'iu');
+const BARE_URL = `${WEB_URL}(?<![.,;:!?'*])`;
+const PROSE_AND_URLS = new RegExp(`(${MARKS}|${BARE_URL})`, 'iu');
+// What only a file of the notebook may hold. A `to` names another file, and the page decides where it leads.
+const WIKI_LINK = String.raw`!?\[\[[^[\]\n]+\]\]`;
+const FILE_LINK = String.raw`!?\[(?:[^[\]\n]|\[[^[\]\n]*\])*\]\([^()\s]+\)`;
+const EMPHASIS = String.raw`(?<![\p{L}\p{N}*\\])\*(?![\s*])[^*\n]+(?<!\s)\*(?![\p{L}\p{N}*])|(?<![\p{L}\p{N}_/.\\])_(?![\s_])[^_\n]+(?<!\s)_(?![\p{L}\p{N}_/])`;
+const NOTE = new RegExp(`(${MARKS}|${WIKI_LINK}|${FILE_LINK}|~~[^~\n]+~~|${EMPHASIS}|${BARE_URL})`, 'iu');
 
 /** Reads code, bold and links, and bare URLs too when `urls` is set. */
-export function inline(text, urls = false) {
-  return text.split(urls ? PROSE_AND_URLS : PROSE).flatMap((part, i) => {
+export function inline(text, urls = false, isNote = false) {
+  return text.split(isNote ? NOTE : urls ? PROSE_AND_URLS : PROSE).flatMap((part, i) => {
     if (i % 2 === 0) return part || [];
     if (part.startsWith('`')) return { tag: 'code', children: [part.replace(/^`+|`+$/g, '')] };
-    if (part.startsWith('**')) return { tag: 'strong', children: inline(part.slice(2, -2), urls) };
+    if (part.startsWith('**')) return { tag: 'strong', children: inline(part.slice(2, -2), urls, isNote) };
+    if (isNote && !/^(?:\[(?!\[)[^]*\]\()?https?:/i.test(part)) return noteMark(part);
     if (!part.startsWith('[')) return { tag: 'a', href: part, children: [part] };
     const end = part.indexOf('](');
     return { tag: 'a', href: part.slice(end + 2, -1), children: inline(part.slice(1, end)) };
   });
+}
+
+function noteMark(part) {
+  if (part.startsWith('~~')) return { tag: 'del', children: inline(part.slice(2, -2), true, true) };
+  if (/^[*_]/.test(part)) return { tag: 'em', children: inline(part.slice(1, -1), true, true) };
+  const isPicture = part.startsWith('!');
+  const link = isPicture ? part.slice(1) : part;
+  if (link.startsWith('[[')) {
+    const [to, label = to] = link.slice(2, -2).split(/\\?\|/);
+    return { tag: 'a', to: to.trim(), isWiki: true, children: [label.trim()] };
+  }
+  const end = link.lastIndexOf('](');
+  const to = link.slice(end + 2, -1);
+  // A picture is a link to it, because loading one from the web tells its server who reads the note.
+  const children = isPicture ? [`Picture: ${link.slice(1, end) || to}`] : inline(link.slice(1, end));
+  return { tag: 'a', ...(/^https?:/i.test(to) ? { href: to } : { to, isWiki: false }), children };
 }
 
 const FENCE = /^\s*```\s*([^\s`]*)\s*$/;
@@ -70,7 +93,18 @@ export function diffRows(lines) {
 /** Reads a whole message: paragraphs, nested lists and code blocks. A block that is a diff has its rows in `diff`. */
 export const blocks = (text) => blocksOf(text.split(/\r\n?|\n/));
 
-function blocksOf(lines) {
+/** Reads a file of the notebook, which also has headings, tables, quotes, rules and links to other files. */
+export const noteBlocks = (text) => blocksOf(text.split(/\r\n?|\n/), true);
+
+const HEADING = /^ {0,3}(#{1,6})\s+(.+)$/;
+const RULE = /^ {0,3}(?:(?:-\s*){3,}|(?:\*\s*){3,}|(?:_\s*){3,})$/;
+const QUOTE = /^ {0,3}>/;
+const TABLE_RULE = /^[\s:|-]*-[\s:|-]*$/;
+const isTable = (lines, at) => lines[at].includes('|') && lines[at + 1]?.includes('|') && TABLE_RULE.test(lines[at + 1]);
+const cells = (line) => line.trim().replace(/^\||(?<!\\)\|$/g, '').split(/(?<!\\)\|/).map((cell) => inline(cell.trim().replaceAll('\\|', '|'), true, true));
+const row = (line, tag) => ({ tag: 'tr', children: cells(line).map((children) => ({ tag, children })) });
+
+function blocksOf(lines, isNote = false) {
   const found = [];
   let i = 0;
   let number = 0;
@@ -86,6 +120,21 @@ function blocksOf(lines) {
     const end = fenceEnd(i);
     if (!lines[i].trim()) {
       i++;
+    } else if (isNote && RULE.test(lines[i])) {
+      i++;
+      found.push({ tag: 'hr', children: [] });
+    } else if (isNote && HEADING.test(lines[i])) {
+      const [, marks, words] = HEADING.exec(lines[i++]);
+      // The name of the file is the h1 of the page.
+      found.push({ tag: `h${Math.min(marks.length + 1, 6)}`, children: inline(words.trim(), true, true) });
+    } else if (isNote && QUOTE.test(lines[i])) {
+      const quoted = take((l) => QUOTE.test(l)).map((l) => l.replace(/^\s*> ?/, ''));
+      found.push({ tag: 'blockquote', children: blocksOf(quoted, true) });
+    } else if (isNote && isTable(lines, i)) {
+      const [head, , ...body] = take((l) => l.includes('|'));
+      found.push({ tag: 'table', children: [
+        { tag: 'thead', children: [row(head, 'th')] }, { tag: 'tbody', children: body.map((line) => row(line, 'td')) },
+      ] });
     } else if (end !== -1) {
       const code = lines.slice(i + 1, end).map((l) => dedent(l, indentOf(lines[i])));
       const diff = FENCE.exec(lines[i])[1] === 'diff' && diffRows(code);
@@ -96,7 +145,7 @@ function blocksOf(lines) {
       i++;
       const rest = take((l) => !l.trim() || indentOf(l) > indentOf(indent));
       const width = Math.min(...rest.filter((l) => l.trim()).map(indentOf));
-      const [lead, ...others] = blocksOf([first, ...rest.map((l) => dedent(l, width))]);
+      const [lead, ...others] = blocksOf([first, ...rest.map((l) => dedent(l, width))], isNote);
       const children = lead?.tag === 'p' ? [...lead.children, ...others] : lead ? [lead, ...others] : [];
       const tag = typed ? 'ol' : 'ul';
       const list = found.at(-1)?.tag === tag ? found.at(-1) : null;
@@ -109,8 +158,9 @@ function blocksOf(lines) {
       else found.push({ tag, ...(counted ? {} : { start: number }), children: [li] });
     } else {
       const start = i;
-      const paragraph = take((l) => i === start || (l.trim() && !ITEM.test(l) && fenceEnd(i) === -1));
-      found.push({ tag: 'p', children: inline(paragraph.map((l) => l.trim()).join('\n'), true) });
+      const startsBlock = (l) => isNote && (RULE.test(l) || HEADING.test(l) || QUOTE.test(l) || isTable(lines, i));
+      const paragraph = take((l) => i === start || (l.trim() && !ITEM.test(l) && fenceEnd(i) === -1 && !startsBlock(l)));
+      found.push({ tag: 'p', children: inline(paragraph.map((l) => l.trim()).join('\n'), true, isNote) });
     }
   }
   return found;

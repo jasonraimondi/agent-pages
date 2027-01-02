@@ -224,6 +224,8 @@ export type Page = {
   waiting(tenant: string): number | null;
   /** How many things it holds, over all tenants, that wait on nobody. Its tab comes last and shows this without a badge. */
   aside?(): number;
+  /** Whether the header shows it as an icon, because the tabs have no room for one more name. */
+  isIcon?: boolean;
   /** How many tasks of a tenant are in progress. */
   doing?(tenant: string): number;
   /** Whether the user can begin something here for a tenant that the page holds nothing of. */
@@ -357,9 +359,9 @@ export async function serve(pages: Page[]): Promise<void> {
       const owner = allTenants().find((t) => tenantKey(t) === tenant);
       return sendJson(
         res,
-        pages.toSorted((a, b) => Number('aside' in a) - Number('aside' in b)).flatMap(({ name, mount, waiting, canBegin, aside }) => {
+        pages.toSorted((a, b) => Number('aside' in a) - Number('aside' in b)).flatMap(({ name, mount, waiting, canBegin, aside, isIcon }) => {
           const n = waiting(tenant) ?? (owner && canBegin?.(owner) ? 0 : null);
-          return n === null ? [] : [{ name, href: base + mount, waiting: n, ...(aside && { aside: aside() }) }];
+          return n === null ? [] : [{ name, href: base + mount, waiting: n, ...(aside && { aside: aside() }), ...(isIcon && { isIcon }) }];
         }),
       );
     }

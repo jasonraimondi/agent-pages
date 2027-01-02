@@ -80,6 +80,10 @@ POST ea/:id/api/start page
 POST ea/:id/api/close-old page
 POST ea/:id/api/focus
 POST ea/:id/api/submit
+GET notebook/ tenant
+GET notebook/api/files
+GET notebook/api/folder
+GET notebook/api/note
 ALL /*
 GET / tenant
 GET /events

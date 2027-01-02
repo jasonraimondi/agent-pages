@@ -90,7 +90,7 @@ export function canBuild(): boolean {
   }
 }
 
-export const entries = ['index.html', 'ea/desk/index.html', 'slack/index.html', 'later/index.html', 'settings.html'];
+export const entries = ['index.html', 'ea/desk/index.html', 'slack/index.html', 'later/index.html', 'notebook/index.html', 'settings.html'];
 
 export function dist() {
   return process.env.AGENT_PAGES_TEST_ROOT === root ? process.env.AGENT_PAGES_TEST_DIST! : join(root, 'dist');
