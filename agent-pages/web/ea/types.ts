@@ -44,7 +44,7 @@ export type Card = Pick<
 type OffCard = Omit<OffBrief, 'conversation'> & { conversation: NonNullable<Work['conversation']> };
 export type ExtraCard = OffCard | { id: string; name: string; status: 'off' };
 export type BriefView = Pick<Desk, 'notes' | 'drafts' | 'sent' | 'undone'> &
-  Pick<TalkView, 'maxMessage' | 'ticketPlaces' | 'saved' | 'lostLines'> & {
+  Pick<TalkView, 'maxMessage' | 'ticketPlaces' | 'saved' | 'questions' | 'lostLines'> & {
     n: number;
     title: string;
     now: number;

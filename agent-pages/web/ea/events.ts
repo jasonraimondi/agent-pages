@@ -21,6 +21,9 @@ export function startDesk(redraw: () => void) {
   setInterval(() => {
     if (view && !document.hidden) keepPlace(draw);
   }, 30_000);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) talk.foldRead();
+  });
   document.addEventListener('focusin', revealSend);
   // An empty note with nothing to answer goes once he left it, and after the click that left it has landed.
   document.addEventListener('focusout', (e) => {

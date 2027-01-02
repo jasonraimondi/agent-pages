@@ -1,5 +1,5 @@
 import { submitLabel } from '../../blank.mjs';
-import { NEW } from './conversation-types.ts';
+import { ASK, NEW } from './conversation-types.ts';
 import { AddressButton } from '../shared/AddressButton.tsx';
 import { CancelUploads } from '../shared/CancelUploads.tsx';
 import { ConnectionBanner } from '../shared/ConnectionBanner.tsx';
@@ -206,6 +206,7 @@ export function BriefView({
                   ) : null}
                 </>
               ) : null}
+              <talk.Questions />
               <linear.Tickets open={ticketsOpen} onToggle={toggleTickets} />
               <talk.Saved open={savedOpen} onToggle={toggleSaved} />
             </div>
@@ -259,7 +260,9 @@ export function BriefView({
                 <a href={`#${encodeURIComponent(left[0])}`} onClick={goToTyped}>
                   {left[0] === NEW
                     ? 'open the new request'
-                    : `open ${view?.workstreams.find((ws) => ws.id === left[0])?.name}`}
+                    : left[0] === ASK
+                      ? 'open the question'
+                      : `open ${view?.workstreams.find((ws) => ws.id === left[0])?.name}`}
                 </a>
                 .
               </span>

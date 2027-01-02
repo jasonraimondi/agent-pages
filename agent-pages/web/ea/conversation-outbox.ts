@@ -68,6 +68,7 @@ export function createOutbox({ store: { save, saved }, linkOf, draw, load, sent 
         save('outbox', key, null);
         await load();
         if (
+          mode !== 'ask' &&
           (workstream === null || key.startsWith('start-')) &&
           !sent(id, first && workstream === null && !ticket)
         ) {
@@ -125,6 +126,7 @@ export function createOutbox({ store: { save, saved }, linkOf, draw, load, sent 
           (ws) => ws.conversation?.lines ?? [],
         ),
         ...(view.saved ?? []),
+        ...(view.questions ?? []).flatMap(({ lines }) => lines),
       ]
         .map((line) => line.key)
         .filter(Boolean),
