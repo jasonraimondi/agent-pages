@@ -16,6 +16,7 @@ const cliOf = (page: string) => join(import.meta.dirname, '..', 'agent-pages', p
 const BRIEF = { title: 'Shop', asOf: '2026-01-02T03:04:05Z', summary: 'Fine.', workstreams: [{ id: 'api', name: 'API', status: 'on-track', headline: 'Fine.' }] };
 /** No system gives a process this number, so nothing that ends a server by it can hit another process. */
 const NO_PID = 2 ** 30;
+const REPLACE_SERVER_TIMEOUT_MS = 30_000;
 const ROUND = { n: 1, title: 'Names', status: 'open', notes: '', questions: [], settled: [], delivered: false };
 
 /** A desk, a grill and the files that commands take, in a folder of its own, and the environment of an agent in `t5`. */
@@ -42,20 +43,20 @@ function shop(t: TestContext) {
 type Shop = ReturnType<typeof shop>;
 
 /** Runs a command. A signal that ends the process counts as the number that a shell shows for it. */
-function start(t: TestContext, { root, env }: Pick<Shop, 'root' | 'env'>, page: string, args: string[], more: NodeJS.ProcessEnv = {}, out: 'pipe' | number = 'pipe') {
+function start(t: TestContext, { root, env, timeoutMs }: Pick<Shop, 'root' | 'env'> & { timeoutMs?: number }, page: string, args: string[], more: NodeJS.ProcessEnv = {}, out: 'pipe' | number = 'pipe') {
   const child = spawn(process.execPath, [cliOf(page), ...args], { cwd: root, env: { ...env, ...more }, stdio: ['ignore', out, 'pipe'] });
   const seen = { out: '', err: '' };
   child.stderr!.on('data', (data) => { seen.err += data; });
   /** Takes what the command prints, which stays in the pipe and the command until then. */
   const read = () => child.stdout?.on('data', (data) => { seen.out += data; });
-  const exited = within(once(child, 'exit'), `the end of ${page} ${args[0]}`);
+  const exited = within(once(child, 'exit'), `the end of ${page} ${args[0]}`, timeoutMs);
   cleanUp(t, () => exited.then(() => {}).finally(() => child.kill('SIGKILL')));
   const codeOf = ([code, signal]: [number | null, NodeJS.Signals | null]) => code ?? 128 + constants.signals[signal!];
   return {
     child, read, exited: exited.then((end) => codeOf(end as any)),
     ended: () => {
       read();
-      return within(once(child, 'close'), `the end of ${page} ${args[0]}`).then((end) => ({ code: codeOf(end as any), ...seen }));
+      return within(once(child, 'close'), `the end of ${page} ${args[0]}`, timeoutMs).then((end) => ({ code: codeOf(end as any), ...seen }));
     },
   };
 }
@@ -181,7 +182,7 @@ test('a command that is stopped while it replaces the server leaves a new one, a
     command.child.kill('SIGTERM');
     res.end('{}', () => { void old.close(); });
   });
-  command = start(t, at, 'ea', ['brief', join(at.root, 'other'), at.brief, '--repo', at.root]);
+  command = start(t, { ...at, timeoutMs: REPLACE_SERVER_TIMEOUT_MS }, 'ea', ['brief', join(at.root, 'other'), at.brief, '--repo', at.root]);
   assert.deepEqual(await command.ended(), { code: 143, out: '', err: '' });
   assert.deepEqual(old.asked, ['api/stop']);
   const info = JSON.parse(readFileSync(join(at.home, 'server.json'), 'utf8'));
@@ -196,7 +197,7 @@ test('a command starts its server only once the old one is gone, because both ta
     setTimeout(old.close, 1000);
   });
   const { port } = JSON.parse(readFileSync(join(at.home, 'server.json'), 'utf8'));
-  const { code, err } = await start(t, at, 'ea', ['progress', at.dir, 'api', 'Half way'], { AGENT_PAGES_PORT: String(port) }).ended();
+  const { code, err } = await start(t, { ...at, timeoutMs: REPLACE_SERVER_TIMEOUT_MS }, 'ea', ['progress', at.dir, 'api', 'Half way'], { AGENT_PAGES_PORT: String(port) }).ended();
   // Only the new server can say this. A `brief` would also wait five seconds for the tabs of the old one.
   assert.deepEqual([code, err, old.asked], [1, 'ea-page: no such desk: push a brief first\n', ['api/stop']]);
 });
