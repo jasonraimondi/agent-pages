@@ -13,21 +13,38 @@ const ANSWER_MS = 30_000;
 const OLD_MS = 60 * 60_000;
 
 /** Percent. `left` is that of the fullest window, which resets at `resets`, and `week` that of the week. */
-export type Left = { left: number; week?: number; resets?: string } | { left: null; why: string };
+export type Left = { left: number; week: number; resets?: string } | { left: null; why: string };
 type Window = { left: number; isWeek: boolean; resets?: string };
 
-/** The environment of a helper. With these variables the hooks of a harness take it for a session in the terminal of the EA. */
+const NOT_FOR_HELPERS = [
+  // With these a helper counts as the session of the EA, for the hooks of its harness and for the pages.
+  'HC_TERMINAL_ID',
+  'REX_BLOCK',
+  'AI_NOTEBOOK_PATH',
+  'CLAUDE_PID',
+  'CLAUDE_CODE_MESSAGING_SOCKET',
+  'CLAUDE_CODE_MESSAGING_TOKEN',
+  'EA_HANDOVER',
+  // With a key a harness can bill its API in place of the plan.
+  'ANTHROPIC_API_KEY',
+  'ANTHROPIC_AUTH_TOKEN',
+  'OPENAI_API_KEY',
+  'GEMINI_API_KEY',
+  'GOOGLE_API_KEY',
+];
+
 export function helperEnv(): NodeJS.ProcessEnv {
   const env = { ...process.env };
-  for (const name of ['HC_TERMINAL_ID', 'REX_BLOCK', 'AI_NOTEBOOK_PATH']) delete env[name];
+  for (const name of NOT_FOR_HELPERS) delete env[name];
   return env;
 }
 
+/** Nothing where the week is missing, because a window of some hours says little of a plan. */
 function leftIn(windows: Window[]): Left | undefined {
-  if (!windows.length) return undefined;
-  const { left, resets } = windows.reduce((a, b) => (b.left < a.left ? b : a));
   const week = windows.find(({ isWeek }) => isWeek)?.left;
-  return { left, ...(week !== undefined && { week }), ...(resets && { resets }) };
+  if (week === undefined) return undefined;
+  const { left, resets } = windows.reduce((a, b) => (b.left < a.left ? b : a));
+  return { left, week, ...(resets && { resets }) };
 }
 
 const percent = (fraction: number) => Math.max(0, Math.round(fraction * 100));
@@ -44,13 +61,26 @@ const SHOWN: Record<Family, { plan: string; session: string; week: string }> = {
   },
 };
 
+/** The models of Claude that also have a window of their own, as OpenUsage names it. */
+const OWN_WINDOW = { sonnet: 'Sonnet', fable: 'Fable' };
+
 /** What OpenUsage read of a plan within the last hour, or nothing. */
-export function shownOf(plans: Plan[], family: Family, now: number): Left | undefined {
+export function shownOf(
+  plans: Plan[],
+  family: Family,
+  model: string | undefined,
+  now: number,
+): Left | undefined {
   const { plan, session, week } = SHOWN[family];
+  const own = Object.entries(OWN_WINDOW)
+    .filter(([name]) => family === 'claude' && model?.includes(name))
+    .map(([, window]) => window);
   const limits = plans
     .filter(({ name, fetchedAt }) => name === plan && now - fetchedAt < OLD_MS)
     .flatMap((found) => found.limits)
-    .filter(({ name, resetsAt = Infinity }) => [session, week].includes(name) && resetsAt > now);
+    .filter(
+      ({ name, resetsAt = Infinity }) => [session, week, ...own].includes(name) && resetsAt > now,
+    );
   return leftIn(
     limits.map(({ name, used, resetsAt }) => ({
       left: percent(1 - used),
@@ -103,14 +133,14 @@ function quotasIn(printed: string) {
 /** How the ids of the windows begin: `agy` has one plan for Gemini and one for the models of others. */
 const POOL: Partial<Record<Family, string>> = { gemini: 'gemini-', 'claude-in-agy': '3p-' };
 
-export type LeftOf = (family: Family) => Effect.Effect<Left>;
+export type LeftOf = (family: Family, model?: string) => Effect.Effect<Left>;
 
 /** Gives what tells how much is left of a plan. A run that waits for a place asks it again and again. */
 export const readPlans: Effect.Effect<LeftOf> = Effect.gen(function* () {
   const shown = yield* sharedUsage(readUsage(openUsage()));
   const ofAgy = yield* Effect.cachedWithTTL(askAgy, '5 minutes');
-  return Effect.fnUntraced(function* (family: Family) {
-    const found = shownOf(yield* shown, family, yield* Clock.currentTimeMillis);
+  return Effect.fnUntraced(function* (family: Family, model?: string) {
+    const found = shownOf(yield* shown, family, model, yield* Clock.currentTimeMillis);
     if (found) return found;
     const pool = POOL[family];
     if (!pool) return { left: null, why: 'OpenUsage has no number of the last hour' };

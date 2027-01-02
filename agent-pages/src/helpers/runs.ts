@@ -4,6 +4,7 @@ import * as Effect from 'effect/Effect';
 import { z } from 'zod';
 import { home, readJson, writeJson } from '../../store.ts';
 import { matchesWaiter } from '../../waiter.ts';
+import { attempt } from '../waiting/command.ts';
 import { withLock } from '../waiting/lock.ts';
 import { ofThisMachine, Processes } from '../waiting/processes.ts';
 import { BUILDERS, FAMILY_NAMES, type Family, KINDS, MOST_ON_A_PLAN } from './table.ts';
@@ -57,7 +58,7 @@ export function runsOf(dir: string): Run[] {
 }
 
 /** Whether a run goes on. The helper can outlive a command that was killed. */
-const isRunning = ({ record, until, command, helper }: Run): boolean =>
+export const isRunning = ({ record, until, command, helper }: Run): boolean =>
   !record &&
   Date.now() < Date.parse(until) &&
   [command, helper].some((process) => process && matchesWaiter(process.pid, process.at) !== false);
@@ -69,15 +70,26 @@ export const runningOn = (dirs: string[], family: Family): Run[] =>
 export function busyHelpers(dir: string): string | undefined {
   const running = runsOf(dir).filter(isRunning);
   if (!running.length) return undefined;
-  const named = running.map(({ family, task }) => `${family} on ${task}`).join(', ');
+  const named = running
+    .map(
+      ({ family, task, helper, command }) =>
+        `${family} on ${task} (pid ${(helper ?? command).pid})`,
+    )
+    .join(', ');
   return `helpers still work for this desk: ${named}`;
 }
 
-/** Writes the file of a run that begins, unless its plan has no place left. */
+export const stillRuns = (resumeId: string) =>
+  new Error(`the run with the id ${resumeId} still runs, and a session gets one helper at a time`);
+
+/** Writes the file of a run that begins, unless its plan has no place left. It fails when its session still has a helper. */
 export const takePlace = (dirs: string[], dir: string, run: Run) =>
   withLock(
     { path: join(home(), 'helpers.lock'), name: 'lock of the helpers', timeoutMs: LOCK_MS },
-    Effect.sync(() => {
+    attempt(() => {
+      const { resumeId } = run;
+      const isTaken = (other: Run) => other.resumeId === resumeId && isRunning(other);
+      if (resumeId && dirs.flatMap(runsOf).some(isTaken)) throw stillRuns(resumeId);
       if (runningOn(dirs, run.family).length >= MOST_ON_A_PLAN) return false;
       writeRun(dir, run);
       return true;

@@ -29,6 +29,11 @@ const USAGE = `usage:
       Store that the files of the repository of the desk may go to this vendor,
       on the yes that the user gave in submission <n> of the desk.`;
 
+// Git would take these for the repository of any folder, and a yes of the user holds for one repository.
+for (const name of ['GIT_DIR', 'GIT_COMMON_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE']) {
+  delete process.env[name];
+}
+
 await runCli('ea-helper', USAGE, async () => (await import('../commands/helper.ts')).commands, {
   hasServer: false,
 });

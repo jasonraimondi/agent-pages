@@ -1,5 +1,5 @@
 // Stands in for `claude`, `pi`, `agy` and OpenUsage: each answers in the form that the real one printed.
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { appendFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -23,6 +23,12 @@ export type Does = {
   commits?: string;
   /** Works until it is ended. */
   hangs?: boolean;
+  /** Goes on after a SIGTERM. */
+  isDeaf?: boolean;
+  /** Starts a program that goes on, and writes its number to this file. */
+  leaves?: string;
+  /** How many seconds it needs to tell its limits. */
+  slow?: number;
   /** Dies without a word. */
   dies?: boolean;
 };
@@ -75,6 +81,12 @@ function showUsage(all: Partial<Record<Program, Does>>): void {
   process.stdout.write(JSON.stringify({ schema: 'openusage.limits.v2', providers }));
 }
 
+function leftBehind() {
+  const child = spawn('/bin/sleep', ['120'], { stdio: 'ignore' });
+  child.unref();
+  return child.pid;
+}
+
 function speak(folder: string, name: Program, args: string[]): void {
   const does: Does = JSON.parse(readFileSync(join(folder, 'behaviour.json'), 'utf8'))[name] ?? {};
   const write = (value: object) => process.stdout.write(`${JSON.stringify(value)}\n`);
@@ -82,6 +94,7 @@ function speak(folder: string, name: Program, args: string[]): void {
   const left = does.left === undefined ? 80 : does.left;
 
   if (name === 'agy' && args[0] === 'usage') {
+    if (does.slow) execFileSync('/bin/sleep', [String(does.slow)]);
     const bucket = (id: string, window: string, of: number) => ({ id, window, remaining_fraction: of / 100, reset_time: RESETS });
     write(left === null ? { status: 'ERROR' } : { status: 'SUCCESS', command: { name: 'usage', data: { groups: [
       { name: 'Gemini Models', buckets: [bucket('gemini-weekly', 'weekly', left), bucket('gemini-5h', '5h', 99)] },
@@ -92,6 +105,8 @@ function speak(folder: string, name: Program, args: string[]): void {
 
   const input = readFileSync(0, 'utf8');
   appendFileSync(join(folder, 'log'), `${JSON.stringify({ name, pid: process.pid, args, cwd: process.cwd(), env: Object.keys(process.env), input, ...(name === 'agy' && { files: Object.fromEntries(readdirSync('.').map((file) => [file, readFileSync(file, 'utf8')])) }) })}\n`);
+  if (does.isDeaf) process.on('SIGTERM', () => {});
+  if (does.leaves) writeFileSync(does.leaves, String(leftBehind()));
   if (does.dies) process.exit(1);
   if (does.hangs) {
     setInterval(() => {}, 1000);

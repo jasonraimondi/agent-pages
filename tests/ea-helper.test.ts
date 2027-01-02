@@ -107,6 +107,10 @@ test('without his yes only Claude gets work, and a yes holds for one vendor in o
   assert.equal(named(await pick(desk, 'research-web')), 'claude:opus:high', 'it is no yes for google');
   assert.equal(named(await pick(otherDesk, 'research-code')), 'gpt:gpt-6.2-sol:high', 'another desk of the repository has it too');
   assert.equal(named(await pick(bakeryDesk, 'research-code')), 'claude:opus:high');
+  assert.equal((await helper('allow', bakeryDesk, 'openai', '--submission', '4')).code, 0);
+  assert.equal((await helper('allow', desk, 'google', '--submission', '4')).code, 0);
+  assert.equal(named(await pick(desk, 'research-code')), 'gpt:gpt-6.2-sol:high', 'the others stay');
+  assert.equal(named(await pick(bakeryDesk, 'research-code')), 'gpt:gpt-6.2-sol:high');
 });
 
 test('the table picks by kind of work, and a reviewer comes from another family than the builder', async (t) => {
@@ -263,7 +267,7 @@ test('a build by Claude keeps his rules and names the commits that are there', a
 });
 
 test('a refused step, a failure, a used-up plan and an answer in another form are never done', async (t) => {
-  const { run, allow, fakes, settings } = setUp(t);
+  const { run, runs, allow, fakes, settings } = setUp(t);
   await allow('openai', 'google');
   for (const [family, does, status, says] of [
     ['gemini', { refused: true }, 'blocked', /command/],
@@ -294,6 +298,7 @@ test('a refused step, a failure, a used-up plan and an answer in another form ar
     const { code, stderr } = await run('research-code', '--as', 'gemini');
     assert.equal(code, 1);
     assert.match(stderr, /deny/);
+    assert.equal(runs().at(-1).record.status, 'failed');
   }
   assert.equal(fakes.starts().length, before, 'agy never starts without his deny list');
 });
@@ -380,6 +385,101 @@ test('a run can be resumed by the same family for the same kind of work, and a r
   assert.match(asReviewer.stderr, /was a build/);
   assert.match((await resume('0000', 'build')).stderr, /no run/);
   assert.equal(fakes.starts().length, count);
+});
+
+test('a helper that crashed goes on with --resume, and no session gets two helpers at once', async (t) => {
+  const { start, helper, fakes, shop, brief, desk, runs } = setUp(t, { claude: { hangs: true } });
+  const { ended } = start(['run', desk, 'pages', 'build', '--cwd', shop, '--brief', brief]);
+  await until(() => Boolean(runs()[0]?.helper) && fakes.starts().length === 1, true);
+  const { resumeId, command, helper: model } = runs()[0];
+  const resume = ['run', desk, 'pages', 'build', '--brief', brief, '--resume', resumeId];
+  assert.match((await helper(...resume)).stderr, /still runs/);
+  for (const { pid } of [command, model]) process.kill(pid, 'SIGKILL');
+  await ended;
+
+  const two = [start(resume), start(resume)];
+  await until(() => fakes.starts().length, 2);
+  const refused = await Promise.race(two.map(({ ended }) => ended));
+  assert.deepEqual([refused.code, refused.stdout], [1, '']);
+  assert.match(refused.stderr, /still runs/);
+  for (const { child } of two) child.kill('SIGTERM');
+  for (const { ended } of two) await ended;
+  assert.equal(fakes.starts().length, 2);
+});
+
+test('nothing of a helper runs on once its command ends', async (t) => {
+  const { root, run, start, fakes, shop, brief, desk, runs } = setUp(t);
+  const left = join(root, 'left.pid');
+  const pidLeft = () => Number(readFileSync(left, 'utf8'));
+  t.after(() => { try { process.kill(pidLeft(), 'SIGKILL'); } catch {} });
+  const isGone = (pid: number) => { try { process.kill(pid, 0); return false; } catch { return true; } };
+  for (const does of [{}, { dies: true }]) {
+    fakes.set({ claude: { ...does, leaves: left } });
+    await run('research-code');
+    await until(() => isGone(pidLeft()), true);
+  }
+  for (const signals of [1, 2]) {
+    fakes.set({ claude: { hangs: true, isDeaf: true, leaves: left } });
+    const count = fakes.starts().length;
+    const { child, ended } = start(['run', desk, 'pages', 'research-code', '--cwd', shop, '--brief', brief]);
+    await until(() => fakes.starts().length === count + 1 && Boolean(runs().at(-1).helper), true);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const { pid } = runs().at(-1).helper;
+    t.after(() => { try { process.kill(-pid, 'SIGKILL'); } catch {} });
+    const began = Date.now();
+    child.kill('SIGTERM');
+    if (signals === 2) {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      child.kill('SIGTERM');
+    }
+    const { code, found } = await ended;
+    assert.deepEqual([code, found?.status], [143, 'failed'], `${signals} signals`);
+    assert.equal(Date.now() - began < 4_000, signals === 2, 'it gets time to end, until a second signal');
+    await until(() => isGone(pid) && isGone(pidLeft()), true);
+  }
+});
+
+test('a folder of another repository stays closed when git is told of this one, and a helper gets no key and no session of the EA', async (t) => {
+  const { start, allow, fakes, shop, bakery, brief, desk } = setUp(t);
+  await allow('openai');
+  const at = (folder: string, more: NodeJS.ProcessEnv) => start(['run', desk, 'pages', 'research-code', '--cwd', folder, '--brief', brief, '--as', 'gpt'], more).ended;
+  for (const more of [{ GIT_DIR: join(shop, '.git') }, { GIT_DIR: join(shop, '.git'), GIT_COMMON_DIR: join(shop, '.git'), GIT_WORK_TREE: shop }]) {
+    const { code, stderr } = await at(bakery, more);
+    assert.equal(code, 1);
+    assert.match(stderr, /not in the repository of this desk/);
+  }
+  assert.equal(fakes.starts().length, 0);
+  const dropped = ['GIT_DIR', 'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_MESSAGING_SOCKET', 'CLAUDE_CODE_MESSAGING_TOKEN', 'CLAUDE_PID', 'EA_HANDOVER'];
+  const { code } = await at(shop, { ...Object.fromEntries(dropped.map((name) => [name, '1'])), GIT_DIR: join(bakery, '.git'), EA_HANDOVER: '' });
+  assert.equal(code, 0);
+  assert.deepEqual(fakes.starts()[0].env.filter((name) => dropped.includes(name)), []);
+});
+
+test('a reviewer is of the family of the builder only when no other may or can', async (t) => {
+  const { helper, desk, allow, fakes } = setUp(t, { pi: { left: null } });
+  await allow('openai');
+  const review = async (builtBy: string) => named((await helper('pick', desk, 'review', '--built-by', builtBy)).found);
+  assert.equal(await review('claude'), 'gpt:gpt-6.3-astra:high', 'also when its limit is not known');
+  fakes.set({ pi: { left: 3 } });
+  assert.equal(await review('claude'), 'claude:opus:high');
+  await allow('google');
+  fakes.set({ claude: { left: 3 }, pi: { left: 80 }, agy: { left: 3 } });
+  assert.equal(await review('gpt'), 'gpt:gpt-6.3-astra:high', 'Claude in agy stays the last resort');
+});
+
+test('a helper does not begin when the page asked for the desk while its plan was looked up', async (t) => {
+  const { start, allow, desk, shop, brief, fakes } = setUp(t, { agy: { slow: 3 } });
+  await allow('google');
+  const at = new Date().toISOString();
+  const { ended } = start(['run', desk, 'pages', 'research-code', '--cwd', shop, '--brief', brief, '--as', 'gemini'], {
+    AI_AGENT: 'claude-code_2-1-0_agent', CLAUDE_PID: String(process.pid), ANTIGRAVITY_CONVERSATION_ID: '', CODEX_THREAD_ID: '',
+  });
+  await new Promise((resolve) => setTimeout(resolve, 1_500));
+  writeHandover(desk, { h: 1, from: { pid: process.pid, at, terminal: 't1' }, own: true, tokens: 250_000, askedAt: at });
+  const { code, stderr } = await ended;
+  assert.equal(code, 1);
+  assert.match(stderr, /hand this desk over/);
+  assert.equal(fakes.starts().length, 0);
 });
 
 test('ea-page next names who works on what, and a run that stopped without a record until the work starts again', async (t) => {

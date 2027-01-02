@@ -308,8 +308,8 @@ const helperRun = (command: Run['command']): Run =>
 test('an offer is refused while something runs, Herdr is silent, or the note does not hold, and nothing starts', async (t) => {
   for (const [what, [prepare, why]] of Object.entries<[(set: ReturnType<typeof fullEa>, body: Record<string, unknown>) => void, RegExp]>({
     'a helper': [({ terminals }) => { terminals.get('t1')!.records = { a1: { state: 'working', title: 'Fix the menu' }, b: { state: 'done' } }; }, /still runs in it: Fix the menu$/],
-    'a helper of ea-helper': [({ dir }) => writeRun(dir, helperRun({ pid: process.pid, at: ago(0) })), /helpers still work for this desk: gpt on menu$/],
-    'a helper whose command was killed': [({ dir }) => writeRun(dir, { ...helperRun({ pid: 2 ** 30, at: ago(0) }), helper: { pid: process.pid, at: ago(0) } }), /gpt on menu$/],
+    'a helper of ea-helper': [({ dir }) => writeRun(dir, helperRun({ pid: process.pid, at: ago(0) })), /helpers still work for this desk: gpt on menu \(pid \d+\)$/],
+    'a helper whose command was killed': [({ dir }) => writeRun(dir, { ...helperRun({ pid: 2 ** 30, at: ago(0) }), helper: { pid: process.pid, at: ago(0) } }), /gpt on menu \(pid \d+\)$/],
     'a record in another shape': [({ terminals }) => { terminals.get('t1')!.records = ['x']; }, /still runs in it: something$/],
     'a terminal that it started': [({ terminals }) => {
       terminals.set('t2', { address: 't2', status: null, program: 'sleep', labels: {}, parent: 't1' });

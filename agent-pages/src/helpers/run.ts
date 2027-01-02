@@ -25,6 +25,8 @@ import { isBuild } from './table.ts';
 /** How long a helper gets to end by itself once it is told to. */
 const LEAVE_MS = 5_000;
 
+const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
+
 const LIMIT =
   /usage.?limit|(hit|reached) your .*limit|quota|rate.?limit|resource.?exhausted|\b429\b/i;
 
@@ -61,10 +63,8 @@ const untilItEnds = (job: Job, files: Files, onStart: (pid: number) => void) =>
     const child = spawn(program, args, { cwd, env: helperEnv(), stdio, detached: true });
     for (const file of stdio) closeSync(file);
     child.once('error', (err) => resume(Effect.fail(err)));
-    child.once('exit', (code) => resume(Effect.succeed(code)));
     const { pid } = child;
     if (pid === undefined) return;
-    onStart(pid);
     const signalAll = (signal: NodeJS.Signals) => {
       try {
         process.kill(-pid, signal);
@@ -72,15 +72,26 @@ const untilItEnds = (job: Job, files: Files, onStart: (pid: number) => void) =>
         // Nothing of it is left.
       }
     };
+    const killAll = () => signalAll('SIGKILL');
+    // The first signal interrupts the command. Without a listener the next one would end it and leave the helper.
+    const stay = () => {};
+    for (const name of SIGNALS) process.on(name, stay);
+    process.once('exit', killAll);
+    child.once('exit', (code) => {
+      killAll();
+      for (const name of SIGNALS) process.off(name, stay).off(name, killAll);
+      process.off('exit', killAll);
+      resume(Effect.succeed(code));
+    });
+    onStart(pid);
     return Effect.callback<void>((left) => {
-      const force = setTimeout(() => signalAll('SIGKILL'), LEAVE_MS);
-      const end = () => {
+      if (child.exitCode !== null || child.signalCode !== null) return left(Effect.void);
+      for (const name of SIGNALS) process.on(name, killAll);
+      const force = setTimeout(killAll, LEAVE_MS);
+      child.once('exit', () => {
         clearTimeout(force);
-        signalAll('SIGKILL');
         left(Effect.void);
-      };
-      if (child.exitCode !== null || child.signalCode !== null) return end();
-      child.once('exit', end);
+      });
       signalAll('SIGTERM');
     });
   });

@@ -42,11 +42,19 @@ type Harness = {
   read(output: Output): End & { session?: string };
 };
 
+const MOST_OF_STEP = 200;
+
 const asText = (value: unknown) => (typeof value === 'string' ? value : '');
 
 const complaintOf = ({ code, complaint }: Output) =>
   complaint.trim().slice(-500) || `it ended with code ${code} and said nothing`;
 const silent = (output: Output): End => ({ kind: 'error', message: complaintOf(output) });
+
+/** What a refused step was about. What it would have written stays out, because that can hold a secret. */
+function aboutStep(input: unknown): string {
+  const { command, file_path, url } = isRecord(input) ? input : {};
+  return [command, file_path, url].map(asText).join('').slice(0, MOST_OF_STEP);
+}
 
 const claude: Harness = {
   start({ kind, model, cwd, session, isResumed }) {
@@ -95,8 +103,8 @@ const claude: Harness = {
       kind: 'answer',
       answer: found.structured_output,
       text,
-      refused: denials.map(
-        ({ tool_name, tool_input }) => `${asText(tool_name)} ${JSON.stringify(tool_input)}`,
+      refused: denials.map(({ tool_name, tool_input }) =>
+        `${asText(tool_name)} ${aboutStep(tool_input)}`.trim(),
       ),
     };
   },

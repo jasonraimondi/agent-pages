@@ -9,7 +9,7 @@ import { saveYes } from '../helpers/consent.ts';
 import { pick } from '../helpers/pick.ts';
 import { readPlans } from '../helpers/plans.ts';
 import { runHelper } from '../helpers/run.ts';
-import { type Run, runningOn, runsOf, takePlace } from '../helpers/runs.ts';
+import { isRunning, type Run, runningOn, runsOf, stillRuns, takePlace } from '../helpers/runs.ts';
 import {
   BUILDERS,
   type Choice,
@@ -130,8 +130,9 @@ function namedChoice(value: string, kind: Kind): Choice {
 
 /** The run that `--resume` goes on with. The kind stays, so that a builder never reviews its own work. */
 function earlierRun(dir: string, resumeId: string, kind: Kind): Run {
-  const earlier = runsOf(dir).findLast((run) => run.resumeId === resumeId && run.record);
-  if (!earlier) throw new Error(`no run of this desk that has ended has the id ${resumeId}`);
+  const earlier = runsOf(dir).findLast((run) => run.resumeId === resumeId);
+  if (!earlier) throw new Error(`no run of this desk has the id ${resumeId}`);
+  if (isRunning(earlier)) throw stillRuns(resumeId);
   if (earlier.kind !== kind) {
     throw new Error(
       `that run was a ${earlier.kind}, so it goes on as one. Start a fresh helper for a ${kind}`,
@@ -204,8 +205,9 @@ const run: Command = (args) => {
 
     let isTold = false;
     for (;;) {
-      requireDesk(dir);
       const choice = yield* pick({ tenant, kind, builtBy, named }, leftOf, deskDirs());
+      // The page can ask for the desk while a plan is looked up.
+      requireDesk(dir);
       if (choice.waits) {
         if (!isTold) {
           console.error(`it waits for a place on the plan of ${choice.family}: ${choice.reason}`);

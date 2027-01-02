@@ -322,7 +322,7 @@ test('an EA that agreed stays when something speaks against it', async (t) => {
     'a helper of ea-helper': [({ dir }) => writeRun(dir, {
       id: '1', task: 'menu', kind: 'research-code', family: 'gemini', model: 'gemini-4-neon-high', cwd: '/code/shop',
       command: { pid: process.pid, at: new Date().toISOString() }, until: new Date(Date.now() + DAY).toISOString(),
-    }), /helpers still work for this desk: gemini on menu$/],
+    }), /helpers still work for this desk: gemini on menu \(pid \d+\)$/],
     'no label': [({ own }) => { delete own.labels['ea.by']; }, /not show this terminal/],
     'Herdr does not know the terminal': [({ herdr }) => { herdr.instead = ([command]) => (command === 'get' ? silent : undefined); }, /not show this terminal/],
     'an agreement after two hours': [told(new Date(Date.now() - 2 * 60 * 60_000).toISOString()), /did not ask/],

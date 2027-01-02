@@ -40,7 +40,13 @@ function refusalOf(family: Family, kind: Kind, tenant: string): string | undefin
   return `there is no yes of the user for ${vendor} in ${tenantName(tenant)} (ea-helper allow)`;
 }
 
-const weekOf = (plan: Left) => (plan.left === null ? undefined : (plan.week ?? plan.left));
+const weekOf = (plan: Left) => (plan.left === null ? undefined : plan.week);
+
+/** A review goes to the family of the builder only when no other can do it, and to Claude in `agy` last. */
+function lastness(family: Family, kind: Kind, builtBy: Builder | undefined): number {
+  if (kind !== 'review') return 0;
+  return family === 'claude-in-agy' ? 2 : family === builtBy ? 1 : 0;
+}
 
 const PLACES = ['first', 'second', 'third', 'fourth'];
 
@@ -53,7 +59,7 @@ export const pick = Effect.fnUntraced(function* (
   const look = Effect.fnUntraced(function* (choice: Choice, place: number) {
     const refusal = refusalOf(choice.family, kind, tenant);
     if (refusal) return { choice, place, why: refusal, isKnown: true, isFull: false, state: '' };
-    const plan = yield* leftOf(choice.family);
+    const plan = yield* leftOf(choice.family, choice.model);
     const isFull = runningOn(dirs, choice.family).length >= MOST_ON_A_PLAN;
     if (plan.left === null) {
       const state = `what is left of its plan is not known (${plan.why})`;
@@ -73,7 +79,12 @@ export const pick = Effect.fnUntraced(function* (
   const looked = yield* Effect.forEach(table, look);
   const [best] = looked
     .filter(({ why }) => !why)
-    .sort((a, b) => Number(a.isFull) - Number(b.isFull) || Number(b.isKnown) - Number(a.isKnown));
+    .sort(
+      (a, b) =>
+        lastness(a.choice.family, kind, builtBy) - lastness(b.choice.family, kind, builtBy) ||
+        Number(a.isFull) - Number(b.isFull) ||
+        Number(b.isKnown) - Number(a.isKnown),
+    );
   if (!best) {
     const reasons = looked.map(({ choice, why }) => `${choice.family}: ${why}`).join('\n');
     return yield* Effect.fail(new Error(`nobody may have this work now:\n${reasons}`));
