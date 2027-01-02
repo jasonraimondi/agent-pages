@@ -365,7 +365,7 @@ test('requests without the token get nothing', async () => {
 });
 
 test('vetoes of settled decisions come back with the answers', async () => {
-  const dir = join(scratch, 'fleet');
+  const dir = join(scratch, 'veto');
   const escalated = question('scope', {
     escalated: true,
     panel: [
@@ -379,7 +379,7 @@ test('vetoes of settled decisions come back with the answers', async () => {
       { id: 'S1', decision: 'Keep the cache', reason: 'both peers agree' },
       { id: 'S2', decision: 'Drop the retry', reason: 'never fires' },
     ],
-  }), '--topic', 'fleet');
+  }), '--topic', 'veto');
   assert.equal(pushed.code, 0, pushed.stderr);
 
   const late = await run('round', dir, writeRound('f1b.json', {
@@ -389,7 +389,7 @@ test('vetoes of settled decisions come back with the answers', async () => {
   assert.match(late.stdout, /^Added to round 1: /);
 
   const sessions = await (await call('api/sessions')).json();
-  const session = sessions.find((s: { topic: string }) => s.topic === 'fleet').id;
+  const session = sessions.find((s: { topic: string }) => s.topic === 'veto').id;
   const view = await (await call(`api/session?id=${session}`)).json();
   assert.deepEqual(view.rounds[0].settled.map((s: { id: string }) => s.id), ['S1', 'S2', 'S3']);
   assert.equal(view.rounds[0].questions[0].panel[1].confidence, 'low');
