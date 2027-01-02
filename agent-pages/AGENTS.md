@@ -35,11 +35,16 @@ The header and Settings ask `api/usage` only while visible. One server shares th
 
 ### Counting uses (`src/telemetry/`)
 
-`server.ts` gives each finished request that is in `COUNTED` of `features.ts` to `record`, and `sending.ts` sends it as an OTLP log. `serve.ts` passes no `record`, so for now only the server of a test counts.
+`server.ts` gives each finished request that is in `COUNTED` of `features.ts` to the `Telemetry` of `telemetry.ts`. That holds the switch of the settings, and `sending.ts` sends each use as an OTLP log to the OpenObserve of the user. The switch is off at first, and then nothing is kept, read or sent.
 
 - A new route goes into `COUNTED`, or into `NOT_COUNTED` of `tests/agent-pages-routes.test.ts` when a page or an agent asks it by itself. That test finds the routes of `server.ts`, `slack/` and `later/` by their `rest === '…'` and `case 'GET …'`, so keep those forms.
 - A `Use` holds names from fixed lists and numbers, never a text, title, path, id or address. What only a handler knows goes in through a `note…` function of `counting.ts`. A new feature or field also needs its line in `tests/agent-pages-telemetry.test.ts`, which lists by itself what may leave and has to use every feature.
 - Build the request in `sending.ts` and not with `OtlpLogger` or `OtlpResource.fromConfig` of Effect: those add what `OTEL_RESOURCE_ATTRIBUTES` holds.
+- `~/.cache/grill-page/telemetry.json` holds the switch and the address, and only a page sets them. The server reads it once, when it starts. The press that turns it on names the address that the page shows, and the field is fixed while it is on, so no sign-in goes to an address that he did not press for. Whoever has the address of the pages can press too.
+- A `Run` is everything that belongs to one address: the waiting records, the sign-in and what came of them. Each press ends it, so nothing of it reaches the next address. Keep such state nowhere else.
+- `bin/secret AGENT_PAGES_TELEMETRY_AUTH` reads the sign-in at the first record after a start or a press, without a press of its own. It is the whole Authorization header. One that is missing, has another form or is refused is forgotten, and read again at a record 10 minutes later at the earliest, or after a press. It goes into no answer, file, log or message. `deny` rules in the `claude/settings.json` of dotfiles keep a Claude agent from fetching it in the usual ways.
+- The server follows no redirect, and no message repeats an address that it refuses, because a sign-in can be in it.
+- In a test, `AGENT_PAGES_TELEMETRY_SECRET` names the program that prints the sign-in, and `startPages` sets it to none. `tests/fake-store.ts` has the store and the program.
 
 ### Saved files
 
@@ -136,7 +141,7 @@ A change to focus, the caret, scrolling, or what a page does when a request fail
 
 The server tells open tabs of changed page files with the next keepalive or stream, but not while its own code differs from the checkout: such files can need the server that replaces it. A tab then reloads by itself, or shows "Update available" and leaves the reload to the user if the caret is in a text field or a file picker is open at that moment, or `isDirty` says that a reload would lose something.
 
-`settings.html` is no `Page`: the server sends it at `settings`, the gear in the header that `web/shell/Header.view.tsx` draws leads to it, and it has no tab. `settings.mjs` reads and writes what it sets, which each browser keeps in `localStorage`. The page has one group for each reach: this repository, all repositories, this browser. Only the heading of a group says how far its settings reach, so a new setting goes into the group that is true for it and does not repeat that. Three choices count on every device, so the server keeps them: Tickets and Slack, each for one tenant (`linear.json` and `slack.json`), and whether the server also ends the old session of an EA that the user started, for all desks (`~/.cache/grill-page/close-old.json`). It leaves such a session alone unless the log surely has nothing from the user since the handover: `isOfUser` in `ea/memory.ts` counts every entry as his that Claude Code does not mark as its own.
+`settings.html` is no `Page`: the server sends it at `settings`, the gear in the header that `web/shell/Header.view.tsx` draws leads to it, and it has no tab. `settings.mjs` reads and writes what it sets, which each browser keeps in `localStorage`. The page has one group for each reach: this repository, all repositories, this browser. Only the heading of a group says how far its settings reach, so a new setting goes into the group that is true for it and does not repeat that. Four choices count on every device, so the server keeps them: Tickets and Slack, each for one tenant (`linear.json` and `slack.json`), whether uses are counted (`telemetry.json`), and whether the server also ends the old session of an EA that the user started, for all desks (`~/.cache/grill-page/close-old.json`). It leaves such a session alone unless the log surely has nothing from the user since the handover: `isOfUser` in `ea/memory.ts` counts every entry as his that Claude Code does not mark as its own.
 
 ## Notifications
 

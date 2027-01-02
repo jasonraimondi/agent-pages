@@ -30,6 +30,7 @@ const COUNTED = {
   'POST slack/api/start': 'slack.start',
   'POST api/attention/focus': 'blocked.focus',
   'POST api/tenants/order': 'repositories.reorder',
+  'POST api/telemetry': 'counting.on',
 } as const;
 
 export type Feature = (typeof COUNTED)[keyof typeof COUNTED];

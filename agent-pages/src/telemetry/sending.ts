@@ -1,4 +1,5 @@
 import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
 import * as FetchHttpClient from 'effect/http/FetchHttpClient';
 import * as HttpBody from 'effect/http/HttpBody';
 import * as Layer from 'effect/Layer';
@@ -11,12 +12,41 @@ import type { Use } from './features.ts';
 
 const ANSWER_MS = 5_000;
 
+/** What the store said to a request. `lost` is one that it took without keeping every record, and `silent` no answer. */
+export type Answer =
+  | { kind: 'sent' | 'lost' | 'refused' | 'moved' | 'silent' }
+  | { kind: 'failed'; status: number };
+
+function answerOf({ ok, status }: Response): Answer {
+  if (ok) return { kind: 'sent' };
+  if (status === 401 || status === 403) return { kind: 'refused' };
+  return status >= 300 && status < 400 ? { kind: 'moved' } : { kind: 'failed', status };
+}
+
 /** Ends also an answer that stops halfway, which a limit on the wait for its first byte would not. */
-const boundedFetch: typeof fetch = (input, init) => {
-  const late = AbortSignal.timeout(ANSWER_MS);
-  const signal = init?.signal ? AbortSignal.any([init.signal, late]) : late;
-  return fetch(input, { ...init, redirect: 'manual', signal });
-};
+const boundedFetch =
+  (ended: AbortSignal, onAnswer: (answer: Answer) => void): typeof fetch =>
+  async (input, init) => {
+    const signals = [ended, AbortSignal.timeout(ANSWER_MS), ...(init?.signal ? [init.signal] : [])];
+    const tell = (answer: Answer) => {
+      if (!ended.aborted) onAnswer(answer);
+    };
+    try {
+      const signal = AbortSignal.any(signals);
+      const res = await fetch(input, { ...init, redirect: 'manual', signal });
+      tell(answerOf(res));
+      return res;
+    } catch (err) {
+      tell({ kind: 'silent' });
+      throw err;
+    }
+  };
+
+/** OpenObserve answers 200 also when it drops records, and says so only in the body. */
+function rejectedIn(body: Uint8Array): number {
+  const { partialSuccess } = JSON.parse(new TextDecoder().decode(body));
+  return Number(partialSuccess?.rejectedLogRecords ?? 0);
+}
 
 /** Names each field by itself, so that one that a caller adds to a use does not go out. */
 function recordOf({ feature, outcome, ms, at, mode, counts }: Use): LogRecord {
@@ -55,11 +85,25 @@ const requestOf = (uses: Use[]): LogsData => ({
   ],
 });
 
-/** Gives what sends each use to the store at `url`, every `everyMs`. What the store does not take is lost. */
-export function sendUses(url: string, everyMs = 5_000): (use: Use) => void {
+type Options = {
+  everyMs?: number;
+  headers?: Record<string, string>;
+  onAnswer?: (answer: Answer) => void;
+};
+
+/**
+ * Sends each use that `push` gets to the store at `url`, every `everyMs`. What the store does not take is lost, and so is
+ * what waits at `end`.
+ */
+export function sendUses(
+  url: string,
+  { everyMs = 5_000, headers, onAnswer = () => {} }: Options = {},
+): { push: (use: Use) => void; end: () => void } {
+  const ended = new AbortController();
+  const scope = Scope.makeUnsafe();
   const { push } = OtlpExporter.make({
     url,
-    headers: undefined,
+    headers,
     label: 'agent-pages',
     exportInterval: everyMs,
     maxBatchSize: 1_000,
@@ -68,14 +112,25 @@ export function sendUses(url: string, everyMs = 5_000): (use: Use) => void {
       HttpBody.text(JSON.stringify(requestOf(uses)), 'application/json'),
       Effect.void,
     ],
+    partialSuccess: (body) => {
+      if (rejectedIn(body) > 0 && !ended.signal.aborted) onAnswer({ kind: 'lost' });
+      return { rejected: 0, message: '' };
+    },
     shutdownTimeout: 0,
   }).pipe(
     Effect.provide(Layer.merge(FetchHttpClient.layer, OtlpExporter.layerFlusher)),
-    Effect.provideService(FetchHttpClient.Fetch, boundedFetch),
+    Effect.provideService(FetchHttpClient.Fetch, boundedFetch(ended.signal, onAnswer)),
     // The messages of the exporter hold the address of the store.
     Effect.provideService(Logger.CurrentLoggers, new Set()),
-    Effect.provideService(Scope.Scope, Scope.makeUnsafe()),
+    Effect.provideService(Scope.Scope, scope),
     Effect.runSync,
   );
-  return push;
+  return {
+    push,
+    end() {
+      // First, because closing the scope still begins a request with what waits.
+      ended.abort();
+      Effect.runFork(Scope.close(scope, Exit.void));
+    },
+  };
 }

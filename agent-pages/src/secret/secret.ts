@@ -6,6 +6,9 @@ import { tied } from '../child.ts';
 
 const READ_MS = 10_000;
 
+/** Prints the real keys. */
+export const secretProgram = join(import.meta.dirname, '..', '..', '..', 'bin', 'secret');
+
 /** Where a service answers, and the program that prints the key for it. Without a program there is no key. */
 export type Endpoint = { url: string; program: string | undefined };
 
@@ -17,7 +20,7 @@ export function endpointOf(service: 'LINEAR' | 'SLACK', address: string): Endpoi
   const url = process.env[`AGENT_PAGES_${service}_URL`];
   return url
     ? { url, program: process.env[`AGENT_PAGES_${service}_SECRET`] }
-    : { url: address, program: join(import.meta.dirname, '..', '..', '..', 'bin', 'secret') };
+    : { url: address, program: secretProgram };
 }
 
 /** Runs a program with the name of a secret. It gives what the program printed, or nothing for whatever goes wrong. */
