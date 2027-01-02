@@ -276,9 +276,10 @@ export const submit = Effect.fnUntraced(function* (
         left: afterSubmit(desk, brief, { n, at, keys, hasNote: true }),
       };
     });
-    if (!ready) return;
+    if (!ready) return undefined;
     if (yield* storeSubmission(dir, ready.n, ready.stored)) {
-      return yield* writeDesk(dir, ready.left);
+      yield* writeDesk(dir, ready.left);
+      return ready.stored.submission;
     }
   }
 });
