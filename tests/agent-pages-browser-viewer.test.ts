@@ -5,7 +5,7 @@ import type { Browser, Page } from 'playwright';
 import { MP4, wav } from './media-files.ts';
 import { action, chrome, question, startPages, until, workstream } from './page-harness.ts';
 import { png } from './picture-files.ts';
-import { attach, closesOnlyBeside, files, isOpen, leavesHistoryAlone, NOTES } from './viewer-files.ts';
+import { attach, closesOnlyBeside, files, isOpen, leavesHistoryAlone, NOTES, tellsUses } from './viewer-files.ts';
 import { fault, openPage, texts } from './webkit-harness.ts';
 
 let browser: Browser;
@@ -158,6 +158,7 @@ describe('the viewer of pictures, videos and sounds', { concurrency: 3, skip: !c
 
   test('only a press that begins and ends beside the picture or player closes it', (t) => closesOnlyBeside(t, browser));
   test('Back closes it alone, and no way to close it leaves a step behind', (t) => leavesHistoryAlone(t, browser));
+  test('the viewer and Next are counted once per use while the counting is on, and a server that fails or hangs there changes nothing', (t) => tellsUses(t, browser));
 
   test('a finger that drags the slider of a player and ends beside it leaves it open', async (t) => {
     const pages = await startPages(t);

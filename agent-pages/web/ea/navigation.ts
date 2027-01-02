@@ -1,6 +1,7 @@
 import { conflicts, nextWaiting, shownWorkstream } from '../../answer.mjs';
 import { isOnTop } from './conversation-types.ts';
 import { holdStill, scrollBehavior } from '../shared/place.ts';
+import { tellUse } from '../shared/uses.ts';
 import { $, draw, returnToPlace } from './desk.ts';
 import { unfold } from './folds.ts';
 import { talk } from './messages.ts';
@@ -143,6 +144,7 @@ export function goToNext() {
       0,
     ),
   );
+  tellUse('brief.next');
 }
 
 function goToItem({ key }: { key: string }) {

@@ -1,5 +1,6 @@
 import { createElement } from 'react';
 import { render } from '../shared/render.tsx';
+import { followUses } from '../shared/uses.ts';
 import { rootUrl } from './root.ts';
 import { announce } from './clipboard.ts';
 import { drag, wireTenants } from './drag.ts';
@@ -216,6 +217,7 @@ export async function refreshPages() {
     return;
   }
   if (seq !== refreshSeq) return;
+  followUses(pagesRes);
   if (isSaving()) sawRefreshWhileSaving = true;
   const keepOrder = savingAtStart || isSaving() || genAtStart !== orderGen;
   // The grill page is at the root, which every other address starts with too.

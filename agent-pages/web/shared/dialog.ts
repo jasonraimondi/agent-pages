@@ -2,6 +2,7 @@ import type { MouseEvent } from 'react';
 import { createElement } from 'react';
 import { render } from './render.tsx';
 import { playing } from './players.ts';
+import { tellUse } from './uses.ts';
 import { Viewer, type Kind } from './Viewer.tsx';
 
 type OpenViewer = { dialog: HTMLDialogElement; opener: HTMLAnchorElement; isLeaving?: boolean };
@@ -75,4 +76,5 @@ export function view(e: MouseEvent<HTMLAnchorElement>, kind: Kind, label: string
   dialog.showModal();
   dialog.querySelector<HTMLButtonElement>('.bar button')?.focus();
   history.pushState({ ...history.state, isViewer: true }, '');
+  tellUse('viewer.open');
 }
