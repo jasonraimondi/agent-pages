@@ -4,6 +4,7 @@ import * as Clock from 'effect/Clock';
 import * as Effect from 'effect/Effect';
 import { eaOf, isUsedSince, readMemory } from '../../ea/memory.ts';
 import { formatWaiter, isSuspended, liveWaiters, matchesWaiter } from '../../waiter.ts';
+import { busyHelpers } from '../helpers/runs.ts';
 import { Herdr, isOwn, startedAfter } from '../herdr/herdr.ts';
 import { canAgree, endTerminal, requireQuiet } from '../launching/closing.ts';
 import { changed, Desks, isoNow, type LaunchDesk, refuse } from '../launching/desks.ts';
@@ -294,6 +295,8 @@ export const offer = Effect.fnUntraced(function* (
   if (!(file.mtimeMs > Date.parse(askedAt))) {
     return yield* refuse('the note is older than the request, so write what holds now');
   }
+  const busy = busyHelpers(dir);
+  if (busy) return yield* refuse(busy);
   const deadline = (yield* Clock.currentTimeMillis) + settleMs;
   const untilQuiet: Effect.Effect<unknown, Error, Herdr> = Effect.catch(
     requireQuiet(from.terminal),

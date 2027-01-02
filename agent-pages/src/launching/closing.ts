@@ -6,6 +6,7 @@ import { shellQuote } from '../../unread.ts';
 import { liveWaiters } from '../../waiter.ts';
 import { newestOf } from '../handover/record.ts';
 import { isUnderWay, stageOf } from '../handover/stages.ts';
+import { busyHelpers } from '../helpers/runs.ts';
 import { Herdr, isOwn } from '../herdr/herdr.ts';
 import { changed, Desks, isoNow, refuse } from './desks.ts';
 import { askPath, lastChange, readLaunch, toldPath, writeLaunch } from './record.ts';
@@ -112,6 +113,8 @@ export const close = Effect.fnUntraced(function* (id: string, terminal: unknown)
   if (!isOwn(yield* (yield* Herdr).terminal(address), id)) {
     return yield* refuse('Herdr does not show this terminal as one that the page started');
   }
+  const busy = busyHelpers(dir);
+  if (busy) return yield* refuse(busy);
   yield* requireQuiet(address);
   if (!(lastChange(dir) <= Date.parse(told.at)) || !isIdle(dir)) {
     return yield* refuse('something changed on the desk');
