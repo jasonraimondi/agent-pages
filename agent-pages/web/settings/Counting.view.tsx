@@ -66,6 +66,7 @@ export function CountingView({
         It is your OpenObserve, with /api/ and the name of the organization at the end, and can be
         changed while the switch is off. The pages read the sign-in from 1Password: the field{' '}
         {field} of the item dotfiles in the vault Agents.
+        {/^http:/i.test(address) && ' With http://, others on the way can read that sign-in.'}
       </p>
       <div role="status">
         {isWrong ? (

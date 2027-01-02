@@ -83,6 +83,7 @@ function isDelivery(x: unknown): x is Delivery {
       return typeof x.at === 'number' && typeof x.status === 'number';
     case 'sent':
     case 'lost':
+    case 'foreign':
     case 'refused':
     case 'moved':
     case 'silent':

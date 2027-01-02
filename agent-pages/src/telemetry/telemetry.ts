@@ -100,7 +100,8 @@ class Run {
 
   #note(answer: Answer): void {
     if (answer.kind === 'refused') return this.#pause(answer);
-    if (answer.kind === 'sent') this.delivery = { ...answer, at: Date.now() };
+    if (answer.kind === 'sent' || answer.kind === 'lost')
+      this.delivery = { ...answer, at: Date.now() };
     else this.#fail(answer);
   }
 

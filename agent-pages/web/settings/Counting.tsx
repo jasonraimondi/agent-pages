@@ -20,6 +20,8 @@ function reasonOf({ delivery }: CountingState) {
   switch (delivery?.kind) {
     case 'silent':
       return 'no answer from the store.';
+    case 'foreign':
+      return 'what answered is no store. Check the address, and whether something asks for a login before it.';
     case 'refused':
       return `the store refused the sign-in. ${COPY} Save it in that field. ${AGAIN}`;
     case 'unreadable':
@@ -39,7 +41,7 @@ function stateOf(counting: CountingState | null) {
   if (!counting) return { text: 'Loading…' };
   const { on, delivery } = counting;
   if (!on || !delivery) return { text: 'Nothing is sent.' };
-  if (delivery.kind === 'waiting') return { text: 'Nothing was sent yet.' };
+  if (delivery.kind === 'waiting') return { text: 'Waiting for the next use.' };
   if (delivery.kind === 'sent') return { text: `Last sent: ${time(delivery.at)}.` };
   if (delivery.kind === 'lost') {
     return { text: `The store dropped something at ${time(delivery.at)}.`, isWrong: true };

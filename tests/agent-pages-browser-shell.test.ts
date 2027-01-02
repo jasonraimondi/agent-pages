@@ -1141,6 +1141,35 @@ describe('what all pages share in a browser', { concurrency: 4, skip: !chrome &&
     assert.equal(await page.eval(() => document.documentElement.outerHTML.includes('bWFy')), false);
   });
 
+  test('a press of the switch for uses that fails says so until it is saved, and one whose reply is lost does not', async (t) => {
+    const signIn = fakeSignIn(t);
+    signIn.lock();
+    const store = await fakeStore(t);
+    const pages = await startPages(t, signIn.env);
+    const page = await browser.page(t, await pages.brief('usage-press', workstream('a', decision)));
+    const state = async () => (await page.texts('#counting [role=status]')).join('');
+    await page.click('#header-icons a[aria-label=Settings]');
+    await until(state, 'Nothing is sent.');
+    await page.click('#counting-address');
+    await page.type(store.url);
+
+    const lost = page.fault('api/telemetry', 'lost-reply');
+    await page.click('#counting-on');
+    await lost.hit();
+    await until(state, 'Waiting for the next use.');
+
+    const refused = page.fault('api/telemetry', 500);
+    await page.click('#counting-on');
+    await refused.hit();
+    await until(state, 'Not saved: refused.');
+    const before = await page.eval(() => performance.getEntriesByType('resource').filter((e) => e.name.endsWith('api/telemetry')).length);
+    await until(async () => (await page.eval(() => performance.getEntriesByType('resource').filter((e) => e.name.endsWith('api/telemetry')).length)) > before + 2, true);
+    assert.equal(await state(), 'Not saved: refused.', 'the page asked again and kept the reason');
+    await page.click('#counting-on');
+    await until(state, 'Nothing is sent.');
+    signIn.unlock();
+  });
+
   test('a late answer about Tickets moves no other setting', async (t) => {
     const pages = await startPages(t);
     const page = await browser.page(t, await pages.brief('late-settings', workstream('a', decision)));

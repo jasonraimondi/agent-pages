@@ -12,13 +12,23 @@ import type { Use } from './features.ts';
 
 const ANSWER_MS = 5_000;
 
-/** What the store said to a request. `lost` is one that it took without keeping every record, and `silent` no answer. */
+/** What came back. `lost` is from a store that did not keep every record, `foreign` from no store, and `silent` no answer. */
 export type Answer =
-  | { kind: 'sent' | 'lost' | 'refused' | 'moved' | 'silent' }
+  | { kind: 'sent' | 'lost' | 'foreign' | 'refused' | 'moved' | 'silent' }
   | { kind: 'failed'; status: number };
 
-function answerOf({ ok, status }: Response): Answer {
-  if (ok) return { kind: 'sent' };
+/** OpenObserve answers 200 also when it drops records, and so does a login page in front of it. Only the body tells. */
+function answerIn(body: string): Answer {
+  try {
+    const { partialSuccess } = JSON.parse(body);
+    return { kind: Number(partialSuccess?.rejectedLogRecords ?? 0) > 0 ? 'lost' : 'sent' };
+  } catch {
+    return { kind: 'foreign' };
+  }
+}
+
+function answerOf({ ok, status }: Response, body: string): Answer {
+  if (ok) return answerIn(body);
   if (status === 401 || status === 403) return { kind: 'refused' };
   return status >= 300 && status < 400 ? { kind: 'moved' } : { kind: 'failed', status };
 }
@@ -34,19 +44,15 @@ const boundedFetch =
     try {
       const signal = AbortSignal.any(signals);
       const res = await fetch(input, { ...init, redirect: 'manual', signal });
-      tell(answerOf(res));
-      return res;
+      const body = await res.text();
+      tell(answerOf(res, body));
+      // Without the other headers, because a long `Retry-After` would stop the sending for as long.
+      return new Response(body || null, { status: res.status });
     } catch (err) {
       tell({ kind: 'silent' });
       throw err;
     }
   };
-
-/** OpenObserve answers 200 also when it drops records, and says so only in the body. */
-function rejectedIn(body: Uint8Array): number {
-  const { partialSuccess } = JSON.parse(new TextDecoder().decode(body));
-  return Number(partialSuccess?.rejectedLogRecords ?? 0);
-}
 
 /** Names each field by itself, so that one that a caller adds to a use does not go out. */
 function recordOf({ feature, outcome, ms, at, mode, counts }: Use): LogRecord {
@@ -112,10 +118,6 @@ export function sendUses(
       HttpBody.text(JSON.stringify(requestOf(uses)), 'application/json'),
       Effect.void,
     ],
-    partialSuccess: (body) => {
-      if (rejectedIn(body) > 0 && !ended.signal.aborted) onAnswer({ kind: 'lost' });
-      return { rejected: 0, message: '' };
-    },
     shutdownTimeout: 0,
   }).pipe(
     Effect.provide(Layer.merge(FetchHttpClient.layer, OtlpExporter.layerFlusher)),
