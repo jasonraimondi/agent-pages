@@ -71,6 +71,12 @@ export class Launcher {
     return Effect.runPromise(this.#with(look(id)));
   }
 
+  /** Whether Herdr says that the agent in a terminal waits on a prompt. */
+  async isBlocked(terminal: string): Promise<boolean> {
+    const found = await Effect.runPromise(this.#herdr.terminal(terminal));
+    return found?.status === 'blocked';
+  }
+
   /** Starts an EA for a desk unless one is open, or can be. */
   start(id: string): Promise<EaState> {
     return this.#inTurn(id, start(id));
