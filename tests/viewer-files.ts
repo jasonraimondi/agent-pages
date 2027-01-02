@@ -6,10 +6,11 @@ import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { Browser, Page } from 'playwright';
+import { fakeSignIn, fakeStore } from './fake-store.ts';
 import { MP4, wav } from './media-files.ts';
-import { question, startPages, until, workstream } from './page-harness.ts';
+import { focused, question, startPages, until, workstream } from './page-harness.ts';
 import { png } from './picture-files.ts';
-import { openPage, texts } from './webkit-harness.ts';
+import { fault, openPage, texts } from './webkit-harness.ts';
 
 export const NOTES = '[id="a/b/notes"]';
 
@@ -163,4 +164,73 @@ export async function leavesHistoryAlone(t: TestContext, browser: Browser) {
     await go(-1);
     await until(state, [before, 0]);
   }
+}
+
+/** The viewer and Next, which only the browser sees, are told once per use while the counting is on, and a server that fails or hangs there changes nothing. */
+export async function tellsUses(t: TestContext, browser: Browser) {
+  const store = await fakeStore(t);
+  const pages = await startPages(t, fakeSignIn(t).env, join(import.meta.dirname, 'counted-pages.ts'));
+  const asked = { ...question('b'), context: [files(t).picture('After', 400, 300)] };
+  const url = await pages.brief('desk', workstream('a', { questions: [asked, question('c')] }));
+  const [page, grill] = [await openPage(t, browser, url, 'desktop'), await openPage(t, browser, await pages.round('grill', { questions: [asked] }), 'desktop')];
+  const told: string[] = [];
+  for (const open of [page, grill]) {
+    open.on('request', (req) => {
+      const [, name] = /\/api\/uses\/(.*)$/.exec(req.url()) ?? [];
+      if (name) told.push(`${req.method()} ${name} ${req.postData() ?? ''}`.trim());
+    });
+  }
+  const turn = async (on: boolean) => {
+    const heard = [page, grill].map((open) => open.waitForResponse((res) => res.url().endsWith('/api/pages') && Boolean(res.headers().link) === on));
+    const res = await fetch(new URL('../../api/telemetry', url), { method: 'POST', headers: { origin: new URL(url).origin }, body: JSON.stringify({ on, address: store.url }) });
+    assert.equal(res.status, 200);
+    await Promise.all(heard);
+    // The page reads the answer a moment after it came.
+    await sleep(SETTLE_MS);
+  };
+  const look = async (open: Page) => {
+    await open.locator('.picture a').click();
+    await until(() => isOpen(open), true);
+    await open.keyboard.press('Escape');
+    await until(() => isOpen(open), false);
+  };
+  const next = async () => {
+    await page.locator('.next-open').click();
+    await until(async () => /^a\/[bc]\/summary$/.test(await page.evaluate(focused) ?? ''), true);
+  };
+  const arrived = () => store.arrived.flatMap(({ body }) => JSON.parse(body).resourceLogs[0].scopeLogs[0].logRecords).map(({ body }) => body.stringValue);
+
+  await look(page);
+  await next();
+  assert.deepEqual(told, [], 'off at first');
+
+  await turn(true);
+  await look(page);
+  await next();
+  await look(grill);
+  const each = ['viewer.open', 'brief.next', 'viewer.open'];
+  await until(() => arrived(), ['counting.on', ...each]);
+  await sleep(SETTLE_MS);
+  assert.deepEqual(arrived(), ['counting.on', ...each]);
+  assert.deepEqual(told, each.map((name) => `POST ${name}`));
+
+  const before = await texts(page, 'body');
+  for (const outcome of [500, 'lost-request', 'hold'] as const) {
+    const broken = await fault(page, 'api/uses/', outcome, 2);
+    const gaveUp = outcome === 'hold' && page.waitForEvent('requestfailed', (req) => req.url().includes('/api/uses/'));
+    await look(page);
+    await next();
+    await broken.hit();
+    await gaveUp;
+    await broken.end();
+  }
+  assert.deepEqual(await texts(page, 'body'), before, 'the page tells nobody of it');
+  assert.equal(told.length, 9);
+
+  await turn(false);
+  await look(page);
+  await next();
+  await sleep(SETTLE_MS);
+  assert.equal(told.length, 9, 'off again');
+  assert.deepEqual(arrived(), ['counting.on', ...each]);
 }
