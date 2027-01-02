@@ -204,10 +204,11 @@ The tab "Later" (`later/`) shows in every tenant and always has the same list, w
 
 The page "Notebook" reads the notebook at `$AI_NOTEBOOK_PATH` and writes nothing. These rules hold there:
 
-- Every path of a request goes through `Vault.#find`, which follows the links of the file system before it compares, so nothing outside the notebook, hidden in it, or of a type that is not in `OPENS` leaves the server.
+- Every path of a request goes through `Vault.#find`, which follows the links of the file system before it compares, so nothing outside the notebook, hidden in it, in its folder `_bulk`, or of a type that is not in `OPENS` leaves the server.
 - A note is untrusted. Its file goes out as JSON and is drawn as text and elements that `noteBlocks` of `message.mjs` makes. A picture is a link, because loading one tells its server who reads, and a link to a file gets an address only when the server found the file.
 - Only `noteBlocks` reads headings, tables, quotes and links between files. `blocks` leaves those marks in a message of an agent.
-- The index of names and times is made again at most every 10 seconds, when a request needs it, and leaves out `_bulk`, which is more than ten times as large as the rest. A folder in `_bulk` is read when it is opened.
+- The index of names and times is made again at most every 10 seconds, when a request needs it, and leaves out `_bulk`.
+- The folder `_bulk` at the top does not exist for this page, because it holds raw captures and whoever has the secret address can read what the page shows. It is in no list, a link or picture that leads there is dead, and a request for it, in any spelling or through a link of the file system, gets the same 404 as a path to nothing. The pages of a desk read their own files in `_bulk` and do not go through `Vault`.
 
 ## Stars (`ea/stars.ts`)
 

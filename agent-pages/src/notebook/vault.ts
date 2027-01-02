@@ -11,9 +11,8 @@ const OPENS = new Set(
 );
 const MAX_SHOWN = 400_000;
 const MAX_ROWS = 500;
-const MAX_BULK_LINKS = 500;
 const INDEX_MS = 10_000;
-/** Raw files, far too many to index. A folder in it is read when it is opened. */
+/** Raw captures, which whoever has the secret address must not read. For the page this folder does not exist. */
 const BULK = '_bulk';
 const DATED = /^\d{4}-\d{2}-\d{2}/;
 
@@ -38,6 +37,10 @@ type Index = {
 };
 
 const isShown = (name: string) => name !== '' && !name.startsWith('.');
+/** In any case of its letters, because the file system of macOS ignores that. */
+const isBulk = (path: string) => path.split(sep)[0].toLowerCase() === BULK;
+const isReadable = (path: string) =>
+  path === '' || (path.split(sep).every(isShown) && !isBulk(path));
 const isNote = (path: string) => path.endsWith('.md');
 const canOpen = (path: string) => OPENS.has(extname(path).toLowerCase());
 const nameKey = (path: string) => posix.basename(path).toLowerCase().replace(/\.md$/, '');
@@ -51,7 +54,7 @@ async function indexOf(root: string): Promise<Index> {
     await Promise.all(
       entries.map(async (entry) => {
         const path = folder ? `${folder}/${entry.name}` : entry.name;
-        if (!isShown(entry.name) || path === BULK) return;
+        if (!isReadable(path)) return;
         if (entry.isDirectory()) return walk(path);
         const info = entry.isFile() && (await stat(join(root, path)).catch(() => null));
         if (info) index.files.set(path, { birth: info.birthtimeMs, modified: info.mtimeMs });
@@ -93,7 +96,7 @@ function sorted(rows: Row[], sort: Filter['sort'], { updated }: Index): Rows {
   return { rows: rows.slice(0, MAX_ROWS), total: rows.length };
 }
 
-/** Reads the notebook below one folder, and nothing outside of it or hidden in it. */
+/** Reads the notebook below one folder, and nothing outside of it, hidden in it or in `_bulk`. */
 export class Vault {
   readonly root: string;
   #index: Promise<Index> | undefined;
@@ -116,24 +119,26 @@ export class Vault {
     return this.#index;
   }
 
-  /** Follows every link of a path first, because one in the notebook can lead out of it or to a hidden file. */
-  async #find(path: string): Promise<{ real: string; isFolder: boolean; size: number }> {
-    if (path !== '' && !path.split('/').every(isShown)) throw missing();
+  /** Follows every link of a path first, because one in the notebook can lead out of it or to what is not shown. */
+  async #find(
+    path: string,
+  ): Promise<{ real: string; inside: string; isFolder: boolean; size: number }> {
+    if (!isReadable(path)) throw missing();
     try {
       const root = await realpath(this.root);
       const real = await realpath(join(root, path));
       const inside = relative(root, real);
-      if (inside !== '' && !inside.split(sep).every(isShown)) throw missing();
+      if (!isReadable(inside)) throw missing();
       const info = await stat(real);
       if (!info.isDirectory() && !info.isFile()) throw missing();
-      return { real, isFolder: info.isDirectory(), size: info.size };
+      return { real, inside, isFolder: info.isDirectory(), size: info.size };
     } catch {
       throw missing();
     }
   }
 
   async folder(path: string, filter: Filter): Promise<Rows> {
-    const { real, isFolder } = await this.#find(path);
+    const { real, inside, isFolder } = await this.#find(path);
     if (!isFolder) throw missing();
     const index = await this.#files();
     const passed = passing(index, filter);
@@ -141,7 +146,7 @@ export class Vault {
       (await readdir(real, { withFileTypes: true })).map(async (entry): Promise<Row[]> => {
         const { name } = entry;
         const at = path ? `${path}/${name}` : name;
-        if (!isShown(name) || (passed && !passed.has(at))) return [];
+        if (!isReadable(join(inside, name)) || (passed && !passed.has(at))) return [];
         if (entry.isDirectory()) return [{ path: at, name, isFolder: true, canOpen: true }];
         if (entry.isFile()) return [{ path: at, name, isFolder: false, canOpen: canOpen(name) }];
         const target = await this.#find(at).catch(() => null);
@@ -153,7 +158,6 @@ export class Vault {
     return sorted(rows.flat(), filter.sort, index);
   }
 
-  /** Every file but those of `_bulk`. */
   async flat(filter: Filter): Promise<Rows> {
     const index = await this.#files();
     const passed = passing(index, filter);
@@ -194,23 +198,12 @@ export class Vault {
       const found = this.#named(from, target.trim(), index);
       if (found) wiki[target.trim()] = found;
     }
-    const inBulk = new Map<string, string[]>();
     for (const [, linked, code] of text.matchAll(/\]\(([^()\s#]+)|`([^`\s]+)`/g)) {
       const target = linked ?? code;
       if (code && !code.includes('/')) continue;
-      const paths = this.#pathsOf(from, target);
-      const found = paths.find((path) => index.updated.has(path));
+      const found = this.#pathsOf(from, target).find((path) => index.updated.has(path));
       if (found) files[target] = index.files.has(found) ? found : `${found}/`;
-      else if (inBulk.size < MAX_BULK_LINKS) {
-        const bulk = paths.filter((path) => path.startsWith(`${BULK}/`));
-        if (bulk.length) inBulk.set(target, bulk);
-      }
     }
-    for (const [target, paths] of inBulk)
-      for (const path of paths) {
-        const found = await this.#find(path).catch(() => null);
-        if (found) files[target] ??= found.isFolder ? `${path}/` : path;
-      }
     return { wiki, files };
   }
 

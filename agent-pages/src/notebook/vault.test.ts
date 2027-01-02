@@ -113,6 +113,84 @@ test('hidden files are neither listed nor read, nor what is in a hidden folder',
   assert.equal(await refusal(vault.folder('.git', ALL)), 404);
 });
 
+test('nothing in _bulk is listed or read, in each way to write it', async () => {
+  for (const path of ['_bulk/run/a.md', '_bulk/run/pot.png', 'notes/b.md', 'topics/_bulk/c.md'])
+    write(path);
+  for (const [name, target] of Object.entries({
+    raw: '_bulk',
+    run: '_bulk/run',
+    'raw.md': '_bulk/run/a.md',
+    'raw.png': '_bulk/run/pot.png',
+    top: '.',
+  }))
+    symlinkSync(join(root, target), join(root, name));
+
+  for (const filter of [ALL, NOTES, { ...ALL, sort: 'Updated' } as const]) {
+    const shown = filter.onlyNotes ? ['notes', 'topics'] : ['notes', 'top', 'topics'];
+    assert.sameMembers(await names('', filter), shown);
+    assert.sameMembers(await paths(filter), ['notes/b.md', 'topics/_bulk/c.md']);
+  }
+  assert.deepEqual(await names('top'), ['notes', 'top', 'topics'], 'the notebook by another name');
+
+  const gone = await vault.note('nowhere.md').catch((err: unknown) => err);
+  const folders = [
+    '_bulk',
+    '_BULK',
+    '_Bulk',
+    '_bul\u212a',
+    'raw',
+    'top/_bulk',
+    'top/_BULK',
+    'top/raw',
+  ];
+  const odd = ['./_bulk', 'notes/../_bulk', '%5Fbulk', '_bulk/.', '_bulk/', '/_bulk', '_bulk\0'];
+  for (const folder of [...folders, ...odd]) {
+    for (const path of [folder, `${folder}/run`, `${folder}/nowhere`])
+      assert.deepEqual(await vault.folder(path, ALL).catch((err: unknown) => err), gone, path);
+    for (const path of ['run', 'run/a.md', 'run/pot.png', 'run/nowhere.md'])
+      assert.deepEqual(
+        await vault.note(`${folder}/${path}`).catch((err: unknown) => err),
+        gone,
+        `${folder}/${path}`,
+      );
+  }
+  for (const path of ['run/a.md', 'raw.md', 'raw.png', 'top/run/a.md', 'top/raw.md'])
+    assert.deepEqual(await vault.note(path).catch((err: unknown) => err), gone, path);
+  assert.equal((await vault.note('topics/_bulk/c.md')).text, 'words', 'only the one at the top');
+});
+
+test('a folder that the disk names _BULK is the same folder', async () => {
+  write('_BULK/a.md');
+  write('b.md');
+  assert.deepEqual(await names(''), ['b.md']);
+  assert.deepEqual(await paths(ALL), ['b.md']);
+  for (const path of ['_BULK/a.md', '_bulk/a.md'])
+    assert.equal(await refusal(vault.note(path)), 404, path);
+});
+
+test('a _bulk that is itself a link to a folder is not shown either', async () => {
+  write('notes/b.md');
+  symlinkSync(join(root, 'notes'), join(root, '_bulk'));
+  assert.deepEqual(await names(''), ['notes']);
+  assert.equal(await refusal(vault.note('_bulk/b.md')), 404);
+  assert.equal(await refusal(vault.folder('_bulk', ALL)), 404);
+});
+
+test('a link or a picture of a note that leads into _bulk leads nowhere', async () => {
+  write('_bulk/run/a.md');
+  write('_bulk/run/pot.png');
+  symlinkSync(join(root, '_bulk/run'), join(root, 'run'));
+  write(
+    'topics/from.md',
+    `[[a]] [[_bulk/run/a]] [[../_bulk/run/a.md]] [[_BULK/run/a]] [[run/a]] [[pot.png]]
+    [a](../_bulk/run/a.md) [b](../_BULK/run/a.md) [c](%5Fbulk/run/a.md) [d](../run/a.md) [e](../_bulk/)
+    ![f](../_bulk/run/pot.png) ![g](_bulk/run/pot.png) ![h](../topics/../_bulk/run/pot.png)
+    \`_bulk/run\` \`_bulk/run/a.md\` \`_BULK/run/\` \`${root}/_bulk/run/a.md\``,
+  );
+  const { links } = await vault.note('topics/from.md');
+  assert.deepEqual([{ ...links.wiki }, { ...links.files }], [{}, {}]);
+});
+
 test('only text of a known type and a modest size is read', async () => {
   write('a.md', 'x'.repeat(400_001));
   write('big.log', 'x'.repeat(2 * 1024 * 1024 + 1));
@@ -157,11 +235,9 @@ test('the order by update gives a folder the newest edit below it', async () => 
 test('the list leaves out other files and older ones, and the folders that then hold nothing', async () => {
   write('notes/a.md');
   write('data/a.json');
-  write('_bulk/run/a.md');
   assert.deepEqual(await names('', NOTES), ['notes']);
-  assert.deepEqual(await names(''), ['_bulk', 'data', 'notes']);
-  assert.deepEqual(await names('_bulk/run'), ['a.md']);
-  assert.deepEqual(await paths(ALL), ['data/a.json', 'notes/a.md'], 'raw files are not indexed');
+  assert.deepEqual(await names(''), ['data', 'notes']);
+  assert.deepEqual(await paths(ALL), ['data/a.json', 'notes/a.md']);
   writeFileSync(join(root, 'new.md'), 'words');
   const fresh = new Vault(root);
   const recent = async () => (await fresh.flat({ ...ALL, hours: 1 })).rows.map((row) => row.path);
@@ -177,21 +253,19 @@ test('a large folder is cut, and says how much it holds', async () => {
 });
 
 test('a link finds its note by name, from its folder, or from the top of the notebook', async () => {
-  const bulk = '_bulk/pots/2026-03-02-0900-photos';
   write(POT);
   write('topics/shop/shop.md');
   write('topics/shop/a b.md');
   write('inbox/twice.md');
   write('topics/shop/twice.md');
   write('archive/topics/twice.md');
-  write(`${bulk}/list.txt`);
   writeFileSync(join(scratch, 'outside.md'), 'private');
   const stem = '2026-03-02-0900-plan-pot-sizes';
   write(
     'topics/shop/notes/from.md',
     `[[${stem}]] [[${stem}|sizes]] [[ ${stem}#Cost ]] | [[Shop\\|x]] | [[twice]] [[nothing]] [[topics/shop/shop]] [[.hidden]]
     [a](../shop.md#top) [b](../a%20b.md) [c](${POT}) [d](../../../../outside.md) [e](gone.md) [f](https://shop.example/a)
-    \`${POT}\` \`${bulk}/\` \`${bulk}/list.txt\` \`${bulk}/gone.txt\` \`src/shop.ts\` \`${root}/${POT}\` \`shop.md\` \`topics/shop\``,
+    \`${POT}\` \`src/shop.ts\` \`${root}/${POT}\` \`shop.md\` \`topics/shop\``,
   );
   const { links } = await vault.note('topics/shop/notes/from.md');
   assert.deepEqual(
@@ -211,8 +285,6 @@ test('a link finds its note by name, from its folder, or from the top of the not
       [POT]: POT,
       [`${root}/${POT}`]: POT,
       'topics/shop': 'topics/shop/',
-      [`${bulk}/`]: `${bulk}/`,
-      [`${bulk}/list.txt`]: `${bulk}/list.txt`,
     },
   );
   write('topics/shop/near.md', '[[twice]]');

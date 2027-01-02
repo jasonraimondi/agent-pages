@@ -38,6 +38,7 @@ test('a link to another note gets the address of it, and one to nothing gets non
     ['[a](javascript:alert`1`)', '<span dead>a</span>'],
     ['[a](data:text/html,x)', '<span dead>a</span>'],
     ['[a](https://shop.example/)', '<a https://shop.example/>a</a>'],
+    ['![a pot](gone.png)', '<span dead>Picture: a pot</span>'],
     ['![a pot](https://shop.example/a.png)', '<a https://shop.example/a.png>Picture: a pot</a>'],
   ] as const)
     assert.equal(drawn(text), `<p>${expected}</p>`, text);

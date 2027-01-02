@@ -24,6 +24,9 @@ test('the notebook is read through its two lists and its notes, and nothing besi
   write('topics/pots/sizes.md', '<script>alert(1)</script>');
   write('.git/config.md', 'PRIVATE');
   write('../outside.md', 'PRIVATE');
+  write('_bulk/run/a.md', 'PRIVATE');
+  write('_bulk/run/pot.png', 'PRIVATE');
+  symlinkSync(join(pages.notebook, '_bulk'), join(pages.notebook, 'raw'));
   symlinkSync(pages.folder('outside.md'), join(pages.notebook, 'link.md'));
 
   const json = async (path: string) => JSON.parse((await raw(root, `notebook/api/${path}`)).text);
@@ -35,6 +38,14 @@ test('the notebook is read through its two lists and its notes, and nothing besi
   assert.deepEqual(await json('note?path=topics%2Fpots%2Fpots.md'), {
     root: pages.notebook, path: 'topics/pots/pots.md', text: 'See [[sizes]].', isCut: false, links: { wiki: { sizes: 'topics/pots/sizes.md' }, files: {} },
   });
+
+  assert.deepEqual((await json('folder?path=&sort=Name')).rows.map(({ name }: { name: string }) => name), ['topics']);
+
+  const gone = await raw(root, 'notebook/api/note?path=nowhere.md');
+  for (const folder of ['_bulk', '_BULK', '%5Fbulk', '%5fBULK', '_bul%E2%84%AA', '%255Fbulk', './_bulk', 'topics/../_bulk', 'topics/%2e%2e/_bulk', 'raw']) {
+    for (const path of [`folder?path=${folder}`, `folder?path=${folder}/run`, `note?path=${folder}/run/a.md`, `note?path=${folder}/run/pot.png`, `note?path=${folder}/nowhere.md`])
+      assert.deepEqual(await raw(root, `notebook/api/${path}`), gone, path);
+  }
 
   const out = encodeURIComponent(pages.folder('outside.md'));
   for (const path of [
