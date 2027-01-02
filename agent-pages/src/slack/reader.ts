@@ -5,6 +5,7 @@ import { conversationsOf, DAYS, type Look, threadsOf, toJudge } from '../../slac
 import { parseSearch, parseThread, partsOf } from './answers.ts';
 import { ARGS, type Call, Claude, READ, SEARCH } from './claude.ts';
 import { Fault } from './fault.ts';
+import { FIELDS } from './judge.ts';
 import { Slack } from './slack.ts';
 
 const MAX_HITS = 20;
@@ -30,8 +31,7 @@ const askThreads = (
 }
 Then answer once for each of these:
 ${named.map(({ ref, channel, root }) => (root ? `${ref}: the thread ${channel} ${root}` : `${ref}: the direct messages of channel ${channel} that the searches found outside of threads`)).join('\n')}
-"waits": whether what others wrote after the last message of ME asks ME something, asks ME to do something, or waits for a decision or review of ME. FYI, thanks and words for somebody else do not count. When in doubt, true.
-"line": one line in your own words, at most 120 characters, that says what is wanted.`;
+${FIELDS}`;
 
 function searchesFrom(after: number): Call[] {
   const all = {

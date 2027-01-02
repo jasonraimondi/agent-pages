@@ -197,6 +197,7 @@ POST api/done
 GET slack/api/view
 GET slack/api/app
 POST slack/api/app/check
+POST slack/api/reader
 GET slack/api/on
 POST slack/api/on
 GET later/api/view

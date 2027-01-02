@@ -15,6 +15,7 @@ const ANSWER_MS = 10_000;
 
 /** `body` is null when it did not come whole or is no JSON. */
 export type Reply = { res: Response; body: unknown };
+export type Body = { type: string; text: string };
 
 export type Message = Record<string, unknown>;
 export type Write = (message: object) => void;
@@ -24,26 +25,27 @@ export type Speaker<A> = {
   use: Effect.Effect<A, Fault>;
 };
 
-/** The two ways to Slack: its own address, and a `claude` process that has the connector. */
+/** The ways out: the address of Slack, and a `claude` process, with the connector or to judge what Slack gave. */
 export class Slack extends Context.Service<
   Slack,
   {
     /** Sends one request with the key, or gives null for no answer. */
-    post(url: string, key: string): Effect.Effect<Reply | null>;
+    post(url: string, key: string, body?: Body): Effect.Effect<Reply | null>;
     /** Runs one process for as long as `use` takes. The first fault ends both. */
     talk<A>(args: string[], speaker: (write: Write) => Speaker<A>): Effect.Effect<A, Fault>;
   }
 >()('agent-pages/slack/Slack') {}
 
 /** An error of `fetch` can quote the key, so it is dropped here. */
-const post = (url: string, key: string) =>
+const post = (url: string, key: string, body?: Body) =>
   Effect.tryPromise(async (signal): Promise<Reply> => {
     const res = await fetch(url, {
       method: 'POST',
       redirect: 'error',
       // Not a timeout around it all, because the status counts even when the body never ends.
       signal: AbortSignal.any([signal, AbortSignal.timeout(ANSWER_MS)]),
-      headers: { authorization: `Bearer ${key}` },
+      headers: { authorization: `Bearer ${key}`, ...(body && { 'content-type': body.type }) },
+      body: body?.text,
     });
     return { res, body: await res.json().catch(() => null) };
   }).pipe(Effect.orElseSucceed(() => null));
@@ -77,6 +79,12 @@ export function parseJson(text: string): unknown {
   }
 }
 
+/** JSON leaves U+2028 and U+2029 as they are, and a program that reads with `readline` would end the line there. */
+const lineOf = (message: object) =>
+  JSON.stringify(message).replace(/[\u2028\u2029]/g, (letter) =>
+    letter === '\u2028' ? '\\u2028' : '\\u2029',
+  );
+
 function start<A>(args: string[], speaker: (write: Write) => Speaker<A>) {
   const over = Promise.withResolvers<FaultKind>();
   const child = spawn(program(), args, {
@@ -84,7 +92,7 @@ function start<A>(args: string[], speaker: (write: Write) => Speaker<A>) {
     env: environment(),
     stdio: ['pipe', 'pipe', 'ignore'],
   });
-  const { take, use } = speaker((message) => child.stdin.write(`${JSON.stringify(message)}\n`));
+  const { take, use } = speaker((message) => child.stdin.write(`${lineOf(message)}\n`));
   child.on('error', () => over.resolve('missing'));
   child.on('close', () => over.resolve('ended'));
   child.stdin.on('error', () => {});
