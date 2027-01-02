@@ -44,6 +44,26 @@ describe('what a brief shows in a browser', { concurrency: 4, skip: !chrome && !
     failed.end();
   });
 
+  test('the line about quiet work comes and goes without moving the caret', async (t) => {
+    const pages = await startPages(t);
+    const url = await pages.brief('quiet', workstream('c', questions(...'pqrstuv')));
+    const page = await browser.page(t, url+'#c');
+    await page.eval(async () => { await (await fetch('../api/waits',{method:'POST',body:JSON.stringify({on:true})})).text(); });
+    await page.click('[id="c/t/notes"]');
+    await page.type('half');
+    await page.press('ArrowLeft');
+    const place = () => page.eval(() => [document.activeElement?.id, Math.round(document.getElementById('c/t/notes')!.getBoundingClientRect().top), (document.activeElement as HTMLTextAreaElement).selectionStart]);
+    const before = await place();
+    const now = new Date().toISOString();
+    const entry = { kind: 'quiet', who: 'helper', key: 'a1 1', helper: 'a1', since: now, at: now, tasks: [] };
+    for (const news of [[entry], []]) {
+      writeFileSync(join(pages.folder('quiet'), 'news.json'), JSON.stringify(news));
+      await page.eval(async () => { await (await fetch('api/start',{method:'POST'})).text(); });
+      await until(async () => (await page.texts('.handover')).filter((text) => text.endsWith('Your EA has been asked.')).length, news.length);
+      assert.deepEqual(await place(), before);
+    }
+  });
+
   test('Next goes through every open item, on to the next workstreams, and round again', async (t) => {
     const pages = await startPages(t);
     const url = await pages.brief('next', workstream('a', questions('p', 'q', 'r')), workstream('b'), workstream('c', threeKinds));
