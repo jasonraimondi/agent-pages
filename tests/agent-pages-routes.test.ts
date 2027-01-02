@@ -210,6 +210,9 @@ POST slack/api/reader
 GET slack/api/on
 POST slack/api/on
 GET later/api/view
+GET api/helpers
+POST api/helpers
+POST api/helpers/take-back
 GET api/linear
 POST api/linear
 POST api/linear/check
@@ -220,6 +223,7 @@ ANY api/usage
 ANY api/pages
 ANY api/tenants
 ANY api/attention
+ANY api/helpers
 ANY api/linear
 ANY stream
 ANY api/stop

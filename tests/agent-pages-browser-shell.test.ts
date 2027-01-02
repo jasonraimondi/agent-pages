@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { after, before, describe, test, type TestContext } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { dirId } from '../agent-pages/store.ts';
-import { tenantPath } from '../agent-pages/tenant.ts';
+import { tenantKey, tenantPath } from '../agent-pages/tenant.ts';
 import { fakeLinear, SHOP, turnOn } from './fake-linear.ts';
 import { fakeSignIn, fakeStore, SIGN_IN } from './fake-store.ts';
 import { wav } from './media-files.ts';
@@ -1168,6 +1168,66 @@ describe('what all pages share in a browser', { concurrency: 4, skip: !chrome &&
     await page.click('#counting-on');
     await until(state, 'Nothing is sent.');
     signIn.unlock();
+  });
+
+  test('the settings set how many tasks run at once and take a yes for a vendor back, and say when that is not saved', async (t) => {
+    const pages = await startPages(t);
+    const vendorsFile = join(pages.folder('home'), 'vendors.json');
+    const yes = { desk: '/desk', submission: 1, at: '2026-01-02T12:00:00Z' };
+    const url = await pages.brief('helpers', workstream('a', decision));
+    writeFileSync(vendorsFile, JSON.stringify({ [tenantKey('/projects/shop')]: { openai: yes, google: yes }, 'bakery-123456': { openai: yes } }));
+    const page = await browser.page(t, url, { width: 320, touch: true });
+    const rows = () => page.texts('#helpers li');
+    const problem = async () => (await page.texts('#helpers [role=status]')).join('');
+    const number = () => page.value('#builders');
+    const choose = (value: string) => page.eval((next) => {
+      const select = document.querySelector<HTMLSelectElement>('#builders')!;
+      select.value = next;
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    }, value);
+    const places = () => page.eval(() => [...document.querySelectorAll('#slack, #close-old')].map((e) => e.getBoundingClientRect().top + scrollY));
+
+    const late = page.fault('api/helpers', 'hold');
+    await page.click('#header-icons a[aria-label=Settings]');
+    await late.hit();
+    await page.until(() => document.querySelector('#linear-on')?.getAttribute('aria-disabled'), 'false');
+    const before = await places();
+    assert.equal(await page.eval(() => document.querySelector<HTMLSelectElement>('#builders')!.disabled), true);
+    late.end();
+    await until(number, '3');
+    const [gpt, gemini] = ['OpenAI (GPT)', 'Google (Gemini)'];
+    const allowed = [gpt, gemini].map((name) => `${name} Yes, since Jan 2, 2026 Take back`);
+    const flat = async () => (await rows()).map((row) => row.replace(/\s+/g, ' '));
+    assert.deepEqual(await flat(), allowed);
+    assert.deepEqual(await places(), before, 'the answer moves no other setting');
+    assert.equal(await page.eval(() => document.documentElement.scrollWidth), 320);
+
+    const refused = page.fault('api/helpers', 500);
+    await choose('5');
+    await refused.hit();
+    await until(problem, 'Not saved: refused.');
+    await until(number, '3');
+    await page.idle();
+    assert.equal(await problem(), 'Not saved: refused.', 'the page asked again and kept the reason');
+    await choose('4');
+    await choose('6');
+    await until(problem, '');
+    await page.idle();
+    assert.equal(await number(), '6');
+    assert.deepEqual(JSON.parse(readFileSync(join(pages.folder('home'), 'builders.json'), 'utf8')), { [tenantKey('/projects/shop')]: 6 });
+
+    const lost = page.fault('api/helpers/take-back', 'lost-reply');
+    await page.click('#vendor-openai button');
+    await lost.hit();
+    await until(flat, [`${gpt} No`, allowed[1]]);
+    await until(problem, '');
+    assert.equal(await page.eval(() => document.activeElement?.id), 'vendor-openai');
+    const stored = JSON.parse(readFileSync(vendorsFile, 'utf8'));
+    assert.deepEqual([Object.keys(stored[tenantKey('/projects/shop')]), stored['bakery-123456']], [['google', 'takenBack'], { openai: yes }]);
+
+    await page.eval(() => { document.body.dataset.old = 'yes'; location.reload(); });
+    await page.until(() => !document.body?.dataset.old && document.querySelector<HTMLSelectElement>('#builders')?.value, '6');
+    assert.deepEqual(await flat(), [`${gpt} No`, allowed[1]]);
   });
 
   test('a late answer about Tickets moves no other setting', async (t) => {

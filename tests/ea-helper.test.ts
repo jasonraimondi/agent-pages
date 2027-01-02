@@ -6,8 +6,9 @@ import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { readHandover, settle, writeHandover } from '../agent-pages/ea/handover.ts';
 import { dirId } from '../agent-pages/store.ts';
+import { tenantPath } from '../agent-pages/tenant.ts';
 import { CONVERSATION, type Does, fakeHelpers, type Program, RESETS } from './fake-helpers.ts';
-import { until } from './page-harness.ts';
+import { startPages, until, workstream } from './page-harness.ts';
 import { addWorktree, makeRepo } from './scratch-repo.ts';
 
 const CLI = join(import.meta.dirname, '..', 'agent-pages', 'src', 'helpers', 'cli.ts');
@@ -238,6 +239,63 @@ test('without his yes nothing is started, also not by name, and no family does w
   await refuses(helper('run', desk, '../x', 'research-code', '--cwd', shop, '--brief', brief), /task/);
   await refuses(helper('run', desk, 'pages', 'research-code', '--cwd', shop, '--brief', `${brief}.gone`), /ENOENT|read/);
   assert.deepEqual([fakes.starts(), runs()], [[], []]);
+});
+
+test('a yes that the user takes back in the settings stops the next run, for that vendor and repository alone', async (t) => {
+  const { start, shop, bakery, brief, fakes } = setUp(t);
+  const pages = await startPages(t);
+  const env = { AGENT_PAGES_HOME: pages.folder('home') };
+  const desks = [[shop, 'shop-desk'], [bakery, 'bakery-desk']] as const;
+  const [desk, bakeryDesk] = await Promise.all(desks.map(async ([repo, name]) => {
+    await pages.briefIn(repo, name, workstream('pages'));
+    return pages.folder(name);
+  }));
+  const sent = (n: number) => {
+    mkdirSync(join(desk, 'submissions'), { recursive: true });
+    mkdirSync(join(bakeryDesk, 'submissions'), { recursive: true });
+    for (const dir of [desk, bakeryDesk]) {
+      writeFileSync(join(dir, 'submissions', `${n}.json`), JSON.stringify({ brief: 1, submission: { submittedAt: new Date().toISOString(), notes: 'Yes', workstreams: [] } }));
+    }
+  };
+  const allow = (dir: string, vendor: string, n: number) => start(['allow', dir, vendor, '--submission', String(n)], env).ended;
+  const run = (dir: string, family: string, ...more: string[]) =>
+    start(['run', dir, 'pages', 'research-code', '--brief', brief, ...(more.length ? more : ['--cwd', dir === desk ? shop : bakery, '--as', family])], env).ended;
+  const root = (await pages.briefIn(shop, 'shop-desk', workstream('pages'))).replace(/t\/.*/, '');
+  const settings = async (repo: string, path = '', body?: object, headers: Record<string, string> = { origin: new URL(root).origin }) => {
+    const res = await fetch(`${root}${tenantPath(repo)}api/helpers${path}`, body && { method: 'POST', headers, body: JSON.stringify(body) });
+    return { status: res.status, body: res.ok ? await res.json() : undefined };
+  };
+  const yes = async (repo: string) => (await settings(repo)).body.vendors.filter((v: any) => v.isAllowed).map((v: any) => v.vendor);
+
+  sent(4);
+  assert.deepEqual(await yes(shop), []);
+  for (const vendor of ['openai', 'google']) for (const dir of [desk, bakeryDesk]) assert.equal((await allow(dir, vendor, 4)).code, 0);
+  assert.deepEqual([await yes(shop), await yes(bakery)], [['openai', 'google'], ['openai', 'google']]);
+  const first = await run(desk, 'gpt');
+  assert.equal(first.code, 0, first.stderr);
+
+  assert.equal((await settings(shop, '/take-back', { vendor: 'openai' }, {})).status, 403);
+  for (const vendor of ['anthropic', 'takenBack', undefined]) assert.equal((await settings(shop, '/take-back', { vendor })).status, 400);
+  assert.equal((await settings('/projects/nowhere', '/take-back', { vendor: 'openai' })).status, 404);
+  assert.deepEqual(await yes(shop), ['openai', 'google']);
+  const { body } = await settings(shop, '/take-back', { vendor: 'openai' });
+  assert.deepEqual(body.vendors.map((v: any) => [v.vendor, v.isAllowed, Object.keys(v.links)]), [['openai', false, []], ['google', true, ['takeBack']]], 'no link gives a yes');
+
+  const begun = fakes.starts().length;
+  for (const refused of [await run(desk, 'gpt'), await run(desk, 'gpt', '--resume', first.found.resumeId)]) {
+    assert.deepEqual([refused.code, refused.stdout], [1, '']);
+    assert.match(refused.stderr, /no yes of the user for openai in shop/);
+  }
+  assert.equal(fakes.starts().length, begun);
+  for (const [dir, family] of [[desk, 'gemini'], [bakeryDesk, 'gpt']]) assert.equal((await run(dir, family)).code, 0, family);
+
+  const old = await allow(desk, 'openai', 4);
+  assert.equal(old.code, 1);
+  assert.match(old.stderr, /took his yes for openai back/);
+  assert.deepEqual(await yes(shop), ['google']);
+  sent(5);
+  assert.equal((await allow(desk, 'openai', 5)).code, 0);
+  assert.equal((await run(desk, 'gpt')).code, 0, 'a new yes counts');
 });
 
 test('a run works in a worktree of the repository, with the model that was named and nothing of a used-up plan', async (t) => {

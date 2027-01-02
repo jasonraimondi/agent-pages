@@ -1045,6 +1045,65 @@ test('next asks for tasks side by side while "Work in parallel" is on and fewer 
   assert.equal(await next(dir), `note nothing to do\n${isOn}\n${latestLine(dir, 5)}`);
 });
 
+/** Asks for the settings of the helpers in the repository of a desk, or sets them as a page does. */
+const helperSettings = async (url: string, path = '', body?: object, headers: Record<string, string> = { origin: new URL(url).origin }) => {
+  const res = await fetch(new URL(`../../api/helpers${path}`, url), body && { method: 'POST', headers, body: JSON.stringify(body) });
+  return { status: res.status, body: res.ok ? await res.json() : await res.text() };
+};
+
+test('next starts as many tasks as the setting of the repository allows, and another repository keeps its own number', async () => {
+  const [mill, farm] = ['mill', 'farm'].map((name) => makeRepo(join(scratch, name)));
+  const desks = ['mill-desk', 'mill-desk-2', 'farm-desk'].map((name) => join(scratch, name));
+  const tasks = quiet({ tasks: ['a', 'b', 'c', 'd', 'e', 'f'].map((id) => task(id, { state: id === 'a' ? 'doing' : 'todo' })) });
+  const urls: string[] = [];
+  for (const [i, dir] of desks.entries()) {
+    urls.push(await pushIn([mill, mill, farm][i], dir, tasks));
+    await setParallel(urls[i], true);
+  }
+  const allowed = () => Promise.all(desks.map(async (dir) => {
+    const text = await next(dir);
+    return [Number(/start up to (\d)/.exec(text)?.[1] ?? 0), Number(/at most (\d) tasks? in work at once/.exec(text)?.[1])];
+  }));
+  assert.deepEqual(await allowed(), [[2, 3], [2, 3], [2, 3]]);
+  assert.equal((await helperSettings(urls[0])).body.builders, 3);
+
+  assert.equal((await helperSettings(urls[0], '', { builders: 5 })).body.builders, 5);
+  assert.deepEqual(await allowed(), [[4, 5], [4, 5], [2, 3]]);
+  assert.equal((await helperSettings(urls[2])).body.builders, 3);
+
+  await helperSettings(urls[2], '', { builders: 1 });
+  assert.deepEqual(await allowed(), [[4, 5], [4, 5], [0, 1]]);
+  assert.match(await next(desks[2]), /^wait task b: Task b \(1 task is in work, the most at once\)$/m);
+
+  for (const builders of [0, 7, 2.5, '4', null, undefined]) assert.equal((await helperSettings(urls[0], '', { builders })).status, 400, String(builders));
+  assert.equal((await helperSettings(urls[0], '', { builders: 2 }, {})).status, 403);
+  assert.deepEqual(await allowed(), [[4, 5], [4, 5], [0, 1]]);
+  await setParallel(urls[2], false);
+  assert.match(await next(desks[2]), /^do start task b: Task b$/m, 'the number counts only while the switch is on');
+});
+
+test('a task on which a helper only reads takes no place, and one on which another helper builds does', async () => {
+  const dir = join(scratch, 'only-read');
+  const url = await push(dir, quiet({ tasks: ['a', 'b', 'c', 'd'].map((id) => task(id, { state: id === 'd' ? 'todo' : 'doing' })) }));
+  await setParallel(url, true);
+  assert.match(await next(dir), /^wait task d/m);
+  const helper = (name: string, kind: string, more = {}) => {
+    mkdirSync(join(dir, 'helpers'), { recursive: true });
+    const [at, until] = [0, 60_000].map((ms) => new Date(Date.now() + ms).toISOString());
+    writeFileSync(join(dir, 'helpers', `${name}.json`), JSON.stringify({ id: name, task: 'a', kind, family: 'claude', model: 'opus', cwd: dir, command: { pid: process.pid, at }, until, ...more }));
+  };
+  helper('1', 'review');
+  const text = await next(dir);
+  assert.match(text, /^do start up to 1 of the tasks/m);
+  assert.match(text, /^note task a is in work: Task a, and takes no place/m);
+  assert.match(text, /^note task b is in work: Task b$/m);
+  helper('2', 'build');
+  assert.match(await next(dir), /^wait task d/m);
+  rmSync(join(dir, 'helpers', '2.json'));
+  helper('1', 'review', { until: new Date(0).toISOString() });
+  assert.match(await next(dir), /^wait task d/m, 'a review that is over');
+});
+
 /** Presses the star of a card as a page does. */
 const setStar = async (url: string, id: unknown, on: unknown, headers: Record<string, string> = { origin: new URL(url).origin }) =>
   (await fetch(`${url}api/star`, { method: 'POST', headers, body: JSON.stringify({ workstream: id, on }) })).status;

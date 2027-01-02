@@ -7,6 +7,8 @@ import { describe, test, type TestContext } from 'node:test';
 import { setStar, starsOf } from '../agent-pages/ea/stars.ts';
 import { Linear } from '../agent-pages/linear.ts';
 import { Inbox } from '../agent-pages/slack/server.ts';
+import { chooseBuilders } from '../agent-pages/src/helpers/builders.ts';
+import { saveYes, takeYesBack } from '../agent-pages/src/helpers/consent.ts';
 import { saveTenantOrder } from '../agent-pages/tenant-order.ts';
 import { tenantKey, tenantPath } from '../agent-pages/tenant.ts';
 import { questions, startPages, workstream } from './page-harness.ts';
@@ -148,6 +150,8 @@ test('a damaged file of settings is not written over', async (t) => {
     ['slack.json', () => new Inbox(() => {}, () => [shop]).choose(tenantKey(shop), true)],
     ['linear.json', () => linear.choose(tenantKey(shop), { on: false, isLocal: true })],
     ['tenant-order.json', () => saveTenantOrder(['a', 'b'])],
+    ['builders.json', () => chooseBuilders(tenantKey(shop), 2)],
+    ['vendors.json', () => saveYes(tenantKey(shop), 'openai', { desk: home, submission: 1, at: '2026-01-02T03:04:05Z' }, '2026-01-02T03:04:05Z')],
     ['stars.json', () => setStar(home, 'shop', true)],
   ];
   for (const [name, write] of writers) {
@@ -158,6 +162,7 @@ test('a damaged file of settings is not written over', async (t) => {
     await assert.rejects(async () => write(), refusalOf(path));
     assert.equal(readFileSync(path, 'utf8'), '{"atlas": ');
   }
+  assert.throws(() => takeYesBack(tenantKey(shop), 'openai'), refusalOf(join(home, 'vendors.json')));
   assert.deepEqual(starsOf(home), [], 'a look goes on');
 });
 

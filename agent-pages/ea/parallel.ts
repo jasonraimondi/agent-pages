@@ -6,8 +6,6 @@ import { readJson, writeJson } from '../store.ts';
 import { shellQuote } from '../unread.ts';
 import { type Caller, placeOf } from './handover.ts';
 
-export const MOST_AT_ONCE = 3;
-
 const chosenPath = (dir: string) => join(dir, 'parallel.json');
 /** What a `wait` told the EA of the desk. */
 const toldPath = (dir: string) => join(dir, 'parallel.told.json');

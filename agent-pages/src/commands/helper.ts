@@ -5,6 +5,7 @@ import * as Effect from 'effect/Effect';
 import { placeOf, refusalFor } from '../../ea/handover.ts';
 import { deskDirs, requireSubmission, tenantOfDesk } from '../../ea/server.ts';
 import { tenantKey, tenantName, tenantOf } from '../../tenant.ts';
+import { readSubmission } from '../answers/files.ts';
 import { saveYes } from '../helpers/consent.ts';
 import { pick } from '../helpers/pick.ts';
 import { readPlans } from '../helpers/plans.ts';
@@ -112,7 +113,8 @@ const allow: Command = (args) => {
     requireDesk(dir);
     requireSubmission(dir, n);
     const at = new Date().toISOString();
-    saveYes(tenantKey(tenant), vendor, { desk: dir, submission: n, at });
+    const { submittedAt } = readSubmission(dir, n).submission;
+    saveYes(tenantKey(tenant), vendor, { desk: dir, submission: n, at }, submittedAt);
     console.log(`The files of ${tenantName(tenant)} may go to ${vendor}, on submission ${n}.`);
     return 0;
   });

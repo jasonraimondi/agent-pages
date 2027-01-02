@@ -1,7 +1,6 @@
 import { formatWaiter, type LiveWaiter } from '../waiter.ts';
 import type { Place } from '../linear.ts';
 import type { Task } from './brief.ts';
-import { MOST_AT_ONCE } from './parallel.ts';
 
 type Submission = { n: number; path: string; message?: { workstream: string; mode: string; size?: string }; isDamaged?: boolean };
 export type DeskFacts = {
@@ -21,6 +20,10 @@ export type DeskFacts = {
   saved: number;
   /** Whether "Work in parallel" is on. */
   parallel: boolean;
+  /** How many tasks may be in work at once while it is on. */
+  builders: number;
+  /** The ids of the tasks on which a helper works that builds nothing. */
+  onlyRead?: string[];
   /** The ids of the workstreams and new requests that he starred. A star rests while its workstream is done. */
   starred: string[];
   /** Where the settings put a new ticket, or nothing for None. */
@@ -56,7 +59,7 @@ const what = ({ n, message }: Submission) =>
  * before the work, because another session may already be doing it.
  */
 export function nextLines(
-  { unread, unhandled, open, putOff, vetoable, drafts, requests, saved, ticketPlace, tickets, parallel, starred, helpers = [], latestBrief, tasks }: DeskFacts,
+  { unread, unhandled, open, putOff, vetoable, drafts, requests, saved, ticketPlace, tickets, parallel, builders, onlyRead = [], starred, helpers = [], latestBrief, tasks }: DeskFacts,
   waiters: LiveWaiter[],
   handover: { alone: boolean; lines: string[] } = { alone: false, lines: [] },
 ): string[] {
@@ -72,8 +75,8 @@ export function nextLines(
   const doing = tasks.filter((t) => t.state === 'doing');
   const ready = todo.filter((t) => !blocked(t));
   // A task that waits for somebody has no helper.
-  const working = doing.filter(({ waitsOn }) => waitsOn === '').length;
-  const room = parallel ? Math.max(0, MOST_AT_ONCE - working) : Infinity;
+  const working = doing.filter(({ id, waitsOn }) => waitsOn === '' && !onlyRead.includes(id)).length;
+  const room = parallel ? Math.max(0, builders - working) : Infinity;
   const lines = [
     ...handover.lines,
     ...waiters.map((waiter) => `note a wait already runs on this desk: ${formatWaiter(waiter)}`),
@@ -97,9 +100,9 @@ export function nextLines(
   if (expected && !waiters.length) lines.push(`do start a wait: ${expected} and no wait is running`);
   if (open) lines.push(`wait ${open} open for the user`);
   lines.push(
-    ...(room ? [] : ready.map((t) => `wait task ${t.id}: ${about(t)} (${working} tasks are in work, the most at once)`)),
+    ...(room ? [] : ready.map((t) => `wait task ${t.id}: ${about(t)} (${working} ${working === 1 ? 'task is' : 'tasks are'} in work, the most at once)`)),
     ...todo.filter(blocked).map((t) => `wait task ${t.id}: ${about(t)}`),
-    ...doing.map((t) => `note task ${t.id} is in work: ${about(t)}`),
+    ...doing.map((t) => `note task ${t.id} is in work: ${about(t)}${parallel && onlyRead.includes(t.id) ? ', and takes no place, because its helper builds nothing' : ''}`),
     ...helpers,
   );
   if (putOff.length) lines.push(`note he put off ${putOff.join(', ')}: unanswered, so it approves nothing. Keep it on the brief word for word, and do not ask again or remind him`);
@@ -107,7 +110,7 @@ export function nextLines(
   if (lines.length === 0 && !drafts) lines.push('note nothing to do');
   if (ticketPlace) lines.push(`note Tickets is set to ${ticketPlace === 'local' ? 'On this Mac' : 'Linear'} for this repository`);
   if (tickets?.length) lines.push(`note ${tickets.length} open ${tickets.length === 1 ? 'ticket' : 'tickets'} on this Mac, ${tickets.join(', ')}: ea-page tickets <desk> prints ${tickets.length === 1 ? 'it' : 'them'}`);
-  if (parallel) lines.push(`note "Work in parallel" is on: at most ${MOST_AT_ONCE} tasks in work at once. It approves no task, merge, install or message`);
+  if (parallel) lines.push(`note "Work in parallel" is on: at most ${builders} ${builders === 1 ? 'task' : 'tasks'} in work at once. It approves no task, merge, install or message`);
   if (starred.length) lines.push(`note he starred ${starred.join(', ')}: start the tasks there first. A star approves nothing and stops nothing that runs`);
   if (vetoable) lines.push(`note ${vetoable} ${vetoable === 1 ? 'decision' : 'decisions'} the user can still veto`);
   if (drafts) lines.push(`note ${drafts} ${drafts === 1 ? 'draft' : 'drafts'} not sent`);

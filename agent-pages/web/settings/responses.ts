@@ -1,5 +1,6 @@
 import type { Link } from '../../server.ts';
 import type { Reader } from '../../slack/server.ts';
+import type { Vendor } from '../../src/helpers/table.ts';
 import type { Outcome } from '../../src/slack/problem.ts';
 import type { Delivery } from '../../src/telemetry/telemetry.ts';
 import { isSlackAppProblem } from '../shared/slack-app.ts';
@@ -109,6 +110,36 @@ function isCounting(x: unknown): x is CountingState {
 
 export function countingFrom(x: unknown): CountingState {
   return isCounting(x) ? x : unreadable();
+}
+
+export type Helpers = {
+  builders: number;
+  most: number;
+  vendors: { vendor: Vendor; isAllowed: boolean; since?: string; links: { takeBack?: Link } }[];
+  links: { choose: Link };
+};
+
+const isVendor = (x: unknown) =>
+  record(x) &&
+  (x.vendor === 'openai' || x.vendor === 'google') &&
+  typeof x.isAllowed === 'boolean' &&
+  (x.since === undefined || typeof x.since === 'string') &&
+  record(x.links) &&
+  (x.links.takeBack === undefined || link(x.links.takeBack));
+
+const isHelpers = (x: Record<string, unknown>): x is Helpers =>
+  record(x.links) &&
+  link(x.links.choose) &&
+  typeof x.builders === 'number' &&
+  typeof x.most === 'number' &&
+  Array.isArray(x.vendors) &&
+  x.vendors.every(isVendor);
+
+/** Gives null for a repository that has nothing on these pages. */
+export function helpersFrom(x: unknown): Helpers | null {
+  if (!record(x) || !record(x.links)) return unreadable();
+  if (x.links.choose === undefined) return null;
+  return isHelpers(x) ? x : unreadable();
 }
 
 export type LinearProblem =
