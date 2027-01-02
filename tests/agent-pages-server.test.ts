@@ -972,7 +972,7 @@ test('plan usage leaves account details on the server', async (t) => {
   const res = await fetch(new URL('api/usage', url));
   assert.equal(res.status, 200);
   assert.deepEqual(await res.json(), [{
-    name: 'ChatGPT', fetchedAt: Date.parse('2020-03-15T12:00:00Z'),
+    name: 'ChatGPT', fetchedAt: Date.parse('2020-03-15T11:30:00Z'),
     limits: [
       { name: 'Session', used: 0.42, windowSeconds: 18000 },
       { name: 'Weekly', used: 0.81, windowSeconds: 604800, resetsAt: Date.parse('2099-06-01T00:00:00Z') },
