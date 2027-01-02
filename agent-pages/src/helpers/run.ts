@@ -154,6 +154,7 @@ export const runHelper = (
   brief: string,
   session: Session,
   isAllowed: () => boolean,
+  announce: () => void,
   restore: Restore,
 ) =>
   Effect.acquireUseRelease(
@@ -218,7 +219,10 @@ export const runHelper = (
         };
         writeFileSync(files.prompt, promptFor(job, run.task, brief));
         const before = git(cwd, 'rev-parse', 'HEAD');
-        const started = (pid: number) => keep({ helper: { pid, at: new Date().toISOString() } });
+        const started = (pid: number) => {
+          keep({ helper: { pid, at: new Date().toISOString() } });
+          announce();
+        };
         const ended = yield* untilItEnds(job, files, isAllowed, started).pipe(
           Effect.timeoutOption(session.seconds * 1000),
           restore,

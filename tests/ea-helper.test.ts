@@ -380,11 +380,15 @@ test('a helper does not begin when its yes is taken back while its plan is looke
   await allow('google');
   const files = gate(bin, 'git', 'ls-files');
   const preparing = begin('--as', 'gemini');
-  await until(() => files.callers().length, 1);
-  assert.equal(runs().length, 1, 'it has its place');
-  dropYes(pagesHome, shop, 'google');
-  files.open();
+  try {
+    await until(() => files.callers().length, 1);
+    assert.equal(runs().length, 1, 'it has its place');
+    dropYes(pagesHome, shop, 'google');
+  } finally {
+    files.open();
+  }
   await refused(preparing, 'google');
+  assert.doesNotMatch(preparing.text.stderr, /begins/);
 });
 
 test('a run that waits for a place starts no helper once its yes is taken back', async (t) => {

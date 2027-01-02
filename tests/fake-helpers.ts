@@ -67,7 +67,7 @@ export function fakeHelpers(folder: string, first: Partial<Record<Program, Does>
 
 /**
  * Puts a program into `folder`, on the `PATH`, that says which processes called `name` with `argument`, and holds them
- * until `open`. Then it goes on as the program that it stands before.
+ * until `open`. Then it goes on as the program that it stands before. It gives up after a minute, or when `folder` is gone.
  */
 export function gate(folder: string, name: string, argument: string) {
   const [program, before, calls, opened] = ['', '.before', '.calls', '.open'].map((end) => join(folder, `${name}${end}`));
@@ -75,7 +75,7 @@ export function gate(folder: string, name: string, argument: string) {
   const real = existsSync(before) ? before : which(name)!;
   writeFileSync(calls, '');
   writeFileSync(program, `#!/bin/sh
-case " $* " in *" ${argument} "*) echo "$PPID" >>'${calls}'; while [ ! -e '${opened}' ]; do /bin/sleep 0.05; done;; esac
+case " $* " in *" ${argument} "*) echo "$PPID" >>'${calls}'; i=0; while [ ! -e '${opened}' ]; do [ -d '${folder}' ] && [ $i -lt 1200 ] || exit 1; i=$((i+1)); /bin/sleep 0.05; done;; esac
 exec '${real}' "$@"
 `, { mode: 0o755 });
   return {

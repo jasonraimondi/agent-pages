@@ -198,9 +198,9 @@ const run: Command = (args) => {
           // The user can take his yes back while a plan is looked up, the lock is waited for or the work is prepared.
           const isAllowed = () => !refusalOf(family, kind, tenant);
           if (!(yield* takePlace(deskDirs(), dir, begun, isAllowed))) return null;
-          console.error(`${family} (${model}) begins: ${reason}`);
+          const announce = () => console.error(`${family} (${model}) begins: ${reason}`);
           const how = { seconds, session, isResumed: Boolean(resumeId) };
-          const record = yield* runHelper(dir, begun, brief, how, isAllowed, restore);
+          const record = yield* runHelper(dir, begun, brief, how, isAllowed, announce, restore);
           if (!record) return null;
           yield* printJson(record);
           return record.status === 'done' ? 0 : 3;
