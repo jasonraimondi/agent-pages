@@ -1,0 +1,214 @@
+@layer page {
+  :root {
+    /* What scrolls into view stops below the drawer's button and above the Submit bar, not behind them. */
+    scroll-padding-block-start: calc(var(--bar) + 1px + var(--attention-h) + var(--banners-h));
+    scroll-padding-block-end: calc(var(--bar) + 1.5rem + env(safe-area-inset-bottom));
+  }
+
+  #drawer ul { list-style: none; margin: 0; padding: 0; overflow: auto; }
+  [data-group="active"] { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  #drawer .dragging { opacity: 0.5; }
+  #drawer .drop-target { outline: 2px dashed var(--accent); outline-offset: -2px; }
+  #shelves { flex: none; margin-block-start: auto; }
+  #drawer li { display: flex; align-items: start; border-block-end: 1px solid var(--line-soft); }
+  #drawer li:has([aria-current="page"]) { position: relative; background: var(--selected); }
+  #drawer li:has([aria-current="page"])::before { content: ''; position: absolute; inset-block: 0; inset-inline-start: 0; border-inline-start: 3px solid var(--text); }
+  #drawer a { display: block; padding: 0.4rem 0.75rem; color: inherit; text-decoration: none; }
+  #drawer a:focus-visible { outline-offset: -2px; }
+  #drawer .where { color: var(--muted); font-size: var(--small); }
+  #drawer .not-read { font-size: var(--small); font-weight: 600; }
+  #drawer .not-read::before { content: '▲' / ''; margin-inline-end: 0.35rem; color: var(--warn); }
+  #drawer [aria-current="page"] .where { color: inherit; }
+  #drawer .waiting { float: inline-end; margin-inline-start: 0.4rem; }
+  #drawer-toggle .waiting { flex: none; }
+
+  .empty { color: var(--muted); padding-inline: var(--gutter); }
+  .session-title { margin: 0; padding: 0.75rem var(--gutter) 0.5rem; font-size: var(--fs-title); font-weight: 600; line-height: 1.3; max-width: 58rem; }
+  .round { margin-block-end: 2.5rem; }
+  /* The first round lands with everything above it still in view. */
+  .session-bar + .round, .session-title + .round, .done-banner { scroll-margin-block-start: 100vh; }
+  .round.folded { margin-block-end: 0; }
+  .round:last-child { flex: 1; display: flex; flex-direction: column; margin-block-end: 0; }
+  .round > :not(header, .actions) { width: calc(100% - 2 * var(--gutter)); max-width: 58rem; margin-inline: var(--gutter); }
+  .round > header { position: relative; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 0 0.75rem; min-height: var(--bar); padding: 0.25rem var(--gutter); background: var(--panel); border-block-end: 1px solid var(--line); }
+  .round h2 { margin: 0; font-size: var(--fs); font-weight: 600; min-width: 0; }
+  .round .fold { min-height: 0; padding: 0; font: inherit; text-align: start; background: none; border: 0; border-radius: 0; }
+  .round .fold::before { content: '▸' / ''; display: inline-block; width: 1.3em; color: var(--muted); }
+  .round .fold[aria-expanded="true"]::before { content: '▾' / ''; }
+  .round .fold::after { content: ''; position: absolute; inset: 0; }
+  .folded .fold { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .folded .status { white-space: nowrap; }
+  .folded .close-note { display: none; }
+  .status { color: var(--muted); font-size: var(--small); overflow-wrap: normal; }
+  .close-note { overflow-wrap: anywhere; }
+  .round:not(.closed) > header { background: color-mix(in srgb, var(--accent) 18%, var(--panel)); border-block-end-color: var(--accent); }
+  .round:not(.closed) .status { color: var(--text); font-weight: 600; }
+  .closed .unread { z-index: 1; }
+  .closed .unread:has(button) { position: relative; }
+  .question { --pad: 0.75rem; border: 1px solid var(--line); border-radius: 6px; padding: 0 var(--pad) 0.5rem; margin-block: 1rem; scroll-margin-block-start: 1rem; container: card / inline-size; }
+  .question > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.6rem; margin: 0 calc(-1 * var(--pad)) 0.75rem; padding: 0.35rem var(--pad); background: var(--panel); border-block-end: 1px solid var(--line-soft); border-radius: 5px 5px 0 0; cursor: pointer; }
+  .question > summary::-webkit-details-marker { display: none; }
+  .question > summary::before { content: '▸'; flex: none; width: 0.7em; color: var(--muted); }
+  .question[open] > summary::before { content: '▾'; }
+  .question:not([open]) { padding-block-end: 0; }
+  .question:not([open]) > summary { margin-block-end: 0; border-block-end: 0; border-radius: 5px; }
+  .question h3 { flex: 1 1 50%; margin: 0; font-size: var(--fs); font-weight: 600; }
+  .question .n { flex: none; font: var(--small) var(--mono); color: var(--muted); }
+  .state { flex: none; margin-inline-start: auto; font-size: var(--small); font-weight: 600; text-align: end; }
+  .question:is([data-state="new"], [data-state="unanswered"]) { border-inline-start: 3px solid var(--accent); }
+  .question:is([data-state="conflict"], [data-state="refused"]) { border-inline-start: 3px solid var(--error); }
+  .question[data-state="retrying"] { border-inline-start: 3px solid var(--warn); }
+  .question[data-state="answered"] { border-inline-start: 3px solid var(--ok); }
+  .state .fresh { display: inline-block; padding-inline: 0.5em; border-radius: 3px; color: var(--editor); background: var(--accent); }
+  [data-state="unanswered"] .state { color: var(--accent); }
+  :is([data-state="conflict"], [data-state="refused"]) .state { color: var(--error); }
+  [data-state="retrying"] .state { color: var(--warn); }
+  [data-state="past"] .state { color: var(--muted); }
+  [data-state="answered"] .state { color: var(--ok); }
+  .closed .question:not([open]) { margin-block: 0.3rem; }
+  .closed .question h3 { font-weight: 500; color: var(--muted); }
+  .closed .state { flex: 1 1 100%; margin-inline-start: 0; text-align: start; max-width: 100%; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .text { white-space: pre-wrap; margin: 0 0 0.5rem; }
+  fieldset { margin: 0.75rem 0; }
+  label.notes { display: block; font-size: var(--small); color: var(--muted); }
+  .veto-reason { font: inherit; color: inherit; background: var(--editor); border: 1px solid var(--edge); border-radius: var(--radius); }
+  textarea { margin-block-start: 0.3rem; }
+  .veto-reason:focus-visible { outline: 0; border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+  .saved { min-height: 1.5em; margin-block-start: 0.2rem; }
+  .submit-hint { margin-block: 0 0.75rem; font-size: var(--small); }
+  .submit-hint:empty, .closed .submit-hint { display: none; }
+  .actions { position: sticky; bottom: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-block-start: auto; padding: 0.35rem var(--gutter) max(0.35rem, env(safe-area-inset-bottom)); background: var(--chrome); border-block-start: 1px solid var(--line); }
+  .ending { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; margin-block-end: 1rem; font-size: var(--small); }
+  .count { font-size: var(--small); flex: 1; }
+  .count:has(+ .cancel-upload) { min-width: 9rem; }
+  .count .full { display: none; }
+  button.dismiss { color: inherit; background: none; border-color: transparent; align-self: center; margin-inline-end: 0.4rem; padding: 0 0.4rem; font-size: var(--fs); }
+  button.dismiss[data-confirm] { color: var(--error); border-color: var(--error); font-size: var(--small); padding: 0.1rem 0.45rem; background: var(--editor); }
+  .stays { display: none; padding: 0 0.75rem 0.5rem; color: var(--muted); font-size: var(--small); }
+  .settled-box { margin-block: 1rem 0; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; flex-shrink: 0; }
+  .settled-heading { margin: 0; padding: 0.35rem 1rem; font-size: var(--small); font-weight: 600; color: var(--muted); background: var(--panel); }
+  .settled { list-style: none; margin: 0; padding: 0; }
+  .settled li { display: grid; grid-template-columns: auto 1fr; gap: 0 0.75rem; padding: 0.35rem 1rem; border-block-start: 1px solid var(--line-soft); }
+  .settled .vetoed .decision { text-decoration: line-through; }
+  .veto { font-size: var(--small); color: var(--muted); display: flex; gap: 0.3rem; align-items: center; align-self: start; white-space: nowrap; }
+  span.veto { min-width: 4em; }
+  .vetoed span.veto { font-weight: 600; color: var(--text); }
+  .veto-reason { grid-column: 2; min-width: 0; margin-block-start: 0.3rem; padding: 0.2rem 0.5rem; }
+  .why { color: var(--muted); }
+  .escalated { display: inline-block; font-size: var(--fs-pill); line-height: 1.4; padding: 0 0.35rem; border: 1px solid currentColor; margin-inline-start: 0.5rem; font-weight: 600; border-radius: 999px; }
+  .question-tools { display: flex; flex-wrap: wrap; justify-content: end; align-items: center; gap: 0.25rem 0.75rem; }
+  .question-tools .notes { margin-inline-end: auto; }
+  .question-tools .wide { display: none; }
+  .round-note { margin-block: 0 1rem; }
+  #drawer .entry { flex: 1; min-width: 0; }
+  .row-actions { display: flex; flex-wrap: wrap; gap: 0.25rem; padding: 0 0 0.5rem 0.75rem; }
+  @media (pointer: fine) {
+    #drawer li:not(:hover, :focus-within) .row-actions:not(:has(.go)) { padding: 0; min-height: 0; }
+    #drawer li:not(:hover, :focus-within) .move { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+  }
+  .session-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; min-height: var(--bar); padding: 0.25rem var(--gutter); color: var(--muted); font-size: var(--small); background: var(--chrome); border-block-end: 1px solid var(--line); }
+  .session-bar:empty { display: none; }
+  .session-bar a { color: inherit; }
+  .session-bar .related { display: flex; flex-wrap: wrap; gap: 0 0.75rem; min-width: 0; }
+  .session-bar .pane { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; margin-inline-start: auto; }
+  .done-banner { max-width: 58rem; margin: 1rem var(--gutter); padding: 0.75rem 1rem; border: 1px solid var(--ok); border-radius: 6px; background: color-mix(in srgb, var(--ok) 10%, var(--editor)); }
+  .done-banner + .round > header { border-block-start: 1px solid var(--line); }
+  .done-banner h2 { margin: 0 0 0.3rem; font-size: var(--fs); font-weight: 600; }
+  .done-banner p { margin: 0.3rem 0 0; }
+  .done-banner a { font-weight: 500; }
+  .handoff-actions { margin-block: 0.75rem 0.25rem; }
+  #new-below { position: fixed; bottom: calc(4rem + env(safe-area-inset-bottom)); left: 50%; translate: -50% 0; padding: 0.3rem 0.8rem; color: var(--editor); background: var(--accent); border-color: var(--accent); box-shadow: 0 2px 8px #0004; }
+  main:has(.actions [role="status"]:not(:empty)) + #new-below { bottom: calc(8rem + env(safe-area-inset-bottom)); }
+
+  /* Each part takes its wide form when its own box has the room, wherever the window ends. */
+  @container content (width >= 36rem) {
+    main > * { --gutter: 1.5rem; }
+    .round > header { flex-wrap: nowrap; gap: 0.75rem; }
+    .unread { margin-inline-start: auto; }
+    .session-bar { gap: 0.75rem; padding-block: 0; }
+    .session-bar .pane { flex-wrap: nowrap; gap: 0.75rem; }
+    .question { --pad: 1rem; }
+    .count .short { display: none; }
+    .count .full { display: inline; }
+    .submit-hint { display: none; }
+  }
+  @container card (width >= 32rem) {
+    .question > summary { flex-wrap: nowrap; gap: 0.6rem; }
+    .question h3 { flex: 0 1 auto; }
+    .closed .state { flex: 0 1 auto; margin-inline-start: auto; max-width: 55%; }
+    .ln { padding-inline: 0.75rem; }
+    .ln[data-n]::before { margin-inline-end: 2ch; }
+    .question-tools { flex-wrap: nowrap; justify-content: space-between; gap: 0.75rem; }
+    .question-tools .wide { display: inline; }
+  }
+
+  @container content (width < 36rem) {
+    .session-bar:has(.related + .pane .go) {
+      flex-wrap: nowrap;
+      .related { flex: 1; }
+      .related > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .related a:focus-visible { outline-offset: -2px; }
+      .pane { flex: none; }
+      .where { display: none; }
+    }
+    .actions .primary { flex: none; max-width: 8em; line-height: 1.25; text-wrap: balance; }
+    .actions:has([role="status"]:not(:empty)) { justify-content: end; }
+    .actions:has([role="status"]:not(:empty)) .count { flex-basis: 100%; }
+  }
+
+  /* The window decides only the shell: with the width for it, the list sits beside the content. */
+  @media (width >= 48rem) and (height >= 28rem), (width >= 48rem) and (pointer: fine) {
+    :root { scroll-padding-block-start: calc(var(--attention-h) + var(--banners-h)); }
+    #drawer, [data-open] > #drawer { display: contents; }
+    #shelves ul { max-height: 30vh; }
+    .round > header { position: sticky; top: calc(var(--attention-h) + var(--banners-h)); }
+    .question { scroll-margin-block-start: calc(var(--bar) + 1rem); }
+    #new-below { left: calc(50% + 10rem); }
+  }
+
+  @media (height < 28rem) and (pointer: coarse) {
+    :root { scroll-padding-block-start: var(--banners-h); }
+  }
+
+  @media (hover: hover) {
+    #drawer li:hover { background: var(--hover); }
+    #drawer li:has([aria-current="page"]):hover { background: var(--selected); }
+    .question > summary:hover, .round > header:has(.fold):hover { background: var(--hover); }
+    .round .fold:enabled:hover { background: none; }
+    button.dismiss:hover { color: var(--text); background: var(--line); }
+    button.dismiss[data-confirm]:hover { color: var(--editor); background: var(--error); }
+  }
+
+  /* Paper has no fold to open. The display is for browsers that hide a fold as any hidden element. */
+  @media print {
+    .part[hidden] { display: block; content-visibility: visible; }
+  }
+
+  @media (pointer: coarse) {
+    #drawer a { padding-block: 0.7rem; }
+    .question > summary { padding-block: 0.65rem; }
+    .question-tools { gap: 0.25rem; }
+    .question-tools button { padding-inline: 0.4rem; }
+    .veto-reason { min-height: var(--tap); }
+    .session-bar a { display: inline-block; padding-block: 0.75rem; }
+    /* Beside two buttons only an inline link can end in an ellipsis. One that is a block would go as a whole. */
+    @container content (width < 36rem) {
+      .session-bar:has(.go) {
+        .pane { flex-wrap: nowrap; gap: 0.25rem; min-width: 0; }
+        .pane .where { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .where:has(+ .address) { display: none; }
+        button { padding-inline: 0.5rem; }
+        .related > span { line-height: var(--tap); }
+        .related a { display: inline; padding-block: 1rem; }
+      }
+    }
+    .stays { display: revert; }
+    .done-banner a { display: inline-block; padding-block: 0.65rem; }
+  }
+}
+@layer press {
+  .round .fold { --press: transparent; }
+  @media (hover: hover) and (pointer: fine) {
+    .round > header:has(.fold:enabled:active) { background-image: linear-gradient(var(--press), var(--press)); }
+  }
+}

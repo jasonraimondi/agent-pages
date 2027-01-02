@@ -7,12 +7,17 @@
     "moduleResolution": "nodenext",
     "allowImportingTsExtensions": true,
     "erasableSyntaxOnly": true,
+    "experimentalDecorators": false,
+    "emitDecoratorMetadata": false,
     "allowJs": true,
+    "jsx": "react-jsx",
     "skipLibCheck": true,
     "types": ["node"]
   },
   "include": [
-    "agent-pages/**/*.mts",
-    "tests/**/*.mts"
+    "vite.config.ts",
+    "agent-pages/**/*.ts",
+    "agent-pages/**/*.tsx",
+    "tests/**/*.ts"
   ]
 }

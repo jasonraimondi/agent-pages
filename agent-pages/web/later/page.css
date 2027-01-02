@@ -1,0 +1,26 @@
+@layer page {
+  h1, h2, p, ul { margin: 0; }
+  /* Nothing here opens a list on a narrow screen, so its header scrolls away whole. */
+  .sidebar { position: static; }
+  #attention { top: 0; }
+  .app-banners { inset-block-start: var(--attention-h); }
+
+  .put-off { width: 100%; max-width: calc(46rem + 2 * var(--gutter)); padding: 1.25rem var(--gutter) 2rem; }
+  h1 { font-size: var(--fs-title); font-weight: 600; line-height: 1.3; }
+  .about { color: var(--muted); }
+  h2 { margin-block: 1.4rem 0.4rem; font-size: var(--fs); font-weight: 600; }
+  .put-off ul { padding: 0; list-style: none; border: 1px solid var(--line); border-radius: 6px; }
+  .put-off li + li { border-block-start: 1px solid var(--line-soft); }
+  .put-off li a { display: grid; gap: 0.15rem; padding: 0.7rem 0.75rem; color: inherit; text-decoration: none; border-radius: 5px; }
+  .put-off li a:focus-visible { outline-offset: -2px; }
+  .title { font-weight: 600; }
+  .text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  .facts { display: flex; flex-wrap: wrap; gap: 0 0.75rem; font-size: var(--small); color: var(--muted); }
+
+  @media (width >= 48rem) and (height >= 28rem), (width >= 48rem) and (pointer: fine) {
+    .sidebar { position: sticky; }
+  }
+  @media (hover: hover) {
+    .put-off li a:hover { background: var(--hover); }
+  }
+}

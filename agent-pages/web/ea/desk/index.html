@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#dcdcdd">
+<title>Brief</title>
+<script>document.documentElement.style.colorScheme = localStorage.getItem('scheme') ?? '';</script>
+<link rel="stylesheet" href="../../shared/base.css">
+<link rel="stylesheet" href="../page.css">
+</head>
+<body class="app-shell">
+<a class="skip-link" href="#main">Skip to main content</a>
+<nav id="tenants" aria-label="Tenants"></nav>
+<div class="sidebar">
+  <header id="page-header"></header>
+  <button id="drawer-toggle" type="button" aria-expanded="false" aria-controls="drawer">
+    <span class="current">Workstreams</span>
+    <span class="ready" hidden></span>
+    <span class="waiting" hidden></span>
+    <span class="status" hidden></span>
+  </button>
+  <nav id="drawer" aria-label="Workstreams"></nav>
+</div>
+<section id="attention" aria-label="Blocked agents" hidden></section>
+<main id="main" tabindex="-1">
+  <p id="empty" class="empty">Loading the brief…</p>
+</main>
+<script type="module" src="../main.tsx"></script>
+</body>
+</html>

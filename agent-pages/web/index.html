@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#dcdcdd">
+<title>Grills</title>
+<script>document.documentElement.style.colorScheme = localStorage.getItem('scheme') ?? '';</script>
+<link rel="stylesheet" href="./shared/base.css">
+<link rel="stylesheet" href="grill/page.css">
+</head>
+<body class="app-shell">
+<a class="skip-link" href="#main">Skip to main content</a>
+<nav id="tenants" aria-label="Tenants"></nav>
+<div class="sidebar">
+  <header id="page-header"></header>
+  <button id="drawer-toggle" type="button" aria-expanded="false" aria-controls="drawer">
+    <span class="current">Sessions</span>
+    <span class="waiting" hidden></span>
+  </button>
+  <nav id="drawer" aria-label="Sessions">
+    <section data-group="active">
+      <h2 class="group-name"></h2>
+      <ul id="sessions"></ul>
+    </section>
+    <div id="shelves">
+      <details class="shelf" data-group="done"><summary class="group-name"></summary><ul></ul></details>
+    </div>
+  </nav>
+</div>
+<section id="attention" aria-label="Blocked agents" hidden></section>
+<main id="main" tabindex="-1"><p class="empty">No session yet.</p></main>
+<button id="new-below" type="button" hidden>New questions below ↓</button>
+<script type="module" src="./grill/main.ts"></script>
+</body>
+</html>

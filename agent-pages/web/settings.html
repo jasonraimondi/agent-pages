@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#dcdcdd">
+<title>Settings</title>
+<script>document.documentElement.style.colorScheme = localStorage.getItem('scheme') ?? '';</script>
+<link rel="stylesheet" href="./shared/base.css">
+<link rel="stylesheet" href="settings/page.css">
+</head>
+<body>
+<header><a id="back" href="./"><span aria-hidden="true">←</span> Back</a><div id="settings-usage"></div></header>
+<main>
+  <h1>Settings</h1>
+  <section id="repository" aria-labelledby="repository-heading">
+    <h2 id="repository-heading"><span>This repository<span id="repository-name"></span></span> <span class="reach">on every device</span></h2>
+    <p id="no-repository" class="about">Card checks, Slack and Tickets can be set only for a repository that has a brief or grill on these pages. Open one from <a href="/">the list of all</a>, then its settings.</p>
+    <div id="waits-setting" class="setting" role="group" aria-labelledby="waits-heading">
+      <h3 id="waits-heading">What cards wait on</h3>
+      <label class="option">Check it for me here <input id="waits" type="checkbox" role="switch" aria-disabled="true" aria-describedby="waits-about"></label>
+      <p id="waits-about" class="about">The page asks GitHub for the state of the pull requests that cards link, with the login of this Mac. It only reads. When the checks of one end, your EA hears it. Nothing is merged without you.</p>
+      <div class="problem"><p id="waits-problem" role="status"></p></div>
+    </div>
+    <div id="slack-setting" class="setting" role="group" aria-labelledby="slack-heading">
+      <h3 id="slack-heading">Slack</h3>
+      <label class="option">Show who waits on me here <input id="slack" type="checkbox" role="switch" aria-disabled="true" aria-describedby="slack-about"></label>
+      <p id="slack-about" class="about">It adds the tab Slack, with the same list in every repository that has this on. When you press “Check now” there, Claude reads your mentions, direct messages and threads of the last 7 days, so their text goes to Anthropic. The pages only read Slack.</p>
+      <p id="slack-app-link" class="about" hidden>You can check the key of your own Slack app under <a href="#slack-app-heading">Your Slack app</a>.</p>
+      <div class="problem"><p id="slack-problem" role="status"></p></div>
+    </div>
+    <div id="linear" class="setting"></div>
+  </section>
+  <section aria-labelledby="all-heading">
+    <h2 id="all-heading"><span>All repositories</span> <span class="reach">on every device</span></h2>
+    <div class="setting" role="group" aria-labelledby="close-old-heading">
+      <h3 id="close-old-heading">Old EA sessions</h3>
+      <label class="option">Close them without asking <input id="close-old" type="checkbox" role="switch" aria-disabled="true" aria-describedby="close-old-about"></label>
+      <p id="close-old-about" class="about">Once a fresh EA has taken over and the old one is at rest, its tab in Herdr closes, unless you wrote there since or it is the EA of another brief. Text that you typed there and did not send is lost. Turning this on also closes the old ones that are open now. An EA that this page started closes with this off, too.</p>
+      <div class="problem"><p id="close-old-problem" role="status"></p></div>
+    </div>
+    <div id="slack-app" class="setting" role="group" aria-labelledby="slack-app-heading"></div>
+  </section>
+  <section aria-labelledby="browser-heading">
+    <h2 id="browser-heading"><span>This browser</span> <span class="reach">for all repositories, at this address</span></h2>
+    <div id="theme" class="setting" role="radiogroup" aria-labelledby="theme-heading">
+      <h3 id="theme-heading">Theme</h3>
+      <div class="choices">
+        <label class="option"><input type="radio" name="scheme" value="">Same as system</label>
+        <label class="option"><input type="radio" name="scheme" value="light">Light</label>
+        <label class="option"><input type="radio" name="scheme" value="dark">Dark</label>
+      </div>
+    </div>
+    <div class="setting" role="group" aria-labelledby="notifications-heading">
+      <h3 id="notifications-heading">Notifications</h3>
+      <label class="option">Notifications from Grills and Briefs <input id="notifications" type="checkbox" role="switch" aria-describedby="notifications-about"></label>
+      <p id="notifications-about" class="about" role="status"></p>
+    </div>
+  </section>
+</main>
+<script type="module" src="./settings/page.ts"></script>
+</body>
+</html>

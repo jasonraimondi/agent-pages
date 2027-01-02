@@ -1,0 +1,50 @@
+@layer page {
+  h1, h2, p, ul { margin: 0; }
+  :root { scroll-padding-block-start: calc(var(--attention-h) + var(--banners-h) + 0.5rem); }
+  /* Nothing here opens a list on a narrow screen, so its header scrolls away whole. */
+  .sidebar { position: static; }
+  #attention { top: 0; }
+  .app-banners { inset-block-start: var(--attention-h); }
+
+  .inbox { width: 100%; max-width: calc(46rem + 2 * var(--gutter)); padding: 1.25rem var(--gutter) 2rem; }
+  h1 { font-size: var(--fs-title); font-weight: 600; line-height: 1.3; }
+  .top { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
+  .notes, .facts { font-size: var(--small); color: var(--muted); }
+  .problem { margin-block-start: 0.75rem; padding: 0.6rem 0.75rem; border: 1px solid var(--warn); border-radius: 6px; font-size: var(--fs-note); }
+  .problem strong { color: var(--warn); }
+  .problem code { white-space: nowrap; }
+  .none { margin-block-start: 1.4rem; font-size: var(--fs-lead); }
+  .more { margin-block-start: 0.75rem; font-size: var(--fs-note); font-weight: 600; color: var(--warn); }
+  h2 { margin-block: 1.4rem 0.4rem; font-size: var(--fs); font-weight: 600; }
+  .inbox ul { padding: 0; list-style: none; border: 1px solid var(--line); border-radius: 6px; }
+  .inbox li { display: grid; gap: 0.3rem; padding: 0.7rem 0.75rem; }
+  .inbox li + li { border-block-start: 1px solid var(--line-soft); }
+  .facts { display: flex; flex-wrap: wrap; gap: 0 0.6rem; }
+  .facts strong { color: var(--text); font-weight: 600; }
+  .facts .age { margin-inline-start: auto; }
+  .thread-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.25rem 0.75rem; }
+  .choices { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 0.4rem 0.75rem; margin-block: 0.3rem 0.5rem; }
+  .typed { white-space: pre-wrap; overflow-wrap: anywhere; }
+  details { margin-block-start: 1.4rem; }
+  summary { display: flex; gap: 0.5rem; padding: 0.3rem 0.25rem; font-size: var(--fs-note); color: var(--muted); cursor: pointer; }
+  summary::-webkit-details-marker { display: none; }
+  summary::before { content: '▸'; flex: none; width: 0.7em; }
+  [open] > summary::before { content: '▾'; }
+  .foot { margin-block-start: 1.4rem; }
+
+  #groups { display: none; }
+  @media (width >= 48rem) and (height >= 28rem), (width >= 48rem) and (pointer: fine) {
+    .sidebar { position: sticky; }
+    #groups { display: block; }
+    #groups a { display: flex; justify-content: space-between; gap: 0.5rem; padding: 0.5rem 0.75rem; color: inherit; text-decoration: none; border-block-end: 1px solid var(--line-soft); }
+    #groups a:focus-visible { outline-offset: -2px; }
+  }
+  @media (hover: hover) {
+    #groups a:hover { background: var(--hover); }
+    summary:hover { background: var(--hover); }
+  }
+  @media (pointer: coarse) {
+    #groups a, summary { padding-block: 0.7rem; }
+    .inbox li a { display: inline-block; padding-block: 0.65rem; }
+  }
+}
