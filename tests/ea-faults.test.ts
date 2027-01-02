@@ -4,9 +4,12 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, test, type TestContext } from 'node:test';
+import * as Effect from 'effect/Effect';
 import { setStar, starsOf } from '../agent-pages/ea/stars.ts';
 import { Linear } from '../agent-pages/linear.ts';
 import { Inbox } from '../agent-pages/slack/server.ts';
+import { chooseBuilders } from '../agent-pages/src/helpers/builders.ts';
+import { saveYes, takeYesBack } from '../agent-pages/src/helpers/consent.ts';
 import { saveTenantOrder } from '../agent-pages/tenant-order.ts';
 import { tenantKey, tenantPath } from '../agent-pages/tenant.ts';
 import { questions, startPages, workstream } from './page-harness.ts';
@@ -148,6 +151,8 @@ test('a damaged file of settings is not written over', async (t) => {
     ['slack.json', () => new Inbox(() => {}, () => [shop]).choose(tenantKey(shop), true)],
     ['linear.json', () => linear.choose(tenantKey(shop), { on: false, isLocal: true })],
     ['tenant-order.json', () => saveTenantOrder(['a', 'b'])],
+    ['builders.json', () => chooseBuilders(tenantKey(shop), 2)],
+    ['vendors.json', () => Effect.runPromise(saveYes(tenantKey(shop), 'openai', { desk: home, submission: 1, at: '2026-01-02T03:04:05Z' }, '2026-01-02T03:04:05Z'))],
     ['stars.json', () => setStar(home, 'shop', true)],
   ];
   for (const [name, write] of writers) {
@@ -158,6 +163,7 @@ test('a damaged file of settings is not written over', async (t) => {
     await assert.rejects(async () => write(), refusalOf(path));
     assert.equal(readFileSync(path, 'utf8'), '{"atlas": ');
   }
+  await assert.rejects(Effect.runPromise(takeYesBack(tenantKey(shop), 'openai')), refusalOf(join(home, 'vendors.json')));
   assert.deepEqual(starsOf(home), [], 'a look goes on');
 });
 

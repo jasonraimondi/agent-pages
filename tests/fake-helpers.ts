@@ -1,8 +1,9 @@
 // Stands in for `claude`, `pi`, `agy` and OpenUsage: each answers in the form that the real one printed.
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { appendFileSync, fchmodSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, fchmodSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { which } from '../agent-pages/hosts.ts';
 
 export type Program = 'claude' | 'pi' | 'agy';
 type Answer = { status: string; summary: string; tests: string; openQuestions: string[] };
@@ -65,6 +66,25 @@ export function fakeHelpers(folder: string, first: Partial<Record<Program, Does>
     env: { AGENT_PAGES_OPENUSAGE: join(folder, 'openusage') },
     /** Each run of a model so far, without the questions about the limits. */
     starts: (): Start[] => readFileSync(log, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)),
+  };
+}
+
+/**
+ * Puts a program into `folder`, on the `PATH`, that says which processes called `name` with `argument`, and holds them
+ * until `open`. Then it goes on as the program that it stands before. It gives up after a minute, or when `folder` is gone.
+ */
+export function gate(folder: string, name: string, argument: string) {
+  const [program, before, calls, opened] = ['', '.before', '.calls', '.open'].map((end) => join(folder, `${name}${end}`));
+  if (existsSync(program)) renameSync(program, before);
+  const real = existsSync(before) ? before : which(name)!;
+  writeFileSync(calls, '');
+  writeFileSync(program, `#!/bin/sh
+case " $* " in *" ${argument} "*) echo "$PPID" >>'${calls}'; i=0; while [ ! -e '${opened}' ]; do [ -d '${folder}' ] && [ $i -lt 1200 ] || exit 1; i=$((i+1)); /bin/sleep 0.05; done;; esac
+exec '${real}' "$@"
+`, { mode: 0o755 });
+  return {
+    callers: () => readFileSync(calls, 'utf8').split('\n').filter(Boolean).map(Number),
+    open: () => writeFileSync(opened, ''),
   };
 }
 

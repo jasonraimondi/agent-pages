@@ -114,19 +114,19 @@ describe('the Slack page', { concurrency: 4, skip: !chrome && !process.env.CI &&
     await page.until(() => document.querySelector('#linear-on')?.getAttribute('aria-disabled'), 'false');
     const groups = () => page.eval(() => [...document.querySelectorAll('main > section')].map((group) => {
       const heading = document.getElementById(group.getAttribute('aria-labelledby')!)!;
-      return [heading.textContent, [...group.querySelectorAll('h3')].map((e) => e.textContent), [...group.querySelectorAll('input, button')].map((e) => e.id || (e as HTMLInputElement).name || e.textContent)];
+      return [heading.textContent, [...group.querySelectorAll('h3')].map((e) => e.textContent), [...group.querySelectorAll('input, select, button')].map((e) => e.id || (e as HTMLInputElement).name || e.textContent)];
     }));
     assert.deepEqual(await groups(), [
-      ['This repository: shop on every device', ['What cards wait on', 'Slack', 'Tickets'], ['waits', 'slack', 'linear-on', 'tickets-local', 'linear-off']],
+      ['This repository: shop on every device', ['What cards wait on', 'Helpers', 'Slack', 'Tickets'], ['waits', 'builders', 'slack', 'linear-on', 'tickets-local', 'linear-off']],
       ['All repositories on every device', ['Old EA sessions', 'Usage', 'Read Slack with', 'Your Slack app'], ['close-old', 'counting-on', 'counting-address', 'reader', 'reader', 'Check the key']],
       ['This browser for all repositories, at this address', ['Theme', 'Notifications'], ['scheme', 'scheme', 'scheme', 'notifications']],
     ]);
     assert.deepEqual((await page.texts('main p')).filter((text) => /every device|for (all|this) repositor/i.test(text)), []);
-    assert.deepEqual(await page.eval(() => [...new Set([...document.querySelectorAll('main :is(input, button)')].map((e) =>
+    assert.deepEqual(await page.eval(() => [...new Set([...document.querySelectorAll('main :is(input, select, button)')].map((e) =>
       document.getElementById(e.closest('[role=group], [role=radiogroup]')?.getAttribute('aria-labelledby') ?? '')?.textContent))]),
-    ['What cards wait on', 'Slack', 'Tickets', 'Old EA sessions', 'Usage', 'Read Slack with', 'Your Slack app', 'Theme', 'Notifications']);
+    ['What cards wait on', 'Helpers', 'Slack', 'Tickets', 'Old EA sessions', 'Usage', 'Read Slack with', 'Your Slack app', 'Theme', 'Notifications']);
     const levels = await page.eval(() => [...document.querySelectorAll('h1, h2, h3, h4')].map((e) => Number(e.tagName[1])));
-    assert.deepEqual(levels, [1, 2, 3, 3, 3, 2, 3, 3, 3, 3, 2, 3, 3]);
+    assert.deepEqual(levels, [1, 2, 3, 3, 4, 3, 3, 2, 3, 3, 3, 3, 2, 3, 3]);
   });
 
   test('a late answer about Slack moves no place for tickets that can be pressed, and a press before the answers does nothing', async (t) => {
@@ -448,14 +448,14 @@ describe('the Slack page', { concurrency: 4, skip: !chrome && !process.env.CI &&
     const { root } = await setUp(t);
     for (const key of ['no-tenant', 'gone-123456']) {
       const page = await openSettings(t, `${root}t/${key}/`);
-      const only = ['Card checks, Slack and Tickets can be set only for a repository that has a brief or grill on these pages. Open one from the list of all, then its settings.'];
+      const only = ['Card checks, helpers, Slack and Tickets can be set only for a repository that has a brief or grill on these pages. Open one from the list of all, then its settings.'];
       await until(() => page.texts('#repository :is(p, h3, label)'), only);
-      const late = ['api/waits', 'api/on', 'api/linear'].map((path) => page.fault(path, 'hold'));
+      const late = ['api/waits', 'api/on', 'api/helpers', 'api/linear'].map((path) => page.fault(path, 'hold'));
       await page.eval(() => location.reload());
       await Promise.all(late.map((fault) => fault.hit()));
       assert.deepEqual(await page.texts('#repository :is(p, h3, label)'), only, 'nothing shows first and goes away');
       for (const fault of late) fault.end();
-      await page.until(() => document.querySelector('#linear')!.childElementCount, 0);
+      await page.until(() => document.querySelector('#linear')!.childElementCount + document.querySelector('#helpers')!.childElementCount, 0);
       assert.deepEqual(await page.texts('#repository :is(p, h3, label)'), only);
       assert.deepEqual(await page.eval(() => [...document.querySelectorAll('[role=switch]')].filter((e) => e.checkVisibility()).map((e) => e.id)), ['close-old', 'counting-on', 'notifications']);
       assert.deepEqual((await page.texts('.problem p')).filter(Boolean), []);

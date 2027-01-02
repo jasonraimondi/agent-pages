@@ -59,6 +59,7 @@ import { ticketsOf } from './ticket-state.mjs';
 import { dropReworded, hasLater, laterOf, marksOf, setLater, takeBack } from './later.ts';
 import { readMemory } from './memory.ts';
 import type { DeskFacts } from './next.ts';
+import { buildersOf } from '../src/helpers/builders.ts';
 import { parallelOf, setParallel } from './parallel.ts';
 import { setStar, starsOf } from './stars.ts';
 
@@ -243,6 +244,7 @@ export function deskFacts(dir: string): DeskFacts {
     requests,
     saved: saved.length,
     parallel: parallelOf(dir),
+    builders: buildersOf(tenantKey(knownTenantOf(dir))),
     starred: [...brief.workstreams.filter((ws) => ws.status !== 'done').map((ws) => ws.id), ...requests].filter((id) => stars.includes(id)),
     latestBrief: join(dir, 'briefs', `${n}.json`),
     tasks: brief.workstreams.flatMap((ws) => ws.tasks.map((t) => ({ ...t, workstream: ws.id, after: after(t) }))),

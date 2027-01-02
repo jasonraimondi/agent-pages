@@ -21,7 +21,7 @@ import { attempt } from '../waiting/command.ts';
 import { Answer, canList, type End, harnessOf, type Job, promptFor } from './harness.ts';
 import { offspring } from './offspring.ts';
 import { helperEnv } from './plans.ts';
-import { type HelperRecord, type Run, writeRun } from './runs.ts';
+import { dropRun, type HelperRecord, type Run, writeRun } from './runs.ts';
 import { isBuild } from './table.ts';
 
 /** How long a helper gets to end by itself once it is told to. */
@@ -49,21 +49,28 @@ function git(cwd: string, ...args: string[]): string {
 type Files = Record<'scratch' | 'prompt' | 'printed' | 'complaint', string>;
 
 /**
- * Gives the exit code of the helper. Its files take the place of pipes, so that its input is closed and its output never
- * stalls it. Whatever interrupts this also ends the helper.
+ * Gives the exit code of the helper, or says that it may not start any more. Its files take the place of pipes, so that
+ * its input is closed and its output never stalls it. Whatever interrupts this also ends the helper.
  */
-const untilItEnds = (job: Job, files: Files, onStart: (pid: number) => void) =>
-  Effect.callback<number | null, Error>((resume) => {
+const untilItEnds = (
+  job: Job,
+  files: Files,
+  isAllowed: () => boolean,
+  onStart: (pid: number) => void,
+) =>
+  Effect.callback<number | null | 'not allowed', Error>((resume) => {
     const { bin, args, cwd } = harnessOf(job).start(job);
     const program = which(bin);
     if (!program) return resume(Effect.fail(new Error(`${bin} is not installed`)));
+    const started = offspring(files.scratch);
+    const env = { ...helperEnv(), ...started.env };
+    // Nothing slow may come between this and the start, or the user could take his yes back in that time.
+    if (!isAllowed()) return resume(Effect.succeed('not allowed'));
     const stdio = [
       openSync(files.prompt, 'r'),
       openSync(files.printed, 'w'),
       openSync(files.complaint, 'w'),
     ];
-    const started = offspring(files.scratch);
-    const env = { ...helperEnv(), ...started.env };
     // A group of its own, so that what the helper started in it ends with it.
     const child = spawn(program, args, { cwd, env, stdio, detached: true });
     for (const file of stdio) closeSync(file);
@@ -174,13 +181,16 @@ type Restore = <A, E>(effect: Effect.Effect<A, E>) => Effect.Effect<A, E>;
 
 /**
  * Runs the helper of `run`, whose file is in the desk already, and keeps the record there. Only what `restore` gets can
- * be interrupted, and that leaves a record too.
+ * be interrupted, and that leaves a record too. When `isAllowed` says no right before the start, it gives the place back
+ * and gives null.
  */
 export const runHelper = (
   dir: string,
   run: Run,
   brief: string,
   session: Session,
+  isAllowed: () => boolean,
+  announce: () => void,
   restore: Restore,
 ) =>
   Effect.acquireUseRelease(
@@ -245,21 +255,28 @@ export const runHelper = (
         };
         writeFileSync(files.prompt, promptFor(job, run.task, brief));
         const before = git(cwd, 'rev-parse', 'HEAD');
-        const started = (pid: number) => keep({ helper: { pid, at: new Date().toISOString() } });
-        const ended = yield* untilItEnds(job, files, started).pipe(
+        const started = (pid: number) => {
+          keep({ helper: { pid, at: new Date().toISOString() } });
+          announce();
+        };
+        const ended = yield* untilItEnds(job, files, isAllowed, started).pipe(
           Effect.timeoutOption(session.seconds * 1000),
           restore,
           Effect.exit,
         );
         const isStopped = Exit.isFailure(ended) && Cause.hasInterruptsOnly(ended.cause);
         if (Exit.isFailure(ended) && !isStopped) return yield* Effect.failCause(ended.cause);
+        const code = Exit.isSuccess(ended) ? Option.getOrNull(ended.value) : null;
+        if (code === 'not allowed') {
+          dropRun(dir, run);
+          return null;
+        }
         const commits =
           isBuild(kind) && before
             ? git(cwd, 'log', '--reverse', '--format=%h %s', `${before}..HEAD`)
                 .split('\n')
                 .filter(Boolean)
             : [];
-        const code = Exit.isSuccess(ended) ? Option.getOrNull(ended.value) : null;
         const { session: told, ...end } = yield* Effect.promise(() => endOf(job, code, files));
         if (told) keep({ resumeId: told });
         if (isStopped)

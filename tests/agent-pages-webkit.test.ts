@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { Browser } from 'playwright';
+import { tenantKey } from '../agent-pages/tenant.ts';
 import { fakeLinear, issue, SHOP, turnOn } from './fake-linear.ts';
 import { fakeSignIn, fakeStore } from './fake-store.ts';
 import { MP4, wav } from './media-files.ts';
@@ -56,6 +57,28 @@ describe('the pages in WebKit', { concurrency: 3, skip }, () => {
     assert.equal(await page.locator('#counting-address').getAttribute('readonly'), '');
     // Safari zooms in on a field with smaller text.
     assert.ok(await page.locator('#counting-address').evaluate((e) => parseFloat(getComputedStyle(e).fontSize)) >= 16);
+  });
+
+  test('a phone sets how many tasks run at once and takes the yes for a vendor back', async (t) => {
+    const pages = await startPages(t);
+    const url = await pages.round('helpers', questions('a'));
+    const shop = tenantKey('/projects/shop');
+    const home = pages.folder('home');
+    writeFileSync(join(home, 'vendors.json'), JSON.stringify({ [shop]: { google: { desk: '/desk', submission: 1, at: '2026-01-02T12:00:00Z' } } }));
+    const page = await openPage(t, browser, url, 'phone');
+    await page.goto(new URL('settings', url).href);
+    const select = page.locator('#builders');
+    await until(() => select.inputValue(), '3');
+    await select.selectOption('5');
+    await until(() => existsSync(join(home, 'builders.json')) && JSON.parse(readFileSync(join(home, 'builders.json'), 'utf8'))[shop], 5);
+    await page.tap('#vendor-google button');
+    await until(() => page.locator('#vendor-google button').count(), 0);
+    assert.match(await page.locator('#vendor-google').innerText(), /No$/);
+    await page.reload();
+    await until(() => select.inputValue(), '5');
+    assert.equal(await page.locator('#helpers button').count(), 0);
+    // Safari zooms in on a field with smaller text.
+    assert.ok(await select.evaluate((e) => parseFloat(getComputedStyle(e).fontSize)) >= 16);
   });
 
   test('an old link on another website leads to the page at the bare address', async (t) => {

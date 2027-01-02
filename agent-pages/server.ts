@@ -15,6 +15,8 @@ import * as Effect from 'effect/Effect';
 import { countUse } from './src/telemetry/counting.ts';
 import { IN_BROWSER } from './src/telemetry/features.ts';
 import { Telemetry } from './src/telemetry/telemetry.ts';
+import { chooseBuilders } from './src/helpers/builders.ts';
+import { helperSettings, takeBackFrom } from './src/helpers/settings.ts';
 import { openUsage, readUsage, sharedUsage } from './src/usage/usage.ts';
 import { Hono } from 'hono';
 import { Attention } from './attention.ts';
@@ -436,6 +438,27 @@ export async function serve(pages: Page[], telemetry = new Telemetry()): Promise
         tabs.linksChanged();
       } else if (req.method !== 'GET') return sendText(res, 405, 'method not allowed');
       return sendJson(res, { ...telemetry.view(), links: { choose: { href: `${base}api/telemetry`, method: 'POST' } } satisfies Links });
+    }
+    if (rest === 'api/helpers' || rest.startsWith('api/helpers/')) {
+      const owner = allTenants().find((t) => tenantKey(t) === tenant);
+      // Without a link the settings say where the user can choose.
+      if (!owner && tenant !== null && req.method === 'GET' && rest === 'api/helpers') return sendJson(res, { links: {} });
+      if (!owner) throw new HttpError(404, 'no such tenant');
+      if (req.method === 'POST' && !fromPage(req)) throw new HttpError(403, 'only the page may set this');
+      const key = tenantKey(owner);
+      switch (`${req.method} ${rest}`) {
+        case 'GET api/helpers':
+          break;
+        case 'POST api/helpers':
+          chooseBuilders(key, (await readJsonBody(req)).builders);
+          break;
+        case 'POST api/helpers/take-back':
+          await Effect.runPromise(takeBackFrom(key, (await readJsonBody(req)).vendor));
+          break;
+        default:
+          return sendText(res, 404, 'not found');
+      }
+      return sendJson(res, helperSettings(key, `${base}api/helpers`));
     }
     // The address says it all, so nothing reads what comes with it.
     if ((rest === 'api/uses/viewer.open' || rest === 'api/uses/brief.next') && req.method === 'POST') {
